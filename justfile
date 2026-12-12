@@ -1,6 +1,11 @@
 # Loads `.env` (see `.env.example`), so `just run` picks up the app's settings.
 set dotenv-load
 
+# Every recipe checks queries against the committed `.sqlx/` data, like CI, so
+# switching recipes doesn't rebuild with a different setting. `cargo sqlx
+# prepare` turns this off for its own build.
+export SQLX_OFFLINE := "true"
+
 # Scratch database for `cargo sqlx prepare`, recreated on every use. It is not
 # the dev database in `./data/`. The paths are relative to the workspace root,
 # where just runs recipes and cargo runs the query macros.
@@ -22,12 +27,12 @@ watch *args:
 
 # Run all tests
 test:
-    SQLX_OFFLINE=true cargo test --workspace
+    cargo test --workspace
 
 # Run the CI checks: formatting, Clippy and the `.sqlx/` offline data
 lint: _scratch-db
     cargo fmt --check
-    SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings
     DATABASE_URL='{{ scratch_url }}' cargo sqlx prepare --workspace --check
 
 # Format the code
