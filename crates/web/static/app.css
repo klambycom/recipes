@@ -15,12 +15,12 @@ nav {
   flex-wrap: wrap;
 }
 
-button {
+.db-check {
   width: 100%;
 }
 
 @media (min-width: 576px) {
-  button {
+  .db-check {
     width: auto;
   }
 }
