@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 # A new push cancels the run still going for an older commit on the same
-# branch, except on main, where every merge commit is checked. Push and
+# branch. On main, a running check is never cancelled, but if several pushes
+# queue up behind it, only the newest pending one runs. Push and
 # pull_request runs are kept apart: the pull_request run checks the merge with
 # the base branch, which is a different commit.
 concurrency:
