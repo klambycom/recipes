@@ -44,7 +44,7 @@ A recipe is a template; each time you cook it, the app creates a batch with the 
 
 ### Recipes
 
-- Import from a URL or pasted text. A local or cloud LLM parses each ingredient line and matches it to a food; details are in Doc.
+- Import from a URL or pasted text. A local or cloud LLM parses each ingredient line and matches it to a food; details are in [recipe-import.md](recipe-import.md).
 - A short review screen after import catches wrong gram estimates. Corrections are remembered, so the same line is matched right next time.
 
 ### Weekly meal plan
