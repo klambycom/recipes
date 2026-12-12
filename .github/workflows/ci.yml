@@ -9,11 +9,12 @@ permissions:
   contents: read
 
 # A new push cancels the run still going for an older commit on the same
-# branch. Push and pull_request runs are kept apart: the pull_request run checks
-# the merge with the base branch, which is a different commit.
+# branch, except on main, where every merge commit is checked. Push and
+# pull_request runs are kept apart: the pull_request run checks the merge with
+# the base branch, which is a different commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -31,7 +32,10 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
+      # Tools are installed by the steps below, so ~/.cargo/bin isn't cached.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
 
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
