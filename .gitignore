@@ -1,3 +1,6 @@
 .agents/
 .opencode/
 skills-lock.json
+target/
+data/
+.env
