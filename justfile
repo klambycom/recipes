@@ -2,9 +2,10 @@
 set dotenv-load
 
 # Scratch database for `cargo sqlx prepare`, recreated on every use. It is not
-# the dev database in `./data/`.
-scratch_dir := justfile_directory() / "target" / "sqlx-scratch"
-scratch_url := "sqlite://" + scratch_dir / "scratch.db"
+# the dev database in `./data/`. The paths are relative to the workspace root,
+# where just runs recipes and cargo runs the query macros.
+scratch_dir := "target/sqlx-scratch"
+scratch_url := "sqlite:" + scratch_dir / "scratch.db"
 
 sqlx_cli_install := "cargo install sqlx-cli --version ^0.9 --no-default-features --features sqlite"
 
@@ -21,12 +22,12 @@ watch *args:
 
 # Run all tests
 test:
-    cargo test --workspace
+    SQLX_OFFLINE=true cargo test --workspace
 
 # Run the CI checks: formatting, Clippy and the `.sqlx/` offline data
 lint: _scratch-db
     cargo fmt --check
-    cargo clippy --workspace --all-targets -- -D warnings
+    SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings
     DATABASE_URL='{{ scratch_url }}' cargo sqlx prepare --workspace --check
 
 # Format the code
@@ -43,10 +44,17 @@ image:
 
 # Create a fresh scratch database and apply the migrations.
 _scratch-db: _sqlx-cli
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export DATABASE_URL='{{ scratch_url }}'
     rm -rf '{{ scratch_dir }}'
     mkdir -p '{{ scratch_dir }}'
-    DATABASE_URL='{{ scratch_url }}' cargo sqlx database create
-    DATABASE_URL='{{ scratch_url }}' cargo sqlx migrate run --source crates/db/migrations
+    if ! cargo sqlx database create; then
+        echo "error: could not create the scratch database ${DATABASE_URL}." >&2
+        echo "If sqlx-cli was installed without the sqlite feature, reinstall it with: {{ sqlx_cli_install }}" >&2
+        exit 1
+    fi
+    cargo sqlx migrate run --source crates/db/migrations
 
 # sqlx-cli must match the sqlx version in Cargo.toml (0.9).
 _sqlx-cli:
