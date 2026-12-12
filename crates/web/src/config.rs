@@ -14,7 +14,7 @@ pub struct Config {
     pub listen_addr: SocketAddr,
     /// `DATABASE_PATH`, the SQLite database file.
     pub database_path: PathBuf,
-    /// `LOG_FORMAT`: `json` for JSON logs, anything else for text.
+    /// `LOG_FORMAT`: `json` for JSON logs, `text` (the default) for text.
     pub log_format: LogFormat,
 }
 
@@ -38,6 +38,9 @@ pub enum ConfigError {
         #[source]
         source: AddrParseError,
     },
+
+    #[error("environment variable LOG_FORMAT={value:?} must be `json` or `text`")]
+    LogFormat { value: String },
 }
 
 impl Config {
@@ -85,8 +88,13 @@ impl Config {
         let database_path = database_path.into();
 
         let log_format = match var("LOG_FORMAT")?.as_deref() {
+            None | Some("text") => LogFormat::Text,
             Some("json") => LogFormat::Json,
-            _ => LogFormat::Text,
+            Some(value) => {
+                return Err(ConfigError::LogFormat {
+                    value: value.to_owned(),
+                });
+            }
         };
 
         Ok(Self {
@@ -94,5 +102,79 @@ impl Config {
             database_path,
             log_format,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
+        Config::from_lookup(|name| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        })
+    }
+
+    #[test]
+    fn defaults_when_unset() {
+        let config = config(&[]).unwrap();
+        assert_eq!(config.listen_addr, "127.0.0.1:8080".parse().unwrap());
+        assert_eq!(config.database_path, PathBuf::from("./data/recipe.db"));
+        assert_eq!(config.log_format, LogFormat::Text);
+    }
+
+    #[test]
+    fn reads_set_values() {
+        let config = config(&[
+            ("LISTEN_ADDR", "0.0.0.0:9000"),
+            ("DATABASE_PATH", "/data/recipe.db"),
+            ("LOG_FORMAT", "json"),
+        ])
+        .unwrap();
+        assert_eq!(config.listen_addr, "0.0.0.0:9000".parse().unwrap());
+        assert_eq!(config.database_path, PathBuf::from("/data/recipe.db"));
+        assert_eq!(config.log_format, LogFormat::Json);
+    }
+
+    #[test]
+    fn invalid_listen_addr_names_variable_and_value() {
+        let err = config(&[("LISTEN_ADDR", "localhost")]).unwrap_err();
+        assert!(matches!(err, ConfigError::ListenAddr { .. }));
+        let message = err.to_string();
+        assert!(message.contains("LISTEN_ADDR"), "{message}");
+        assert!(message.contains("\"localhost\""), "{message}");
+    }
+
+    #[test]
+    fn empty_database_path_is_rejected() {
+        let err = config(&[("DATABASE_PATH", "")]).unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::Empty {
+                name: "DATABASE_PATH"
+            }
+        ));
+        assert!(err.to_string().contains("DATABASE_PATH"));
+    }
+
+    #[test]
+    fn log_format_text_and_json() {
+        let text = config(&[("LOG_FORMAT", "text")]).unwrap();
+        assert_eq!(text.log_format, LogFormat::Text);
+        let json = config(&[("LOG_FORMAT", "json")]).unwrap();
+        assert_eq!(json.log_format, LogFormat::Json);
+    }
+
+    #[test]
+    fn other_log_formats_are_rejected_with_variable_and_value() {
+        for value in ["JSON", "pretty", ""] {
+            let err = config(&[("LOG_FORMAT", value)]).unwrap_err();
+            assert!(matches!(err, ConfigError::LogFormat { .. }), "{value:?}");
+            let message = err.to_string();
+            assert!(message.contains("LOG_FORMAT"), "{message}");
+            assert!(message.contains(&format!("{value:?}")), "{message}");
+        }
     }
 }
