@@ -41,7 +41,7 @@ Run `just` on its own to list them.
 
 ### Queries and `.sqlx/`
 
-Queries are checked at compile time against the offline data in `.sqlx/`, which is committed. Every `just` recipe sets `SQLX_OFFLINE=true`, so it builds against `.sqlx/` like CI and the Docker build do, and needs no database.
+Queries are checked at compile time against the offline data in `.sqlx/`, which is committed. Every `just` recipe sets `SQLX_OFFLINE=true`, so it builds against `.sqlx/` like CI and the Docker build do. Only `lint` and `prepare` need a database, which they create themselves.
 
 - After changing a query or a migration, run `just prepare` and commit the changes in `.sqlx/`. CI fails if you forget.
 - `just prepare` and `just lint` create a scratch database under `target/sqlx-scratch/`, apply the migrations and pass its URL to `cargo sqlx` themselves. They never touch the dev database in `./data/`.
@@ -77,7 +77,7 @@ htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) a
 
 ## CI
 
-[`ci.yml`](.github/workflows/ci.yml) runs `just lint` and `just test` on every pull request and every push to `main`.
+[`ci.yml`](.github/workflows/ci.yml) runs `just lint` and `just test` on every pull request and every push to `main`. [`pr-title.yml`](.github/workflows/pr-title.yml) checks that pull request titles follow Conventional Commits; see [`AGENTS.md`](AGENTS.md).
 
 ## Container image
 
@@ -85,8 +85,8 @@ htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) a
 
 - It can only be dispatched from GitHub once the workflow file is on `main`.
 - Every run is tagged `sha-<short sha>`. Only runs on `main` also get the `main` tag. This is enforced by the workflow file, not by GitHub: a branch that edits `image.yml` could still push `main`.
-- The image is pushed with the workflow's `GITHUB_TOKEN`. If a `recipe-app` package was ever pushed by hand before being linked to the repo, `GITHUB_TOKEN` can't push to it until the repository is granted Actions access in the package settings.
-- The package is private while the repo is. If the repo is made public, the package's visibility has to be changed separately in its settings.
+- The image is pushed with the workflow's `GITHUB_TOKEN`. If a `recipe-app` package was ever pushed by hand before being linked to the repo, `GITHUB_TOKEN` can't push to it until the repository is added under "Manage Actions access" in the package settings, with the **Write** role.
+- The package starts private and stays private until you change its visibility in the package settings, even if the repo is made public. A public package can't be made private again.
 
 There are no releases, version tags or `latest` tag yet.
 
