@@ -51,18 +51,11 @@ pub async fn serve(Path(path): Path<String>, headers: HeaderMap) -> Response {
         return StatusCode::NOT_FOUND.into_response();
     };
 
-    let etag = HeaderValue::try_from(format!("\"{:016x}\"", asset.hash))
-        .expect("a hex string is a valid header value");
+    let etag = format!("\"{:016x}\"", asset.hash);
+    let not_modified = if_none_match(&headers, &etag);
+    let etag = HeaderValue::try_from(etag).expect("a hex string is a valid header value");
     let cache_control = HeaderValue::from_static("no-cache");
 
-    let not_modified = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(',')
-                .any(|tag| tag.trim() == "*" || tag.trim().as_bytes() == etag.as_bytes())
-        });
     if not_modified {
         return (
             StatusCode::NOT_MODIFIED,
@@ -83,4 +76,48 @@ pub async fn serve(Path(path): Path<String>, headers: HeaderMap) -> Response {
         asset.body,
     )
         .into_response()
+}
+
+/// Whether an `If-None-Match` header matches `etag`. The header can be a
+/// comma-separated list or `*`, and uses weak comparison: a `W/` prefix is
+/// ignored on both sides.
+fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
+    let etag = etag.trim_start_matches("W/");
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|tag| tag == "*" || tag.trim_start_matches("W/") == etag)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(values: &[&'static str]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for value in values {
+            headers.append(header::IF_NONE_MATCH, HeaderValue::from_static(value));
+        }
+        headers
+    }
+
+    #[test]
+    fn if_none_match_compares_weakly() {
+        let etag = "\"abc\"";
+        assert!(if_none_match(&headers(&["\"abc\""]), etag));
+        assert!(if_none_match(&headers(&["W/\"abc\""]), etag));
+        assert!(!if_none_match(&headers(&["\"abd\""]), etag));
+        assert!(!if_none_match(&headers(&[]), etag));
+    }
+
+    #[test]
+    fn if_none_match_accepts_lists_and_star() {
+        let etag = "\"abc\"";
+        assert!(if_none_match(&headers(&["\"x\", W/\"abc\""]), etag));
+        assert!(if_none_match(&headers(&["\"x\"", "\"abc\""]), etag));
+        assert!(if_none_match(&headers(&["*"]), etag));
+    }
 }
