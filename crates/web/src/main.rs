@@ -48,8 +48,8 @@ async fn run(config: Config) -> anyhow::Result<()> {
     let (pool, listener) = tokio::select! {
         started = start(&config) => started?,
         () = &mut shutdown => {
-            // Dropping `start` rolls back a running migration and closes the
-            // database connections.
+            // Dropping `start` closes the database connections, and SQLite
+            // rolls back an unfinished migration.
             tracing::info!("stopped before serving");
             return Ok(());
         }
