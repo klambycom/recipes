@@ -26,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .route("/fragments/db-status", get(db_status))
         .route("/healthz", get(healthz))
         .route("/static/{*path}", get(assets::serve))
+        .fallback(not_found)
         .layer(middleware::from_fn(error::render_errors))
         .layer(
             TraceLayer::new_for_http()
@@ -35,6 +36,10 @@ pub fn router(state: AppState) -> Router {
                 .on_failure(DefaultOnFailure::new().level(Level::DEBUG)),
         )
         .with_state(state)
+}
+
+async fn not_found() -> AppError {
+    AppError::NotFound
 }
 
 #[derive(Template)]

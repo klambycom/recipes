@@ -4,20 +4,23 @@
 //! logs the full error chain and returns the status code with a
 //! [`RenderError`] marker instead of a body. The [`render_errors`] middleware
 //! then renders the marker as the full error page, or as an error fragment
-//! when the request came from htmx (`HX-Request`), so htmx never swaps a
-//! whole page into a fragment.
+//! when htmx asked for part of a page, so htmx never swaps a whole page into
+//! a fragment.
 
 use std::error::Error as StdError;
 use std::fmt::Write as _;
 
 use askama::Template;
 use axum::extract::Request;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
+    #[error("not found")]
+    NotFound,
+
     #[error(transparent)]
     Db(#[from] recipe_db::Error),
 
@@ -28,6 +31,7 @@ pub enum AppError {
 impl AppError {
     fn status(&self) -> StatusCode {
         match self {
+            Self::NotFound => StatusCode::NOT_FOUND,
             Self::Db(_) | Self::Render(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -36,7 +40,11 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status();
-        tracing::error!(status = status.as_u16(), error = %chain(&self), "request failed");
+        if status.is_server_error() {
+            tracing::error!(status = status.as_u16(), error = %chain(&self), "request failed");
+        } else {
+            tracing::debug!(status = status.as_u16(), error = %chain(&self), "request failed");
+        }
 
         let mut response = status.into_response();
         response.extensions_mut().insert(RenderError { status });
@@ -76,12 +84,13 @@ pub struct RenderError {
 struct ErrorPage {
     status: u16,
     message: &'static str,
+    detail: &'static str,
 }
 
 /// Middleware that turns [`RenderError`] responses into the error page, or
-/// into an error fragment for htmx requests.
+/// into an error fragment for htmx requests that replace part of a page.
 pub async fn render_errors(request: Request, next: Next) -> Response {
-    let htmx = request.headers().contains_key("hx-request");
+    let fragment = wants_fragment(request.headers());
     let response = next.run(request).await;
 
     let Some(&RenderError { status }) = response.extensions().get::<RenderError>() else {
@@ -92,8 +101,13 @@ pub async fn render_errors(request: Request, next: Next) -> Response {
     let page = ErrorPage {
         status: status.as_u16(),
         message,
+        detail: if status == StatusCode::NOT_FOUND {
+            "There is nothing at this address."
+        } else {
+            "Something went wrong. Please try again."
+        },
     };
-    let body = if htmx {
+    let body = if fragment {
         page.as_content().render()
     } else {
         page.render()
@@ -105,5 +119,65 @@ pub async fn render_errors(request: Request, next: Next) -> Response {
             tracing::error!(error = %chain(&error), "cannot render error page");
             (status, message).into_response()
         }
+    }
+}
+
+/// Whether an htmx request swaps the response into part of the page.
+///
+/// htmx 4 sends `HX-Request-Type: full` instead of `partial` when it swaps
+/// the whole `<body>` or picks part of the response with `hx-select` (for
+/// example with `hx-boost`). Those requests need the full page, because a
+/// bare fragment would replace the whole page or contain nothing to select.
+fn wants_fragment(headers: &HeaderMap) -> bool {
+    headers.contains_key("hx-request")
+        && headers
+            .get("hx-request-type")
+            .is_none_or(|value| value.as_bytes() != b"full")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt;
+
+    use super::*;
+
+    #[derive(Debug)]
+    struct Message {
+        text: &'static str,
+        source: Option<Box<Message>>,
+    }
+
+    impl fmt::Display for Message {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.text)
+        }
+    }
+
+    impl StdError for Message {
+        fn source(&self) -> Option<&(dyn StdError + 'static)> {
+            self.source.as_deref().map(|source| source as _)
+        }
+    }
+
+    fn error(text: &'static str, source: Option<Message>) -> Message {
+        Message {
+            text,
+            source: source.map(Box::new),
+        }
+    }
+
+    #[test]
+    fn chain_joins_sources() {
+        let err = error("outer", Some(error("inner", None)));
+        assert_eq!(chain(&err), "outer: inner");
+    }
+
+    #[test]
+    fn chain_skips_source_the_message_already_ends_with() {
+        let err = error(
+            "query failed: no such table",
+            Some(error("no such table", Some(error("os error", None)))),
+        );
+        assert_eq!(chain(&err), "query failed: no such table: os error");
     }
 }
