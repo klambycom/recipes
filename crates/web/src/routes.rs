@@ -24,7 +24,6 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(home))
         .route("/fragments/db-status", get(db_status))
-        .route("/healthz", get(healthz))
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
         .layer(middleware::from_fn(error::render_errors))
@@ -35,6 +34,9 @@ pub fn router(state: AppState) -> Router {
                 // AppError already logs server errors with their full chain.
                 .on_failure(DefaultOnFailure::new().level(Level::DEBUG)),
         )
+        // Added after the layers, so it isn't traced: k3s probes it every few
+        // seconds. The handler logs failed health checks itself.
+        .route("/healthz", get(healthz))
         .with_state(state)
 }
 

@@ -1,3 +1,6 @@
+use std::io;
+use std::sync::{Arc, Mutex};
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
@@ -5,6 +8,7 @@ use http_body_util::BodyExt;
 use recipe_db::SqlitePool;
 use recipe_web::{AppState, VERSION, router};
 use tower::ServiceExt;
+use tracing_subscriber::fmt::MakeWriter;
 
 /// A migrated in-memory database with a single connection, so every request
 /// sees the same database.
@@ -89,6 +93,76 @@ async fn healthz_returns_503_when_database_is_unavailable() {
 
     assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(response.body, "database unavailable");
+}
+
+/// Collects the log lines written at INFO and above while it is the current
+/// thread's subscriber. `#[tokio::test]` runs the test on one thread.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl Logs {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .with_writer(self.clone())
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn take(&self) -> String {
+        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
+    }
+}
+
+impl io::Write for Logs {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> MakeWriter<'a> for Logs {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn healthz_is_left_out_of_info_request_logs() {
+    let db = database().await;
+    let logs = Logs::default();
+    let _guard = logs.capture();
+
+    let response = get(app(&db), "/healthz").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(logs.take(), "");
+
+    let response = get(app(&db), "/").await;
+    assert_eq!(response.status, StatusCode::OK);
+    let output = logs.take();
+    assert!(output.contains("finished processing request"), "{output}");
+}
+
+#[tokio::test]
+async fn failed_health_check_is_still_logged() {
+    let db = database().await;
+    db.close().await;
+    let logs = Logs::default();
+    let _guard = logs.capture();
+
+    let response = get(app(&db), "/healthz").await;
+
+    assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+    let output = logs.take();
+    assert!(output.contains("WARN"), "{output}");
+    assert!(output.contains("health check failed"), "{output}");
 }
 
 #[tokio::test]
