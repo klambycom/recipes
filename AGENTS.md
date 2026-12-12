@@ -39,7 +39,7 @@ PR titles must follow [Conventional Commits](https://www.conventionalcommits.org
 
 ### Commits on branches
 
-- Commits on a branch are squashed when the PR is merged, so they don't need to follow the convention. Still, clear messages make the PR easier to review.
+- Commits on a branch also follow Conventional Commits, the same as PR titles. They are squashed when the PR is merged, but one consistent style makes the PR easier to review.
 - The PR description becomes the body of the squash commit. Explain what changed and why.
 
 ### Branch names
