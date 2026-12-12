@@ -1,0 +1,23 @@
+# Build outputs, including the sqlx test databases under crates/*/target/.
+**/target
+
+# Local data and settings.
+/data
+.env
+.env.*
+
+# Not needed to build the image. Leaving out the Dockerfile and the justfile
+# also means editing them doesn't invalidate the source layers.
+.git
+.github
+.agents
+.opencode
+skills-lock.json
+docs
+README.md
+AGENTS.md
+justfile
+bacon.toml
+Dockerfile
+.dockerignore
+**/.DS_Store
