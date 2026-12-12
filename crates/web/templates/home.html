@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Recipe app</h1>
+<p>Recipes, meal plans and weight tracking. Nothing to see yet.</p>
+
+<article>
+  <button hx-get="/fragments/db-status" hx-target="#db-status">Check database</button>
+  <div id="db-status" aria-live="polite"></div>
+</article>
+{% endblock %}
