@@ -145,6 +145,22 @@ async fn unwritable_data_dir_reports_path_and_os_error() {
 #[sqlx::test]
 async fn in_memory_pool_keeps_one_database_with_pragmas() {
     let pool = recipe_db::connect_in_memory().await.unwrap();
+
+    // Exactly one connection, opened up front and never closed by the pool:
+    // the database disappears with it.
+    let options = pool.options();
+    assert_eq!(options.get_max_connections(), 1);
+    assert_eq!(options.get_min_connections(), 1);
+    assert_eq!(options.get_idle_timeout(), None);
+    assert_eq!(options.get_max_lifetime(), None);
+    assert_eq!(pool.size(), 1);
+    let conn = pool.try_acquire().unwrap();
+    assert!(
+        pool.try_acquire().is_none(),
+        "pool opened a second connection"
+    );
+    drop(conn);
+
     recipe_db::migrate(&pool).await.unwrap();
 
     // Every query sees the same database, even after the connection was
