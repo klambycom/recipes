@@ -1,23 +1,12 @@
+# Allowlist: ignore everything, then allow only what the build needs, so local
+# files (editor settings, data, .env, tool folders) never enter the context.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.sqlx
+!crates
+
 # Build outputs, including the sqlx test databases under crates/*/target/.
 **/target
-
-# Local data and settings.
-/data
-.env
-.env.*
-
-# Not needed to build the image. Leaving out the Dockerfile and the justfile
-# also means editing them doesn't invalidate the source layers.
-.git
-.github
-.agents
-.opencode
-skills-lock.json
-docs
-README.md
-AGENTS.md
-justfile
-bacon.toml
-Dockerfile
-.dockerignore
 **/.DS_Store
