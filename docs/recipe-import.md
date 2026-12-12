@@ -40,7 +40,7 @@ Start with `gemma4:cloud`, then move to `qwen3.5:4b` or `gemma4:e4b` on the Elit
 
 ### Mac Mini notes
 
-- The current Mac Mini lineup has been sold since September 2026. The M6 model starts at 16 GB and goes up to 24 or 32 GB at 170 GB/s. The M5 Pro offers 24, 48 or 64 GB at 307 GB/s ([Apple specs](https://support.apple.com/kk-kz/128108), [Apple newsroom](https://www.apple.com/newsroom/2026/08/apple-unveils-a-more-powerful-mac-mini-featuring-the-all-new-m6-and-m5-pro/)).
+- The current Mac Mini lineup has been sold since September 2026. The M6 model starts at 16 GB and goes up to 24 or 32 GB at 170 GB/s. The M5 Pro offers 24, 48 or 64 GB at 307 GB/s ([Apple specs](https://support.apple.com/128108), [Apple newsroom](https://www.apple.com/newsroom/2026/08/apple-unveils-a-more-powerful-mac-mini-featuring-the-all-new-m6-and-m5-pro/)).
 - US prices start at $899 for the M6 and $1,699 for the M5 Pro ([OWC](https://www.owc.com/ca/blog/apple-updates-mac-mini-lineup-with-m5-pro-and-new-m6-chips)).
 - For this app alone, the M6 with 24 GB is plenty. Choose the M5 Pro with 48 GB or more only for bigger AI projects.
 
@@ -64,6 +64,6 @@ Collect about 20 of your own recipes with the correct ingredient matches, and ru
 - [Best CPU-only local LLMs in 2026](https://www.popularai.org/p/best-cpu-only-local-llm-2026)
 - [Local LLM on CPU without GPU](https://bestllmfor.com/guide/llm-local-cpu-sans-gpu/)
 - [5 best local LLMs for a Mac mini in 2026](https://www.analyticsvidhya.com/?p=257217)
-- [Mac mini (M6 or M5 Pro) tech specs](https://support.apple.com/kk-kz/128108)
+- [Mac mini (M6 or M5 Pro) tech specs](https://support.apple.com/128108)
 - [Apple newsroom: new Mac mini](https://www.apple.com/newsroom/2026/08/apple-unveils-a-more-powerful-mac-mini-featuring-the-all-new-m6-and-m5-pro/)
 - [OWC: Mac mini lineup update](https://www.owc.com/ca/blog/apple-updates-mac-mini-lineup-with-m5-pro-and-new-m6-chips)
