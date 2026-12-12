@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block title %}{{ status }} {{ message }} – Recipe app{% endblock %}
+
+{% block content %}
+<section class="error" role="alert">
+  <h2>{{ status }} {{ message }}</h2>
+  <p>{{ detail }}</p>
+</section>
+{% endblock %}

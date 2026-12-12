@@ -1,0 +1,77 @@
+name: Image
+
+# Development images, built only on demand with "Run workflow". The checks
+# aren't repeated here: main is protected, so CI has already run on every
+# commit that reaches it. A run from another branch builds whatever that
+# branch holds, checked or not, and only gets a sha- tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# One run per ref at a time, so a slower older run can't move the main tag back
+# to an older commit. The running build is never cancelled, but the group holds
+# only one pending run: a newer dispatch cancels the one already waiting, and
+# that run's sha- tag is never pushed. Dispatch it again if you need it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and push
+    runs-on: ubuntu-latest
+    steps:
+      # The build uses this checkout as its context (`context: .`) rather than
+      # BuildKit's Git context. Cargo.toml is needed here for the version
+      # anyway, and the private repo doesn't have to be fetched again inside
+      # the builder with a token.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Image names must be lowercase, and the owner may not be.
+      - name: Image name and version
+        id: vars
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "image=ghcr.io/${OWNER,,}/recipe-app" >> "$GITHUB_OUTPUT"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # Always sha-<short sha>. The main tag only for runs on main, so a run
+      # from another branch never moves it. No latest tag until releases exist.
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ${{ steps.vars.outputs.image }}
+          flavor: |
+            latest=false
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.vars.outputs.version }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The Dockerfile names no platform. mode=max also caches the layers of
+      # the intermediate stages, including the cargo-chef dependency build.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

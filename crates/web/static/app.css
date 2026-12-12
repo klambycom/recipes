@@ -1,0 +1,38 @@
+/* App styles on top of Pico.css. Phone first: base rules are for small
+   screens, wider screens are handled by Pico's container breakpoints. */
+
+nav .brand {
+  font-weight: bold;
+}
+
+nav a[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Let the nav wrap instead of overflowing on narrow phones. */
+nav {
+  flex-wrap: wrap;
+}
+
+.db-check {
+  width: 100%;
+}
+
+@media (min-width: 576px) {
+  .db-check {
+    width: auto;
+  }
+}
+
+.db-status {
+  margin-top: var(--pico-spacing);
+}
+
+.error h2 {
+  color: var(--pico-del-color);
+}
+
+footer {
+  text-align: center;
+}

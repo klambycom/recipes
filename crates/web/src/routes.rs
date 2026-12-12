@@ -1,0 +1,78 @@
+//! The router and its handlers.
+
+use askama::Template;
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::middleware;
+use axum::response::Html;
+use axum::routing::get;
+use recipe_db::SqlitePool;
+use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, TraceLayer};
+use tracing::Level;
+
+use crate::assets;
+use crate::error::{self, AppError};
+
+#[derive(Debug, Clone)]
+pub struct AppState {
+    pub db: SqlitePool,
+}
+
+/// Builds the app's router with all routes and middleware.
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(home))
+        .route("/fragments/db-status", get(db_status))
+        .route("/static/{*path}", get(assets::serve))
+        .fallback(not_found)
+        .layer(middleware::from_fn(error::render_errors))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .on_response(DefaultOnResponse::new().level(Level::INFO))
+                // AppError already logs server errors with their full chain.
+                .on_failure(DefaultOnFailure::new().level(Level::DEBUG)),
+        )
+        // Added after the layers, so it isn't traced: k3s probes it every few
+        // seconds. The handler logs failed health checks itself.
+        .route("/healthz", get(healthz))
+        .with_state(state)
+}
+
+async fn not_found() -> AppError {
+    AppError::NotFound
+}
+
+#[derive(Template)]
+#[template(path = "home.html")]
+struct Home;
+
+async fn home() -> Result<Html<String>, AppError> {
+    Ok(Html(Home.render()?))
+}
+
+#[derive(Template)]
+#[template(path = "fragments/db_status.html")]
+struct DbStatus {
+    sqlite_version: String,
+    applied_migrations: i64,
+}
+
+async fn db_status(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+    let status = DbStatus {
+        sqlite_version: recipe_db::sqlite_version(&state.db).await?,
+        applied_migrations: recipe_db::applied_migrations(&state.db).await?,
+    };
+    Ok(Html(status.render()?))
+}
+
+async fn healthz(State(state): State<AppState>) -> (StatusCode, &'static str) {
+    match recipe_db::ping(&state.db).await {
+        Ok(()) => (StatusCode::OK, "ok"),
+        Err(err) => {
+            tracing::warn!(error = %error::chain(&err), "health check failed");
+            (StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+        }
+    }
+}

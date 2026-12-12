@@ -1,0 +1,12 @@
+# Allowlist: ignore everything, then allow only what the build needs, so local
+# files (editor settings, data, .env, tool folders) never enter the context.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.sqlx
+!crates
+
+# Build outputs, including the sqlx test databases under crates/*/target/.
+**/target
+**/.DS_Store

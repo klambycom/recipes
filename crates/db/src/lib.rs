@@ -1,0 +1,169 @@
+//! SQLite access for the recipe app: the connection pool and migrations.
+
+use std::fs::{self, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+
+pub use sqlx::SqlitePool;
+
+static MIGRATOR: Migrator = sqlx::migrate!();
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The database file or its directory can't be created or opened for
+    /// writing, for example because the data directory isn't writable.
+    #[error("cannot create or open database file {}", path.display())]
+    File {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("cannot connect to database {}", path.display())]
+    Connect {
+        path: PathBuf,
+        #[source]
+        source: sqlx::Error,
+    },
+
+    #[error("database migration failed")]
+    Migrate(#[from] MigrateError),
+
+    #[error("database query failed")]
+    Query(#[from] sqlx::Error),
+}
+
+/// Opens a connection pool to the SQLite database at `path`.
+///
+/// The database file and its parent directory are created if they are
+/// missing. Every connection uses WAL journaling, foreign keys, a 5 second
+/// busy timeout and `synchronous=NORMAL`.
+///
+/// # Errors
+///
+/// Returns [`Error::File`] with the path and the OS error if the file or its
+/// directory can't be created or written, and [`Error::Connect`] if SQLite
+/// can't open the database.
+pub async fn connect(path: impl AsRef<Path>) -> Result<SqlitePool, Error> {
+    let path = path.as_ref();
+
+    // Create the file ourselves first: SQLite only reports "unable to open
+    // database file", without the OS error that explains why.
+    ensure_file(path).map_err(|source| Error::File {
+        path: path.to_owned(),
+        source,
+    })?;
+
+    let options = with_settings(SqliteConnectOptions::new())
+        .filename(path)
+        .create_if_missing(true);
+
+    SqlitePoolOptions::new()
+        .connect_with(options)
+        .await
+        .map_err(|source| Error::Connect {
+            path: path.to_owned(),
+            source,
+        })
+}
+
+/// Opens a pool with a single connection to a new, empty in-memory database,
+/// with the same settings as [`connect`]. Meant for tests.
+///
+/// The pool never closes its connection on its own, because the database
+/// disappears with it, and every query sees the same database. SQLite keeps
+/// in-memory databases in `memory` journal mode instead of WAL.
+///
+/// # Errors
+///
+/// Returns [`Error::Connect`] if SQLite can't open the database.
+pub async fn connect_in_memory() -> Result<SqlitePool, Error> {
+    let error = |source| Error::Connect {
+        path: PathBuf::from(":memory:"),
+        source,
+    };
+    let options = with_settings("sqlite::memory:".parse().map_err(error)?);
+
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .min_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect_with(options)
+        .await
+        .map_err(error)
+}
+
+/// Applies the settings that every connection uses.
+fn with_settings(options: SqliteConnectOptions) -> SqliteConnectOptions {
+    options
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5))
+        .synchronous(SqliteSynchronous::Normal)
+}
+
+fn ensure_file(path: &Path) -> io::Result<()> {
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        fs::create_dir_all(dir)?;
+    }
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    Ok(())
+}
+
+/// Applies all embedded migrations that haven't been applied yet.
+///
+/// # Errors
+///
+/// Returns [`Error::Migrate`] if a migration fails or doesn't match the one
+/// that was applied before.
+pub async fn migrate(pool: &SqlitePool) -> Result<(), Error> {
+    MIGRATOR.run(pool).await?;
+    Ok(())
+}
+
+/// Checks that the database answers a trivial query (`SELECT 1`).
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails.
+pub async fn ping(pool: &SqlitePool) -> Result<(), Error> {
+    sqlx::query_scalar!("SELECT 1 AS one")
+        .fetch_one(pool)
+        .await?;
+    Ok(())
+}
+
+/// Returns the version of the SQLite library, for example `3.50.4`.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails.
+pub async fn sqlite_version(pool: &SqlitePool) -> Result<String, Error> {
+    let version = sqlx::query_scalar!(r#"SELECT sqlite_version() AS "version!""#)
+        .fetch_one(pool)
+        .await?;
+    Ok(version)
+}
+
+/// Returns the number of migrations that have been applied successfully.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails, for example because the
+/// migrations haven't been run yet.
+pub async fn applied_migrations(pool: &SqlitePool) -> Result<i64, Error> {
+    let count = sqlx::query_scalar!("SELECT COUNT(*) AS count FROM _sqlx_migrations WHERE success")
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
