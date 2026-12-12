@@ -58,13 +58,9 @@ pub async fn connect(path: impl AsRef<Path>) -> Result<SqlitePool, Error> {
         source,
     })?;
 
-    let options = SqliteConnectOptions::new()
+    let options = with_settings(SqliteConnectOptions::new())
         .filename(path)
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .foreign_keys(true)
-        .busy_timeout(Duration::from_secs(5))
-        .synchronous(SqliteSynchronous::Normal);
+        .create_if_missing(true);
 
     SqlitePoolOptions::new()
         .connect_with(options)
@@ -73,6 +69,42 @@ pub async fn connect(path: impl AsRef<Path>) -> Result<SqlitePool, Error> {
             path: path.to_owned(),
             source,
         })
+}
+
+/// Opens a pool with a single connection to a new, empty in-memory database,
+/// with the same settings as [`connect`]. Meant for tests.
+///
+/// The pool never closes its connection on its own, because the database
+/// disappears with it, and every query sees the same database. SQLite keeps
+/// in-memory databases in `memory` journal mode instead of WAL.
+///
+/// # Errors
+///
+/// Returns [`Error::Connect`] if SQLite can't open the database.
+pub async fn connect_in_memory() -> Result<SqlitePool, Error> {
+    let error = |source| Error::Connect {
+        path: PathBuf::from(":memory:"),
+        source,
+    };
+    let options = with_settings("sqlite::memory:".parse().map_err(error)?);
+
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .min_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect_with(options)
+        .await
+        .map_err(error)
+}
+
+/// Applies the settings that every connection uses.
+fn with_settings(options: SqliteConnectOptions) -> SqliteConnectOptions {
+    options
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5))
+        .synchronous(SqliteSynchronous::Normal)
 }
 
 fn ensure_file(path: &Path) -> io::Result<()> {
@@ -105,7 +137,9 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), Error> {
 ///
 /// Returns [`Error::Query`] if the query fails.
 pub async fn ping(pool: &SqlitePool) -> Result<(), Error> {
-    sqlx::query("SELECT 1").execute(pool).await?;
+    sqlx::query_scalar!("SELECT 1 AS one")
+        .fetch_one(pool)
+        .await?;
     Ok(())
 }
 
@@ -115,7 +149,7 @@ pub async fn ping(pool: &SqlitePool) -> Result<(), Error> {
 ///
 /// Returns [`Error::Query`] if the query fails.
 pub async fn sqlite_version(pool: &SqlitePool) -> Result<String, Error> {
-    let version = sqlx::query_scalar("SELECT sqlite_version()")
+    let version = sqlx::query_scalar!(r#"SELECT sqlite_version() AS "version!""#)
         .fetch_one(pool)
         .await?;
     Ok(version)
@@ -128,7 +162,7 @@ pub async fn sqlite_version(pool: &SqlitePool) -> Result<String, Error> {
 /// Returns [`Error::Query`] if the query fails, for example because the
 /// migrations haven't been run yet.
 pub async fn applied_migrations(pool: &SqlitePool) -> Result<i64, Error> {
-    let count = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE success")
+    let count = sqlx::query_scalar!("SELECT COUNT(*) AS count FROM _sqlx_migrations WHERE success")
         .fetch_one(pool)
         .await?;
     Ok(count)

@@ -140,3 +140,59 @@ async fn unwritable_data_dir_reports_path_and_os_error() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// No database argument: `#[sqlx::test]` is only used for its async runtime.
+#[sqlx::test]
+async fn in_memory_pool_keeps_one_database_with_pragmas() {
+    let pool = recipe_db::connect_in_memory().await.unwrap();
+    recipe_db::migrate(&pool).await.unwrap();
+
+    // Every query sees the same database, even after the connection was
+    // returned to the pool.
+    for _ in 0..3 {
+        assert_eq!(
+            recipe_db::applied_migrations(&pool).await.unwrap(),
+            migration_files()
+        );
+    }
+    // A second, separate in-memory pool starts empty.
+    let other = recipe_db::connect_in_memory().await.unwrap();
+    assert!(recipe_db::applied_migrations(&other).await.is_err());
+    other.close().await;
+
+    assert_eq!(
+        pragma(
+            &pool,
+            "SELECT CAST(foreign_keys AS TEXT) FROM pragma_foreign_keys"
+        )
+        .await,
+        "1"
+    );
+    // SQLite doesn't use WAL for in-memory databases.
+    assert_eq!(
+        pragma(
+            &pool,
+            "SELECT CAST(journal_mode AS TEXT) FROM pragma_journal_mode"
+        )
+        .await,
+        "memory"
+    );
+    assert_eq!(
+        pragma(
+            &pool,
+            "SELECT CAST(timeout AS TEXT) FROM pragma_busy_timeout"
+        )
+        .await,
+        "5000"
+    );
+    assert_eq!(
+        pragma(
+            &pool,
+            "SELECT CAST(synchronous AS TEXT) FROM pragma_synchronous"
+        )
+        .await,
+        "1"
+    );
+
+    pool.close().await;
+}
