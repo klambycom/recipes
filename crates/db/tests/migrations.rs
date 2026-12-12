@@ -100,8 +100,8 @@ async fn creates_missing_parent_directories() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-#[cfg(unix)]
 // No database argument: `#[sqlx::test]` is only used for its async runtime.
+#[cfg(unix)]
 #[sqlx::test]
 async fn unwritable_data_dir_reports_path_and_os_error() {
     use std::error::Error as _;
