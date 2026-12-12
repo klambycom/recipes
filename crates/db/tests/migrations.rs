@@ -83,7 +83,25 @@ async fn applies_all_migrations_with_pragmas(
     pool.close().await;
 }
 
+// No database argument: `#[sqlx::test]` is only used for its async runtime.
+#[sqlx::test]
+async fn creates_missing_parent_directories() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("recipe-db-nested");
+    if root.exists() {
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    let path = root.join("nested/dir/recipe.db");
+
+    let pool = recipe_db::connect(&path).await.unwrap();
+    pool.close().await;
+
+    assert!(path.is_file(), "{} was not created", path.display());
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[cfg(unix)]
+// No database argument: `#[sqlx::test]` is only used for its async runtime.
 #[sqlx::test]
 async fn unwritable_data_dir_reports_path_and_os_error() {
     use std::error::Error as _;
@@ -101,6 +119,7 @@ async fn unwritable_data_dir_reports_path_and_os_error() {
     let probe = dir.join("probe");
     if std::fs::write(&probe, b"").is_ok() {
         std::fs::remove_file(&probe).unwrap();
+        eprintln!("skipping: running as root ignores permissions");
     } else {
         let path = dir.join("recipe.db");
         let err = recipe_db::connect(&path).await.unwrap_err();
