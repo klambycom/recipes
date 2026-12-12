@@ -11,8 +11,10 @@ permissions:
   contents: read
   packages: write
 
-# One run per ref at a time, never cancelled. Queued runs start in order, so
-# the main tag can't be moved back to an older commit by a slower run.
+# One run per ref at a time, so a slower older run can't move the main tag back
+# to an older commit. The running build is never cancelled, but the group holds
+# only one pending run: a newer dispatch cancels the one already waiting, and
+# that run's sha- tag is never pushed. Dispatch it again if you need it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
