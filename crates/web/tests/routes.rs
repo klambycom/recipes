@@ -1,5 +1,6 @@
+use std::cell::RefCell;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Once;
 
 use axum::Router;
 use axum::body::Body;
@@ -8,7 +9,6 @@ use http_body_util::BodyExt;
 use recipe_db::SqlitePool;
 use recipe_web::{AppState, VERSION, router};
 use tower::ServiceExt;
-use tracing_subscriber::fmt::MakeWriter;
 
 /// A migrated in-memory database with a single connection, so every request
 /// sees the same database.
@@ -95,29 +95,41 @@ async fn healthz_returns_503_when_database_is_unavailable() {
     assert_eq!(response.body, "database unavailable");
 }
 
-/// Collects the log lines written at INFO and above while it is the current
-/// thread's subscriber. `#[tokio::test]` runs the test on one thread.
-#[derive(Clone, Default)]
-struct Logs(Arc<Mutex<Vec<u8>>>);
+thread_local! {
+    static LOGS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
 
-impl Logs {
-    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+/// Starts collecting the current thread's log lines at INFO and above, and
+/// drops any collected so far.
+///
+/// One global subscriber writes into a buffer per thread. A subscriber per
+/// test (`set_default`) is flaky: tracing caches across threads whether a log
+/// call is enabled, so a parallel test without a subscriber can switch it off
+/// for the test that captures. `#[tokio::test]` runs each test on its own
+/// thread, so a test only sees its own logs.
+fn capture_logs() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
         let subscriber = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::INFO)
             .with_ansi(false)
-            .with_writer(self.clone())
+            .with_writer(|| ThreadLogs)
             .finish();
-        tracing::subscriber::set_default(subscriber)
-    }
-
-    fn take(&self) -> String {
-        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
-    }
+        tracing::subscriber::set_global_default(subscriber).unwrap();
+    });
+    take_logs();
 }
 
-impl io::Write for Logs {
+/// Returns and clears the log lines collected on the current thread.
+fn take_logs() -> String {
+    LOGS.with_borrow_mut(|logs| String::from_utf8(std::mem::take(logs)).unwrap())
+}
+
+struct ThreadLogs;
+
+impl io::Write for ThreadLogs {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        LOGS.with_borrow_mut(|logs| logs.extend_from_slice(buf));
         Ok(buf.len())
     }
 
@@ -126,27 +138,18 @@ impl io::Write for Logs {
     }
 }
 
-impl<'a> MakeWriter<'a> for Logs {
-    type Writer = Self;
-
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
 #[tokio::test]
 async fn healthz_is_left_out_of_info_request_logs() {
     let db = database().await;
-    let logs = Logs::default();
-    let _guard = logs.capture();
+    capture_logs();
 
     let response = get(app(&db), "/healthz").await;
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(logs.take(), "");
+    assert_eq!(take_logs(), "");
 
     let response = get(app(&db), "/").await;
     assert_eq!(response.status, StatusCode::OK);
-    let output = logs.take();
+    let output = take_logs();
     assert!(output.contains("finished processing request"), "{output}");
 }
 
@@ -154,13 +157,12 @@ async fn healthz_is_left_out_of_info_request_logs() {
 async fn failed_health_check_is_still_logged() {
     let db = database().await;
     db.close().await;
-    let logs = Logs::default();
-    let _guard = logs.capture();
+    capture_logs();
 
     let response = get(app(&db), "/healthz").await;
 
     assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-    let output = logs.take();
+    let output = take_logs();
     assert!(output.contains("WARN"), "{output}");
     assert!(output.contains("health check failed"), "{output}");
 }
