@@ -1,0 +1,39 @@
+{
+  "_meta": {
+    "totalRecords": 3,
+    "offset": 0,
+    "limit": 5000,
+    "count": 3
+  },
+  "livsmedel": [
+    {
+      "livsmedelsTypId": 1,
+      "livsmedelsTyp": "Analyserat",
+      "nummer": 1,
+      "version": "2026-06-29T00:18:24.893",
+      "namn": "Nöt talg",
+      "vetenskapligtNamn": "Bos taurus",
+      "projekt": "2025 Fetter, mejeri och ägg",
+      "analys": "I det analyserade provet från 2025 ingår: Johan Jureskog Talg (61%), Hagshultskossornas kopensionat Krögartalg (39%)"
+    },
+    {
+      "livsmedelsTypId": 1,
+      "livsmedelsTyp": "Analyserat",
+      "nummer": 10,
+      "version": "2026-06-29T00:18:43.6",
+      "namn": "Flytande margarin fett 82% berikad typ Milda culinesse",
+      "vetenskapligtNamn": "",
+      "projekt": "2012 Matfett och oljor"
+    },
+    {
+      "livsmedelsTypId": 1,
+      "livsmedelsTyp": "Analyserat",
+      "nummer": 672,
+      "version": "2026-06-29T00:36:28.12",
+      "namn": "Havredryck choklad fett 1,5%  berikad",
+      "vetenskapligtNamn": "",
+      "projekt": "2020 Oatly",
+      "analys": "I det analyserade provet från 2020 ingår: Oatly havredryck choklad (100 %) berikad med vitamin D, riboflavin, vitamin B12, kalcium och jod. "
+    }
+  ]
+}

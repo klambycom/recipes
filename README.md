@@ -36,6 +36,7 @@ This serves the app on <http://127.0.0.1:8080> and keeps the database in `./data
 | `just fmt` | Format the code |
 | `just prepare` | Regenerate the `.sqlx/` offline query data |
 | `just image` | Build the container image locally as `recipe-app:dev` |
+| `just fetch-foods` | Fetch Livsmedelsverket's food database into `crates/db/data/livsmedelsverket.csv` (needs internet, about 10 minutes) |
 
 Run `just` on its own to list them.
 
