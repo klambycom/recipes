@@ -1011,7 +1011,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "recipe-db"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "sqlx",
  "thiserror",
@@ -1019,11 +1019,11 @@ dependencies = [
 
 [[package]]
 name = "recipe-domain"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "recipe-web"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "anyhow",
  "askama",
