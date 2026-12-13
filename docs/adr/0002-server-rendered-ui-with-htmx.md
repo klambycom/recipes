@@ -5,7 +5,7 @@
 
 ## Context
 
-Its pages are forms, lists and small interactive parts, such as logging food or checking the database. A separate frontend would mean a second language, a Node build and an API to keep in step with the server. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose how pages are built and served.
+The app's pages are forms, lists and small interactive parts, such as logging food or checking the database. A separate frontend would mean a second language, a Node build and an API to keep in step with the server. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose how pages are built and served.
 
 ## Decision
 
