@@ -1210,7 +1210,6 @@ name = "recipe-livsmedelsverket"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "csv",
  "recipe-db",
  "serde",
  "serde_json",

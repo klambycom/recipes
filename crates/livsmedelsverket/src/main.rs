@@ -84,8 +84,9 @@ fn get(agent: &ureq::Agent, url: &str) -> anyhow::Result<String> {
     Ok(body)
 }
 
-/// Writes the snapshot to a temporary file next to `path` and renames it, so
-/// a failed run never leaves a half-written snapshot.
+/// Writes the snapshot's CSV text, the text its content hash was computed
+/// from, to a temporary file next to `path` and renames it, so a failed run
+/// never leaves a half-written snapshot.
 fn write(path: &Path, snapshot: &Snapshot) -> anyhow::Result<()> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -95,18 +96,8 @@ fn write(path: &Path, snapshot: &Snapshot) -> anyhow::Result<()> {
     temporary.push(".tmp");
     let temporary = PathBuf::from(temporary);
 
-    let mut writer = csv::Writer::from_path(&temporary)
-        .with_context(|| format!("cannot create {}", temporary.display()))?;
-    for row in snapshot.rows() {
-        writer
-            .serialize(row)
-            .with_context(|| format!("cannot write {}", temporary.display()))?;
-    }
-    writer
-        .flush()
+    fs::write(&temporary, snapshot.csv())
         .with_context(|| format!("cannot write {}", temporary.display()))?;
-    drop(writer);
-
     fs::rename(&temporary, path).with_context(|| {
         format!(
             "cannot rename {} to {}",

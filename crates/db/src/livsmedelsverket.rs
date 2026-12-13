@@ -2,6 +2,7 @@
 //! with the app as a CSV snapshot with one row per food.
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 
 use recipe_domain::food::{FoodSource, InvalidNutrients, Nutrients};
 use serde::{Deserialize, Serialize};
@@ -45,11 +46,13 @@ pub struct SnapshotRow {
     pub version: String,
 }
 
-/// A validated snapshot: its foods, the dataset version and the content hash.
+/// A validated snapshot: its foods, the dataset version, its CSV text and the
+/// content hash of that text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
     rows: Vec<SnapshotRow>,
     version: String,
+    csv: String,
     content_hash: String,
 }
 
@@ -85,13 +88,14 @@ impl Snapshot {
             rows,
             version,
             content_hash: content_hash(csv),
+            csv: csv.to_owned(),
         })
     }
 
     /// Validates rows that are already read, with the same checks as
-    /// [`Snapshot::parse`]. The content hash is the hash of the CSV text
-    /// that the rows are written as, so it matches the hash that
-    /// [`Snapshot::parse`] gives for that text.
+    /// [`Snapshot::parse`], and writes them as CSV text (see
+    /// [`Snapshot::csv`]). The content hash is the hash of that text, so it
+    /// matches the hash that [`Snapshot::parse`] gives for it.
     ///
     /// # Errors
     ///
@@ -107,10 +111,14 @@ impl Snapshot {
         let bytes = writer
             .into_inner()
             .map_err(|err| csv::Error::from(err.into_error()))?;
+        // The rows hold only `String`s and numbers, so the text is UTF-8.
+        let csv = String::from_utf8(bytes)
+            .map_err(|err| csv::Error::from(io::Error::new(io::ErrorKind::InvalidData, err)))?;
         Ok(Self {
             rows,
             version,
-            content_hash: content_hash_bytes(&bytes),
+            content_hash: content_hash(&csv),
+            csv,
         })
     }
 
@@ -133,6 +141,14 @@ impl Snapshot {
     #[must_use]
     pub fn content_hash(&self) -> &str {
         &self.content_hash
+    }
+
+    /// The CSV text the content hash was computed from: the text that was
+    /// parsed, or the text the rows were written as. Writing this text gives
+    /// a snapshot file that parses back to the same snapshot.
+    #[must_use]
+    pub fn csv(&self) -> &str {
+        &self.csv
     }
 }
 
@@ -165,14 +181,10 @@ fn validate(rows: &[SnapshotRow]) -> Result<String, SnapshotError> {
 
 /// The FNV-1a hash (64 bits) of `text`, as 16 lowercase hex digits.
 fn content_hash(text: &str) -> String {
-    content_hash_bytes(text.as_bytes())
-}
-
-fn content_hash_bytes(bytes: &[u8]) -> String {
     const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0100_0000_01b3;
 
-    let hash = bytes.iter().fold(OFFSET_BASIS, |hash, &byte| {
+    let hash = text.as_bytes().iter().fold(OFFSET_BASIS, |hash, &byte| {
         (hash ^ u64::from(byte)).wrapping_mul(PRIME)
     });
     format!("{hash:016x}")
@@ -717,6 +729,40 @@ mod tests {
         let parsed = Snapshot::parse(&text).unwrap();
         let from_rows = Snapshot::from_rows(parsed.rows().to_vec()).unwrap();
         assert_eq!(from_rows, parsed);
+    }
+
+    #[test]
+    fn written_text_parses_back_to_the_same_snapshot() {
+        let rows = vec![
+            SnapshotRow {
+                number: 1,
+                name: "Nötfärs".to_owned(),
+                name_en: "Minced beef".to_owned(),
+                kcal: 224.0,
+                protein_g: 18.5,
+                carbs_g: 0.0,
+                fat_g: 16.8,
+                version: "2026-07-01T12:37:49.903".to_owned(),
+            },
+            SnapshotRow {
+                number: 3,
+                name: "Gräddfil 12% \"Arla\" <röd>".to_owned(),
+                name_en: "Sour cream, 12% fat ®".to_owned(),
+                kcal: 133.0,
+                protein_g: 2.9,
+                carbs_g: 3.6,
+                fat_g: 12.0,
+                version: "2026-06-29T00:18:24.893".to_owned(),
+            },
+        ];
+        let written = Snapshot::from_rows(rows.clone()).unwrap();
+        assert!(written.csv().starts_with(HEADER), "{}", written.csv());
+
+        let parsed = Snapshot::parse(written.csv()).unwrap();
+        assert_eq!(parsed.rows(), rows);
+        assert_eq!(parsed.version(), written.version());
+        assert_eq!(parsed.content_hash(), written.content_hash());
+        assert_eq!(parsed, written);
     }
 
     #[test]
