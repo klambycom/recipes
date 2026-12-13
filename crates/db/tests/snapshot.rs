@@ -1,5 +1,5 @@
-//! Tests of the committed Livsmedelsverket snapshot. Rows are read back with
-//! the unchecked query functions: `just prepare` doesn't cover test code.
+//! Tests of the committed Livsmedelsverket snapshot. The food count is read
+//! with an unchecked query: `just prepare` doesn't cover test code.
 
 use recipe_db::{LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SyncOutcome, sync_livsmedelsverket};
 

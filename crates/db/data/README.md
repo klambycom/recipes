@@ -26,7 +26,7 @@ The dataset version is the date of the newest `version`. The API has no version 
 
 ### Changes from the source
 
-- Only the four nutrients above are kept. Nutrient values are otherwise unchanged.
+- Only the four nutrients above are kept. Nutrient values are otherwise unchanged, though whole numbers are written with `.0` (`884` becomes `884.0`).
 - Names are trimmed of surrounding spaces, and repeated spaces inside them are collapsed into one. In this version that changed 49 Swedish and 171 English names.
 - The foods are sorted by number and written as CSV.
 
