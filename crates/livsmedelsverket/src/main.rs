@@ -98,7 +98,9 @@ fn write(path: &Path, snapshot: &Snapshot) -> anyhow::Result<()> {
     let mut writer = csv::Writer::from_path(&temporary)
         .with_context(|| format!("cannot create {}", temporary.display()))?;
     for row in snapshot.rows() {
-        writer.serialize(row)?;
+        writer
+            .serialize(row)
+            .with_context(|| format!("cannot write {}", temporary.display()))?;
     }
     writer
         .flush()
