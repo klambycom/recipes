@@ -18,7 +18,8 @@ permissions:
 # to an older commit. The running build is never cancelled, but the group holds
 # only one pending run: a newer dispatch cancels the one already waiting, and
 # that run's sha- tag is never pushed. Dispatch it again if you need it. A
-# release runs on its tag ref, so it never shares a group with a dispatch.
+# release runs on its tag ref, so it doesn't share a group with a dispatch
+# from a branch.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -48,8 +49,9 @@ jobs:
 
       # Image names must be lowercase, and the owner may not be. Releases get
       # the tag without its v, and only plain X.Y.Z versions, so a prerelease
-      # never moves latest. Dispatch runs get sha- and the same 7 characters
-      # as metadata-action's sha tag.
+      # never moves latest. No leading zeros, as in semver: metadata-action
+      # skips the version tag for those but would still push latest. Dispatch
+      # runs get sha- and the same 7 characters as metadata-action's sha tag.
       - name: Image name and version
         id: vars
         env:
@@ -64,7 +66,7 @@ jobs:
               exit 1
             fi
             version=${GITHUB_REF_NAME#v}
-            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
               echo "::error::Release tag ${GITHUB_REF_NAME} isn't vX.Y.Z."
               exit 1
             fi
