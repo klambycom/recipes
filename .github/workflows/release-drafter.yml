@@ -11,6 +11,13 @@ permissions:
   contents: write
   pull-requests: read
 
+# One run at a time, so two quick merges can't each create a draft before
+# either one exists. A running update is never cancelled; if several pushes
+# queue up behind it, only the newest pending one runs.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   update-draft:
     name: Update draft release
