@@ -1,4 +1,7 @@
-//! SQLite access for the recipe app: the connection pool and migrations.
+//! SQLite access for the recipe app: the connection pool, migrations and the
+//! food snapshot.
+
+mod livsmedelsverket;
 
 use std::fs::{self, OpenOptions};
 use std::io;
@@ -8,6 +11,7 @@ use std::time::Duration;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
+pub use livsmedelsverket::{Snapshot, SnapshotError, SnapshotRow};
 pub use sqlx::SqlitePool;
 
 static MIGRATOR: Migrator = sqlx::migrate!();

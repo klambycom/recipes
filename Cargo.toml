@@ -14,9 +14,12 @@ publish = false
 anyhow = "1.0.105"
 askama = "0.16.1"
 axum = "0.8.9"
+csv = "1.4.0"
 http-body-util = "0.1.5"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 recipe-db = { path = "crates/db" }
+recipe-domain = { path = "crates/domain" }
+serde = { version = "1.0.230", features = ["derive"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal"] }
