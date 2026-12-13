@@ -47,3 +47,12 @@ PR titles also decide the release notes and the next version (see "Releasing" in
 ### Branch names
 
 Name branches `<type>/<short-description>`, for example `feat/recipe-import` or `fix/empty-ingredient-list`.
+
+## Architecture decisions
+
+Decisions that outlive a single change are recorded as ADRs in [`docs/adr/`](docs/adr/README.md).
+
+- Read the ADRs that cover the area you change. Don't contradict an accepted ADR. To reverse one, write a new ADR that supersedes it, and in the same PR set the old one's status to `Superseded by [NNNN](…)`.
+- Write an ADR only when a decision is hard or costly to reverse, constrains future work, or rejects an alternative that someone would plausibly propose again. Names, formats, config values and the like don't need one.
+- An accepted ADR is never edited, except for its status line.
+- Write the ADR in the same PR as the change it records. Link PRs and issues, never local plans.
