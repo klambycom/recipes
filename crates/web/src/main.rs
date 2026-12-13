@@ -49,7 +49,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
         started = start(&config) => started?,
         () = &mut shutdown => {
             // Dropping `start` closes the database connections, and SQLite
-            // rolls back an unfinished migration.
+            // rolls back an unfinished migration or snapshot load.
             tracing::info!("stopped before serving");
             return Ok(());
         }
@@ -92,12 +92,22 @@ fn log_sync(outcome: &SyncOutcome) {
             updated,
             removed,
         } => tracing::info!(
+            source = "livsmedelsverket",
+            %version,
+            added,
+            updated,
+            removed,
             "loaded livsmedelsverket {version}: {added} added, {updated} updated, {removed} removed"
         ),
-        SyncOutcome::Current { version } => {
-            tracing::info!("livsmedelsverket {version} is current");
-        }
+        SyncOutcome::Current { version } => tracing::info!(
+            source = "livsmedelsverket",
+            %version,
+            "livsmedelsverket {version} is current"
+        ),
         SyncOutcome::Older { snapshot, stored } => tracing::warn!(
+            source = "livsmedelsverket",
+            %snapshot,
+            %stored,
             "skipped livsmedelsverket {snapshot}: the database already has the newer {stored}"
         ),
     }
