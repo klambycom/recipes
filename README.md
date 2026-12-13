@@ -116,7 +116,7 @@ Releases are GitHub Releases, drafted by [release-drafter](https://github.com/re
 
 ### Versions and release notes
 
-- The next version follows from the PR titles since the last release, and the highest bump wins: a breaking change (`!`) is a major bump, `feat` a minor bump, and everything else a patch bump. The first release is `v0.1.0`.
+- The next version follows from the PR titles since the last release, and the highest bump wins: a breaking change (`!`) is a major bump, `feat` a minor bump, and everything else a patch bump.
 - The Git tag and the release name have a `v` (`v0.2.0`). The image tags and the footer don't (`0.2.0`).
 - The notes list every PR with its title and number, in sections by type: 🚀 Features (`feat`), 🐛 Bug fixes (`fix`), ⚡ Performance (`perf`) and 🧰 Maintenance (the other types, collapsed). A PR whose title matches no section is still listed, at the top without a heading.
 - The config is in [`.github/release-drafter.yml`](.github/release-drafter.yml).
