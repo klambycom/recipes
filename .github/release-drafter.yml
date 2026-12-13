@@ -38,8 +38,6 @@ change-template: '- $TITLE (#$NUMBER)'
 # Keep titles from being read as Markdown. Text in backticks is left alone.
 change-title-escapes: '\<*_&'
 
-# The first release has no previous tag, so its compare link is broken. Fix it
-# by hand in the draft.
 template: |
   $CHANGES
 
