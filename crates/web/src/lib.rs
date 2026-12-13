@@ -10,6 +10,27 @@ pub mod routes;
 
 pub use routes::{AppState, router};
 
-/// The app version from `[workspace.package]`, shown in the page footer and
-/// logged at startup.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The app version, shown in the page footer and logged at startup.
+///
+/// Set at compile time through `APP_VERSION`: `0.2.0` for release images,
+/// `sha-<short-sha>` for dev images. Unset or empty gives `dev`.
+pub const VERSION: &str = resolve_version(option_env!("APP_VERSION"));
+
+const fn resolve_version(app_version: Option<&'static str>) -> &'static str {
+    match app_version {
+        Some(v) if !v.is_empty() => v,
+        _ => "dev",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_version_uses_value_or_dev() {
+        assert_eq!(resolve_version(None), "dev");
+        assert_eq!(resolve_version(Some("")), "dev");
+        assert_eq!(resolve_version(Some("1.2.3")), "1.2.3");
+    }
+}

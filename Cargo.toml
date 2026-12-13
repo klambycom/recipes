@@ -3,7 +3,9 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+# Not the released version: releases take it from the Git tag, passed to the
+# build as `APP_VERSION` (see `VERSION` in `crates/web/src/lib.rs`).
+version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false

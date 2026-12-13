@@ -26,6 +26,9 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --locked --recipe-path recipe.json \
     --package recipe-web --bin recipe-app
 COPY . .
+# The version shown in the footer and startup log. Declared after the cook
+# step, so a new version doesn't rebuild the dependencies. Unset gives `dev`.
+ARG APP_VERSION
 RUN cargo build --release --locked --package recipe-web --bin recipe-app \
     && mkdir /data
 

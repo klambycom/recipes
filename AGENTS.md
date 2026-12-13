@@ -30,6 +30,8 @@ PR titles must follow [Conventional Commits](https://www.conventionalcommits.org
 - The scope is optional. Use it when the change belongs to a clear area of the app.
 - Mark breaking changes with `!`: `feat(api)!: rename recipe endpoints`.
 
+PR titles also decide the release notes and the next version (see "Releasing" in the [README](README.md#releasing)).
+
 ### Scope of a PR
 
 - One logical change per PR. Choose the type that describes **why** the PR exists.

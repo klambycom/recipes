@@ -81,14 +81,14 @@ htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) a
 
 ## Container image
 
-[`image.yml`](.github/workflows/image.yml) builds a development image for `linux/amd64` and pushes it to `ghcr.io/<owner>/recipe-app` (the owner lowercased). It only runs when started by hand with "Run workflow".
+[`image.yml`](.github/workflows/image.yml) builds the image for `linux/amd64` and pushes it to `ghcr.io/<owner>/recipe-app` (the owner lowercased). It runs when started by hand with "Run workflow", which builds a development image, and when a release is published (see [Releasing](#releasing)).
 
 - It can only be dispatched from GitHub once the workflow file is on `main`.
-- Every run is tagged `sha-<short sha>`. Only runs on `main` also get the `main` tag. This is enforced by the workflow file, not by GitHub: a branch that edits `image.yml` could still push `main`.
+- Runs started by hand are tagged `sha-<short sha>`. Only runs on `main` also get the `main` tag. This is enforced by the workflow file, not by GitHub: a branch that edits `image.yml` could still push `main`.
+- Release runs are tagged with the version (`0.2.0`) and `latest`. Runs started by hand never move `latest`.
+- The page footer and the startup log show the version: `0.2.0` in a release image, `sha-<short sha>` in an image started by hand (the same as its tag), and `dev` in local builds, including `just image`.
 - The image is pushed with the workflow's `GITHUB_TOKEN`. If a `recipe-app` package was ever pushed by hand before being linked to the repo, `GITHUB_TOKEN` can't push to it until the repository is added under "Manage Actions access" in the package settings, with the **Write** role.
 - The package starts private and stays private until you change its visibility in the package settings, even if the repo is made public. A public package can't be made private again.
-
-There are no releases, version tags or `latest` tag yet.
 
 ### Image contract
 
@@ -104,4 +104,32 @@ What the homelab Helm chart can rely on:
 | Replicas | Exactly 1, with strategy `Recreate` (SQLite on a single volume) |
 | Shutdown | Graceful on SIGTERM: in-flight requests finish |
 | Pull | Private GHCR package: needs an `imagePullSecret` with a GitHub token that has `read:packages` |
-| Tags | Pin a `sha-` tag in the Helm values, never `main` |
+| Tags | Pin a version tag (`0.2.0`) in the Helm values, never `main` or `latest` |
+
+## Releasing
+
+Releases are GitHub Releases, drafted by [release-drafter](https://github.com/release-drafter/release-drafter) from the PR titles. There are no version bump commits: `Cargo.toml` stays at `0.0.0`, and the version comes from the Git tag, which the image build passes in as `APP_VERSION`.
+
+1. Merge PRs into `main`. On every push to `main`, [`release-drafter.yml`](.github/workflows/release-drafter.yml) updates a draft release with the merged PRs and the next version.
+2. Open the draft under Releases on GitHub. Wait for the Release Drafter run of the last merge to finish first: publishing tags the tip of `main`, so a merge the draft hasn't picked up yet would be released without being in the notes or the version. Edit the notes or the tag if needed, just before publishing. The image version comes from the tag, not the release name.
+3. Click **Publish release**. This creates the tag (`v0.2.0`) and starts [`image.yml`](.github/workflows/image.yml), which pushes the image tags `0.2.0` and `latest`.
+
+### Versions and release notes
+
+- The next version follows from the PR titles since the last release, and the highest bump wins: a breaking change (`!`) is a major bump, `feat` a minor bump, and everything else a patch bump. The first release is `v0.1.0`.
+- The Git tag and the release name have a `v` (`v0.2.0`). The image tags and the footer don't (`0.2.0`).
+- The notes list every PR with its title and number, in sections by type: 🚀 Features (`feat`), 🐛 Bug fixes (`fix`), ⚡ Performance (`perf`) and 🧰 Maintenance (the other types, collapsed). A PR whose title matches no section is still listed, at the top without a heading.
+- The config is in [`.github/release-drafter.yml`](.github/release-drafter.yml).
+
+Only plain releases from `main` are built. The image workflow fails before building, and pushes nothing, when:
+
+- the tagged commit isn't on `main`
+- the release is marked as a prerelease
+- the tag, without a leading `v`, isn't plain `X.Y.Z`, for example `release-1`, `v0.2.0-rc.1`, or `v01.2.0` (leading zeros)
+
+### When a release build fails
+
+- **The build failed for another reason than the code** (a flaky runner, a registry error): the release and its tag already exist. Re-run the failed run from the Actions tab.
+- **The code is broken**: delete the release and its tag, fix the code in a PR, and publish again.
+
+Re-running the image workflow for an older release, or republishing one, moves `latest` back to that release.

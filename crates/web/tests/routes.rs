@@ -63,7 +63,7 @@ fn assert_full_page(response: &TestResponse) {
     assert!(
         response
             .body
-            .contains(&format!("recipe-app v{VERSION}</small>")),
+            .contains(&format!("recipe-app {VERSION}</small>")),
         "{}",
         response.body
     );
