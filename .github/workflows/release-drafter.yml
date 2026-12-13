@@ -1,0 +1,20 @@
+name: Release Drafter
+
+# Keeps a draft GitHub Release up to date with the PRs merged into main, and
+# resolves the next version from their titles (.github/release-drafter.yml).
+# Publishing the draft creates the tag and starts the release image build.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  update-draft:
+    name: Update draft release
+    runs-on: ubuntu-latest
+    steps:
+      # Loads .github/release-drafter.yml through the API; no checkout needed.
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
