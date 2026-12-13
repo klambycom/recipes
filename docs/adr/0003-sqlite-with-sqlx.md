@@ -5,7 +5,7 @@
 
 ## Context
 
-The app has one user and runs as a single container in a home k3s cluster, with its data on a Longhorn volume that is backed up. It needs a relational database with full-text search later, but no database server to run and upgrade. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose the database, how queries are written, and how the schema changes.
+The app has a small number of users and low write load, and runs as a single container in a home k3s cluster, with its data on a Longhorn volume that is backed up. It needs a relational database with full-text search later, but no database server to run and upgrade. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose the database, how queries are written, and how the schema changes.
 
 ## Decision
 
@@ -19,7 +19,7 @@ Migrations live in `crates/db/migrations/`, are embedded with `sqlx::migrate!`, 
 
 ## Alternatives considered
 
-- **Postgres**: another service to run, upgrade and back up, for one user.
+- **Postgres**: another service to run, upgrade and back up, for a small number of users and low write load.
 - **An ORM, or only runtime-checked queries**: an ORM hides the SQL that SQLite features such as FTS5 need; runtime-only queries find mistakes in production instead of at build time.
 - **Down migrations**: rarely tested, and they can't restore deleted data. Restoring the backup is the reliable rollback.
 

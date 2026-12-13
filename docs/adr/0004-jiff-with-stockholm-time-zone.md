@@ -25,4 +25,4 @@ No code uses `jiff` yet. The first feature that needs dates follows these rules:
 
 - Never use `TimeZone::system()` or `ZonedDateTime::now()` for local dates: both use the system zone, which behaves like UTC here (`Etc/Unknown`). Use `Timestamp::now()` and convert it with the Stockholm zone.
 - Time-zone rules come from the bundled data, so they change with a dependency update, not with the container image.
-- A different home time zone would need a code change, which is fine for a single-user app.
+- A different home time zone would need a code change, which is fine for an app used in one time zone.

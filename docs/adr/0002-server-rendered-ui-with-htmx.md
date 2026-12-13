@@ -5,7 +5,7 @@
 
 ## Context
 
-The app has one user, runs on a home network, and is used from a laptop and a phone. Its pages are forms, lists and small interactive parts, such as logging food or checking the database. A separate frontend would mean a second language, a Node build and an API to keep in step with the server. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose how pages are built and served.
+Its pages are forms, lists and small interactive parts, such as logging food or checking the database. A separate frontend would mean a second language, a Node build and an API to keep in step with the server. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose how pages are built and served.
 
 ## Decision
 
@@ -15,8 +15,8 @@ htmx and Pico CSS are vendored into `crates/web/static/` (versions and checksums
 
 ## Alternatives considered
 
-- **A SPA with a JavaScript framework**: needs a Node build, a JSON API and client-side state, which is a lot of moving parts for one user and simple pages.
-- **Loading htmx and Pico CSS from a CDN**: the app would depend on an outside service at runtime, and on the network the phone happens to be on. Embedding keeps the image self-contained and the versions pinned.
+- **A SPA with a JavaScript framework**: needs a Node build, a JSON API and client-side state, which is a lot of moving parts for simple pages.
+- **Loading htmx and Pico CSS from a CDN**: the app would depend on an outside service at runtime, and on the network the browser is on. Embedding keeps the image self-contained and the versions pinned.
 
 ## Consequences
 
