@@ -118,9 +118,13 @@ impl Nutrients {
 /// One of the values in [`Nutrients`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nutrient {
+    /// Energy in kcal.
     Kcal,
+    /// Protein in grams.
     Protein,
+    /// Available carbohydrates in grams.
     Carbs,
+    /// Total fat in grams.
     Fat,
 }
 
@@ -140,8 +144,9 @@ impl Nutrient {
 /// A nutrient value that is negative, NaN or infinite.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InvalidNutrients {
-    /// The first invalid value.
+    /// The field of the first invalid value.
     pub field: Nutrient,
+    /// The invalid value itself.
     pub value: f64,
 }
 
@@ -196,6 +201,13 @@ mod tests {
         assert_eq!(n.kcal(), 0.0);
         for field in FIELDS {
             assert!(with(field, 0.0).is_ok(), "{field:?}");
+        }
+    }
+
+    #[test]
+    fn nutrients_accept_negative_zero() {
+        for field in FIELDS {
+            assert!(with(field, -0.0).is_ok(), "{field:?}");
         }
     }
 
