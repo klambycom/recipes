@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 csv.workspace = true
+jiff.workspace = true
 recipe-domain.workspace = true
 serde.workspace = true
 sqlx.workspace = true

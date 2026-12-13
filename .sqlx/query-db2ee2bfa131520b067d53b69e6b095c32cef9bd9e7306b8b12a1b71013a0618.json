@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE food SET removed_at = ? WHERE source = ? AND source_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "db2ee2bfa131520b067d53b69e6b095c32cef9bd9e7306b8b12a1b71013a0618"
+}

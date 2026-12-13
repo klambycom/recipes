@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO food_source (source, version, content_hash, loaded_at)\n         VALUES (?, ?, ?, ?)\n         ON CONFLICT (source) DO UPDATE\n         SET version = excluded.version,\n             content_hash = excluded.content_hash,\n             loaded_at = excluded.loaded_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "3e727bf62938a61206d1718b0d443fd66b5d4c52c7949ca3cef20f20321553fc"
+}

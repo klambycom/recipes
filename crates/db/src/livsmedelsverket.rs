@@ -1,10 +1,13 @@
 //! Livsmedelsverket's food composition database (Livsmedelsdatabasen), shipped
 //! with the app as a CSV snapshot with one row per food.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use recipe_domain::food::{InvalidNutrients, Nutrients};
+use recipe_domain::food::{FoodSource, InvalidNutrients, Nutrients};
 use serde::{Deserialize, Serialize};
+use sqlx::{SqliteConnection, SqlitePool};
+
+use crate::Error;
 
 /// The header row of a snapshot. Serde follows the field order of
 /// [`SnapshotRow`], so the two must match.
@@ -42,11 +45,12 @@ pub struct SnapshotRow {
     pub version: String,
 }
 
-/// A validated snapshot: its foods and the dataset version.
+/// A validated snapshot: its foods, the dataset version and the content hash.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
     rows: Vec<SnapshotRow>,
     version: String,
+    content_hash: String,
 }
 
 impl Snapshot {
@@ -76,11 +80,18 @@ impl Snapshot {
         let rows = reader
             .deserialize()
             .collect::<Result<Vec<SnapshotRow>, _>>()?;
-        Self::from_rows(rows)
+        let version = validate(&rows)?;
+        Ok(Self {
+            rows,
+            version,
+            content_hash: content_hash(csv),
+        })
     }
 
     /// Validates rows that are already read, with the same checks as
-    /// [`Snapshot::parse`].
+    /// [`Snapshot::parse`]. The content hash is the hash of the CSV text
+    /// that the rows are written as, so it matches the hash that
+    /// [`Snapshot::parse`] gives for that text.
     ///
     /// # Errors
     ///
@@ -88,30 +99,19 @@ impl Snapshot {
     /// with an empty name, invalid nutrients, a version that doesn't start
     /// with a `YYYY-MM-DD` date, or a number that an earlier row already has.
     pub fn from_rows(rows: Vec<SnapshotRow>) -> Result<Self, SnapshotError> {
-        let mut numbers = HashSet::with_capacity(rows.len());
-        let mut version: Option<&str> = None;
-
+        let version = validate(&rows)?;
+        let mut writer = csv::Writer::from_writer(Vec::new());
         for row in &rows {
-            let number = row.number;
-            for (column, name) in [("name", &row.name), ("name_en", &row.name_en)] {
-                if name.trim().is_empty() {
-                    return Err(SnapshotError::EmptyName { number, column });
-                }
-            }
-            Nutrients::new(row.kcal, row.protein_g, row.carbs_g, row.fat_g)
-                .map_err(|source| SnapshotError::Nutrients { number, source })?;
-            let date = date_part(&row.version).ok_or_else(|| SnapshotError::Version {
-                number,
-                version: row.version.clone(),
-            })?;
-            if !numbers.insert(number) {
-                return Err(SnapshotError::DuplicateNumber(number));
-            }
-            version = version.max(Some(date));
+            writer.serialize(row)?;
         }
-
-        let version = version.ok_or(SnapshotError::Empty)?.to_owned();
-        Ok(Self { rows, version })
+        let bytes = writer
+            .into_inner()
+            .map_err(|err| csv::Error::from(err.into_error()))?;
+        Ok(Self {
+            rows,
+            version,
+            content_hash: content_hash_bytes(&bytes),
+        })
     }
 
     /// The foods, in the order of the file.
@@ -126,6 +126,56 @@ impl Snapshot {
     pub fn version(&self) -> &str {
         &self.version
     }
+
+    /// A hash of the CSV text, as 16 lowercase hex digits. A snapshot whose
+    /// content changes without a newer version is loaded again because of
+    /// it.
+    #[must_use]
+    pub fn content_hash(&self) -> &str {
+        &self.content_hash
+    }
+}
+
+/// Checks every row and returns the dataset version.
+fn validate(rows: &[SnapshotRow]) -> Result<String, SnapshotError> {
+    let mut numbers = HashSet::with_capacity(rows.len());
+    let mut version: Option<&str> = None;
+
+    for row in rows {
+        let number = row.number;
+        for (column, name) in [("name", &row.name), ("name_en", &row.name_en)] {
+            if name.trim().is_empty() {
+                return Err(SnapshotError::EmptyName { number, column });
+            }
+        }
+        Nutrients::new(row.kcal, row.protein_g, row.carbs_g, row.fat_g)
+            .map_err(|source| SnapshotError::Nutrients { number, source })?;
+        let date = date_part(&row.version).ok_or_else(|| SnapshotError::Version {
+            number,
+            version: row.version.clone(),
+        })?;
+        if !numbers.insert(number) {
+            return Err(SnapshotError::DuplicateNumber(number));
+        }
+        version = version.max(Some(date));
+    }
+
+    Ok(version.ok_or(SnapshotError::Empty)?.to_owned())
+}
+
+/// The FNV-1a hash (64 bits) of `text`, as 16 lowercase hex digits.
+fn content_hash(text: &str) -> String {
+    content_hash_bytes(text.as_bytes())
+}
+
+fn content_hash_bytes(bytes: &[u8]) -> String {
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01b3;
+
+    let hash = bytes.iter().fold(OFFSET_BASIS, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(PRIME)
+    });
+    format!("{hash:016x}")
 }
 
 /// Returns the first 10 characters of `version` if they are a `YYYY-MM-DD`
@@ -173,6 +223,229 @@ pub enum SnapshotError {
 
     #[error("food {0} appears more than once")]
     DuplicateNumber(u32),
+}
+
+/// What [`sync_livsmedelsverket`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncOutcome {
+    /// The snapshot was loaded: `added` new foods, `updated` foods whose
+    /// names or values changed or that came back after being removed, and
+    /// `removed` foods that are missing from the snapshot.
+    Loaded {
+        version: String,
+        added: usize,
+        updated: usize,
+        removed: usize,
+    },
+    /// The same version and content was already loaded. Nothing was written.
+    Current { version: String },
+    /// The stored version is newer than the snapshot, for example because an
+    /// older image runs against a newer database. Nothing was written.
+    Older { snapshot: String, stored: String },
+}
+
+/// A Livsmedelsverket food as stored in the `food` table.
+struct StoredFood {
+    name: String,
+    name_en: Option<String>,
+    kcal: f64,
+    protein_g: f64,
+    carbs_g: f64,
+    fat_g: f64,
+    removed_at: Option<String>,
+}
+
+impl StoredFood {
+    /// Whether the stored names and values are exactly the row's. Values are
+    /// stored as received, so they are compared exactly.
+    #[allow(clippy::float_cmp)]
+    fn matches(&self, row: &SnapshotRow) -> bool {
+        self.name == row.name
+            && self.name_en.as_deref() == Some(row.name_en.as_str())
+            && self.kcal == row.kcal
+            && self.protein_g == row.protein_g
+            && self.carbs_g == row.carbs_g
+            && self.fat_g == row.fat_g
+    }
+}
+
+/// Loads a Livsmedelsverket snapshot in CSV format into the `food` table, in
+/// one transaction.
+///
+/// The snapshot is loaded if its version is newer than the stored one, or
+/// the same version with a different content hash. New foods are inserted,
+/// changed foods and foods that come back are updated in place (with
+/// `removed_at` cleared), and foods missing from the snapshot get
+/// `removed_at`. Unchanged foods are not written.
+///
+/// # Errors
+///
+/// Returns [`Error::Snapshot`] if the CSV is invalid, before anything is
+/// written, and [`Error::Query`] if a query fails, in which case the
+/// transaction is rolled back.
+pub async fn sync_livsmedelsverket(pool: &SqlitePool, csv: &str) -> Result<SyncOutcome, Error> {
+    let snapshot = Snapshot::parse(csv)?;
+    let source = FoodSource::Livsmedelsverket.as_str();
+
+    // Take the write lock up front, so the reads and writes below see the
+    // same data.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+
+    let stored = sqlx::query!(
+        "SELECT version, content_hash FROM food_source WHERE source = ?",
+        source
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(stored) = stored {
+        if snapshot.version() < stored.version.as_str() {
+            return Ok(SyncOutcome::Older {
+                snapshot: snapshot.version().to_owned(),
+                stored: stored.version,
+            });
+        }
+        if snapshot.version() == stored.version && snapshot.content_hash() == stored.content_hash {
+            return Ok(SyncOutcome::Current {
+                version: stored.version,
+            });
+        }
+    }
+
+    let mut foods = stored_foods(&mut tx, source).await?;
+    let now = jiff::Timestamp::now().to_string();
+    let (mut added, mut updated, mut removed) = (0, 0, 0);
+
+    for row in snapshot.rows() {
+        let source_id = row.number.to_string();
+        match foods.remove(&source_id) {
+            None => {
+                insert_food(&mut tx, source, &source_id, row).await?;
+                added += 1;
+            }
+            Some(food) if food.matches(row) && food.removed_at.is_none() => {}
+            Some(_) => {
+                update_food(&mut tx, source, &source_id, row).await?;
+                updated += 1;
+            }
+        }
+    }
+
+    // What is left is missing from the snapshot.
+    for (source_id, _) in foods.iter().filter(|(_, food)| food.removed_at.is_none()) {
+        sqlx::query!(
+            "UPDATE food SET removed_at = ? WHERE source = ? AND source_id = ?",
+            now,
+            source,
+            source_id,
+        )
+        .execute(&mut *tx)
+        .await?;
+        removed += 1;
+    }
+
+    let version = snapshot.version();
+    let content_hash = snapshot.content_hash();
+    sqlx::query!(
+        "INSERT INTO food_source (source, version, content_hash, loaded_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (source) DO UPDATE
+         SET version = excluded.version,
+             content_hash = excluded.content_hash,
+             loaded_at = excluded.loaded_at",
+        source,
+        version,
+        content_hash,
+        now,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(SyncOutcome::Loaded {
+        version: version.to_owned(),
+        added,
+        updated,
+        removed,
+    })
+}
+
+/// Reads every food of `source`, keyed by `source_id`.
+async fn stored_foods(
+    conn: &mut SqliteConnection,
+    source: &str,
+) -> Result<HashMap<String, StoredFood>, sqlx::Error> {
+    let foods = sqlx::query!(
+        "SELECT source_id, name, name_en, kcal, protein_g, carbs_g, fat_g, removed_at
+         FROM food WHERE source = ?",
+        source
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|food| {
+        let stored = StoredFood {
+            name: food.name,
+            name_en: food.name_en,
+            kcal: food.kcal,
+            protein_g: food.protein_g,
+            carbs_g: food.carbs_g,
+            fat_g: food.fat_g,
+            removed_at: food.removed_at,
+        };
+        (food.source_id, stored)
+    })
+    .collect();
+    Ok(foods)
+}
+
+async fn insert_food(
+    conn: &mut SqliteConnection,
+    source: &str,
+    source_id: &str,
+    row: &SnapshotRow,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO food (source, source_id, name, name_en, kcal, protein_g, carbs_g, fat_g)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        source,
+        source_id,
+        row.name,
+        row.name_en,
+        row.kcal,
+        row.protein_g,
+        row.carbs_g,
+        row.fat_g,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Writes the row's names and values to the food and clears `removed_at`.
+async fn update_food(
+    conn: &mut SqliteConnection,
+    source: &str,
+    source_id: &str,
+    row: &SnapshotRow,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE food
+         SET name = ?, name_en = ?, kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ?,
+             removed_at = NULL
+         WHERE source = ? AND source_id = ?",
+        row.name,
+        row.name_en,
+        row.kcal,
+        row.protein_g,
+        row.carbs_g,
+        row.fat_g,
+        source,
+        source_id,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -408,6 +681,42 @@ mod tests {
             let snapshot = parse_rows(&[&format!("9,A,A,1,1,1,1,{version}")]).unwrap();
             assert_eq!(snapshot.version(), "2026-07-01", "{version}");
         }
+    }
+
+    #[test]
+    fn content_hash_is_fnv_1a() {
+        // Test vectors of the 64-bit FNV-1a hash.
+        assert_eq!(content_hash(""), "cbf29ce484222325");
+        assert_eq!(content_hash("a"), "af63dc4c8601ec8c");
+        assert_eq!(content_hash("foobar"), "85944171f73967e8");
+    }
+
+    #[test]
+    fn same_text_gives_the_same_hash() {
+        let row = "1,Nötfärs,Minced beef,224,18.5,0,16.8,2026-07-01";
+        let first = parse_rows(&[row]).unwrap();
+        let second = parse_rows(&[row]).unwrap();
+        assert_eq!(first.content_hash(), second.content_hash());
+        assert_eq!(first.content_hash(), content_hash(&csv(&[row])));
+    }
+
+    #[test]
+    fn one_changed_character_changes_the_hash() {
+        let first = parse_rows(&["1,Nötfärs,Minced beef,224,18.5,0,16.8,2026-07-01"]).unwrap();
+        let second = parse_rows(&["1,Nötfärs,Minced beef,224,18.6,0,16.8,2026-07-01"]).unwrap();
+        assert_eq!(first.version(), second.version());
+        assert_ne!(first.content_hash(), second.content_hash());
+    }
+
+    #[test]
+    fn rows_hash_like_the_csv_they_are_written_as() {
+        let text = csv(&[
+            "1,Nötfärs,Minced beef,224.0,18.5,0.0,16.8,2026-07-01T00:00:00",
+            r#"7,"Äpple, ""Royal""",Apple,52.0,0.3,11.4,0.2,2026-07-01T00:00:00"#,
+        ]);
+        let parsed = Snapshot::parse(&text).unwrap();
+        let from_rows = Snapshot::from_rows(parsed.rows().to_vec()).unwrap();
+        assert_eq!(from_rows, parsed);
     }
 
     #[test]

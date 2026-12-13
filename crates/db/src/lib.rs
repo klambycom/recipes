@@ -11,7 +11,9 @@ use std::time::Duration;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
-pub use livsmedelsverket::{Snapshot, SnapshotError, SnapshotRow};
+pub use livsmedelsverket::{
+    Snapshot, SnapshotError, SnapshotRow, SyncOutcome, sync_livsmedelsverket,
+};
 pub use sqlx::SqlitePool;
 
 static MIGRATOR: Migrator = sqlx::migrate!();
@@ -39,6 +41,9 @@ pub enum Error {
 
     #[error("database query failed")]
     Query(#[from] sqlx::Error),
+
+    #[error("invalid food snapshot")]
+    Snapshot(#[from] SnapshotError),
 }
 
 /// Opens a connection pool to the SQLite database at `path`.

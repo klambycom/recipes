@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO food (source, source_id, name, name_en, kcal, protein_g, carbs_g, fat_g)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "77957a5d9f2c7d6db845ab1af1305ba2f80065e4d27c29f4dca749c662437e2c"
+}
