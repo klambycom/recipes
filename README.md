@@ -111,7 +111,7 @@ What the homelab Helm chart can rely on:
 Releases are GitHub Releases, drafted by [release-drafter](https://github.com/release-drafter/release-drafter) from the PR titles. There are no version bump commits: `Cargo.toml` stays at `0.0.0`, and the version comes from the Git tag, which the image build passes in as `APP_VERSION`.
 
 1. Merge PRs into `main`. On every push to `main`, [`release-drafter.yml`](.github/workflows/release-drafter.yml) updates a draft release with the merged PRs and the next version.
-2. Open the draft under Releases on GitHub. Edit the notes or the version if needed.
+2. Open the draft under Releases on GitHub. Edit the notes or the tag if needed, just before publishing. The image version comes from the tag, not the release name.
 3. Click **Publish release**. This creates the tag (`v0.2.0`) and starts [`image.yml`](.github/workflows/image.yml), which pushes the image tags `0.2.0` and `latest`.
 
 ### Versions and release notes
@@ -125,7 +125,7 @@ Only plain releases from `main` are built. The image workflow fails before build
 
 - the tagged commit isn't on `main`
 - the release is marked as a prerelease
-- the version after the `v` isn't plain `X.Y.Z`, for example `release-1`, `v0.2.0-rc.1`, or `v01.2.0` (leading zeros)
+- the tag, without a leading `v`, isn't plain `X.Y.Z`, for example `release-1`, `v0.2.0-rc.1`, or `v01.2.0` (leading zeros)
 
 ### When a release build fails
 
