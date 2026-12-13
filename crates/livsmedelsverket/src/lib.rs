@@ -54,8 +54,8 @@ impl std::fmt::Display for Language {
     }
 }
 
-/// A food from the food lists, with both names cleaned up and the version
-/// from the Swedish list.
+/// A food from the food lists, with both names cleaned up and its version,
+/// which is the same in both lists.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Food {
     pub number: u32,
@@ -98,6 +98,15 @@ pub enum FetchError {
         number: u32,
         found: Language,
         missing: Language,
+    },
+
+    #[error(
+        "food {number} has the version {swedish:?} in the Swedish food list, but {english:?} in the English one"
+    )]
+    VersionsDiffer {
+        number: u32,
+        swedish: String,
+        english: String,
     },
 
     #[error("cannot read the nutrients of food {number}")]
@@ -170,7 +179,8 @@ struct NutrientValue {
 /// # Errors
 ///
 /// Returns [`FetchError`] if a list can't be read, has fewer foods than its
-/// total says, lists a food twice, or has a food the other list doesn't.
+/// total says, lists a food twice, has a food the other list doesn't, or has
+/// a food with another version than in the other list.
 pub fn foods(swedish: &str, english: &str) -> Result<Vec<Food>, FetchError> {
     let swedish = read_list(Language::Swedish, swedish)?;
     let mut english = read_list(Language::English, english)?;
@@ -182,6 +192,15 @@ pub fn foods(swedish: &str, english: &str) -> Result<Vec<Food>, FetchError> {
             found: Language::Swedish,
             missing: Language::English,
         })?;
+        // A food that changed between the two requests would get names from
+        // different versions.
+        if food.version != food_en.version {
+            return Err(FetchError::VersionsDiffer {
+                number,
+                swedish: food.version,
+                english: food_en.version,
+            });
+        }
         foods.push(Food {
             number,
             name: clean_name(&food.namn),

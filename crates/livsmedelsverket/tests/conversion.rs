@@ -243,6 +243,28 @@ fn fails_on_lists_that_differ() {
 }
 
 #[test]
+fn fails_on_versions_that_differ() {
+    let json = edit(LIST_EN, |list| {
+        list["livsmedel"][1]["version"] = "2026-12-01T08:00:00.5".into();
+    });
+
+    let err = foods(LIST_SV, &json).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            FetchError::VersionsDiffer { number: 10, swedish, english }
+                if swedish == "2026-06-29T00:18:43.6" && english == "2026-12-01T08:00:00.5"
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "food 10 has the version \"2026-06-29T00:18:43.6\" in the Swedish food list, \
+         but \"2026-12-01T08:00:00.5\" in the English one"
+    );
+}
+
+#[test]
 fn fails_on_an_incomplete_list() {
     let json = edit(LIST_EN, |list| {
         list["_meta"]["totalRecords"] = 2606.into();
