@@ -24,7 +24,7 @@ We release without version bump commits. The Git tag is the only source of the v
 
 ## Consequences
 
-- PR titles decide both the release notes and the next version. A wrong type in a title gives a wrong section or bump; fix it by editing the notes or the tag in the draft just before publishing; the next merge into `main` overwrites the draft.
+- PR titles decide both the release notes and the next version. A wrong type in a title gives a wrong section or bump; fix it by editing the notes or the tag in the draft just before publishing. The next merge into `main` overwrites the draft.
 - The version in `Cargo.toml` (and `Cargo.lock`) is meaningless. Don't read it for the app version, an image tag or a label; use `VERSION` in the code and the resolved version in workflows.
 - Local builds, including `cargo run` and `just image`, report `dev`.
 - The GitHub Releases are the changelog; there is no `CHANGELOG.md`.
