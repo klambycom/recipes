@@ -12,7 +12,8 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub use livsmedelsverket::{
-    Snapshot, SnapshotError, SnapshotRow, SyncOutcome, sync_livsmedelsverket,
+    LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
+    sync_livsmedelsverket,
 };
 pub use sqlx::SqlitePool;
 

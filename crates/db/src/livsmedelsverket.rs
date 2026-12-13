@@ -10,6 +10,10 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::Error;
 
+/// The committed snapshot, `crates/db/data/livsmedelsverket.csv`, embedded in
+/// the binary. `just fetch-foods` updates it; `data/README.md` describes it.
+pub const LIVSMEDELSVERKET_SNAPSHOT: &str = include_str!("../data/livsmedelsverket.csv");
+
 /// The header row of a snapshot. Serde follows the field order of
 /// [`SnapshotRow`], so the two must match.
 const COLUMNS: [&str; 8] = [
