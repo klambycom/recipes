@@ -18,11 +18,11 @@ No code uses `jiff` yet. The first feature that needs dates follows these rules:
 
 ## Alternatives considered
 
-- **`chrono`**: named time zones need a separate crate (`chrono-tz`), while `jiff` handles zones, daylight saving and calendar arithmetic itself.
-- **The system time zone**: `jiff` is built without `tz-system`, so `TimeZone::system()` gives UTC. Even with it, the local day would depend on the container's `TZ` setting instead of on the app.
+- **`chrono`**: named time zones need a separate crate (`chrono-tz`) that the app adds and wires up itself, while `jiff` bundles the time-zone data through a feature (`tzdb-bundle-always`, which pulls in the jiff-maintained `jiff-tzdb` crate).
+- **The system time zone**: `jiff` is built without `tz-system`, so `TimeZone::system()` behaves like UTC (`Etc/Unknown`). Even with it, the local day would depend on the container's `TZ` setting instead of on the app.
 
 ## Consequences
 
-- Never use `TimeZone::system()` or `Zoned::now()` for local dates: both use the system zone, which is UTC here. Use `Timestamp::now()` and convert it with the Stockholm zone.
+- Never use `TimeZone::system()` or `ZonedDateTime::now()` for local dates: both use the system zone, which behaves like UTC here (`Etc/Unknown`). Use `Timestamp::now()` and convert it with the Stockholm zone.
 - Time-zone rules come from the bundled data, so they change with a dependency update, not with the container image.
 - A different home time zone would need a code change, which is fine for a single-user app.

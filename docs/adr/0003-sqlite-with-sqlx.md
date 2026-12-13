@@ -5,7 +5,7 @@
 
 ## Context
 
-The app has one user and runs as a single container in a home k3s cluster, with its data on a Longhorn volume that is backed up nightly. It needs a relational database with full-text search later, but no database server to run and upgrade. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose the database, how queries are written, and how the schema changes.
+The app has one user and runs as a single container in a home k3s cluster, with its data on a Longhorn volume that is backed up. It needs a relational database with full-text search later, but no database server to run and upgrade. The project setup in https://github.com/klambycom/recipes/pull/3 had to choose the database, how queries are written, and how the schema changes.
 
 ## Decision
 
