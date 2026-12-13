@@ -1,0 +1,11 @@
+# Architecture decision records
+
+Decisions that are hard to reverse, constrain future work, or reject an alternative that is likely to come up again. See "Architecture decisions" in [AGENTS.md](../../AGENTS.md).
+
+| #    | Decision | Status   | Date       |
+| ---- | -------- | -------- | ---------- |
+| 0001 | [Cargo workspace with a pure domain crate](0001-cargo-workspace-with-pure-domain.md) | Accepted | 2026-12-12 |
+| 0002 | [Server-rendered UI with Axum, askama and htmx](0002-server-rendered-ui-with-htmx.md) | Accepted | 2026-12-12 |
+| 0003 | [SQLite through sqlx](0003-sqlite-with-sqlx.md) | Accepted | 2026-12-12 |
+| 0004 | [`jiff` with bundled time-zone data and `Europe/Stockholm`](0004-jiff-with-stockholm-time-zone.md) | Accepted | 2026-12-12 |
+| 0005 | [Releases from Git tags with release-drafter](0005-releases-from-git-tags.md) | Accepted | 2026-12-13 |
