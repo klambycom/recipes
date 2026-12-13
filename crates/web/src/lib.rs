@@ -28,7 +28,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolve_version_falls_back_to_dev() {
+    fn resolve_version_uses_value_or_dev() {
         assert_eq!(resolve_version(None), "dev");
         assert_eq!(resolve_version(Some("")), "dev");
         assert_eq!(resolve_version(Some("1.2.3")), "1.2.3");
