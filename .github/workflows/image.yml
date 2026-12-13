@@ -1,11 +1,14 @@
 name: Image
 
-# Development images, built only on demand with "Run workflow". The checks
-# aren't repeated here: main is protected, so CI has already run on every
-# commit that reaches it. A run from another branch builds whatever that
-# branch holds, checked or not, and only gets a sha- tag.
+# Development images, built on demand with "Run workflow", and release images,
+# built when a release is published. The checks aren't repeated here: main is
+# protected, so CI has already run on every commit that reaches it. A dispatch
+# from another branch builds whatever that branch holds, checked or not, and
+# only gets a sha- tag. A release must point at a commit on main.
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -14,7 +17,8 @@ permissions:
 # One run per ref at a time, so a slower older run can't move the main tag back
 # to an older commit. The running build is never cancelled, but the group holds
 # only one pending run: a newer dispatch cancels the one already waiting, and
-# that run's sha- tag is never pushed. Dispatch it again if you need it.
+# that run's sha- tag is never pushed. Dispatch it again if you need it. A
+# release runs on its tag ref, so it never shares a group with a dispatch.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -25,25 +29,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The build uses this checkout as its context (`context: .`) rather than
-      # BuildKit's Git context. Cargo.toml is needed here for the version
-      # anyway, and the private repo doesn't have to be fetched again inside
-      # the builder with a token.
+      # BuildKit's Git context, so the private repo doesn't have to be fetched
+      # again inside the builder with a token. The full history also fetches
+      # origin/main, which the release guard needs; credentials aren't kept,
+      # so there's no separate fetch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      # Image names must be lowercase, and the owner may not be.
+      - name: Check that the release is on main
+        if: github.event_name == 'release'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Release ${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which isn't on main. Delete the release and its tag, and release from main."
+            exit 1
+          fi
+
+      # Image names must be lowercase, and the owner may not be. Releases get
+      # the tag without its v, and only plain X.Y.Z versions, so a prerelease
+      # never moves latest. Dispatch runs get sha- and the same 7 characters
+      # as metadata-action's sha tag.
       - name: Image name and version
         id: vars
         env:
           OWNER: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           echo "image=ghcr.io/${OWNER,,}/recipe-app" >> "$GITHUB_OUTPUT"
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          if [[ "$EVENT_NAME" == release ]]; then
+            if [[ "$PRERELEASE" == true ]]; then
+              echo "::error::Release ${GITHUB_REF_NAME} is a prerelease. Only plain releases are built."
+              exit 1
+            fi
+            version=${GITHUB_REF_NAME#v}
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Release tag ${GITHUB_REF_NAME} isn't vX.Y.Z."
+              exit 1
+            fi
+          else
+            version=sha-${GITHUB_SHA::7}
+          fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      # Always sha-<short sha>. The main tag only for runs on main, so a run
-      # from another branch never moves it. No latest tag until releases exist.
+      # Dispatch runs: sha-<short sha>, and main only for runs on main, so a
+      # run from another branch never moves it. Releases: the version and
+      # latest, so latest moves only on releases.
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
@@ -51,8 +83,10 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            type=sha,prefix=sha-
-            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=main,enable=${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}},enable=${{ github.event_name == 'release' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' }}
           labels: |
             org.opencontainers.image.version=${{ steps.vars.outputs.version }}
 
@@ -71,6 +105,8 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          build-args: |
+            APP_VERSION=${{ steps.vars.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
