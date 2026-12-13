@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use anyhow::Context as _;
-use recipe_db::SqlitePool;
+use recipe_db::{SqlitePool, SyncOutcome};
 use recipe_web::config::{Config, LogFormat};
 use recipe_web::error::chain;
 use recipe_web::{AppState, VERSION, router};
@@ -65,17 +65,42 @@ async fn run(config: Config) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Opens and migrates the database and binds the listener.
+/// Opens and migrates the database, loads the food snapshot and binds the
+/// listener.
 async fn start(config: &Config) -> anyhow::Result<(SqlitePool, TcpListener)> {
     let pool = recipe_db::connect(&config.database_path).await?;
     recipe_db::migrate(&pool).await?;
     tracing::info!(path = %config.database_path.display(), "database ready");
+
+    let outcome = recipe_db::sync_livsmedelsverket(&pool, recipe_db::LIVSMEDELSVERKET_SNAPSHOT)
+        .await
+        .context("cannot load the livsmedelsverket snapshot")?;
+    log_sync(&outcome);
 
     let listener = TcpListener::bind(config.listen_addr)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen_addr))?;
     tracing::info!(addr = %config.listen_addr, "listening");
     Ok((pool, listener))
+}
+
+fn log_sync(outcome: &SyncOutcome) {
+    match outcome {
+        SyncOutcome::Loaded {
+            version,
+            added,
+            updated,
+            removed,
+        } => tracing::info!(
+            "loaded livsmedelsverket {version}: {added} added, {updated} updated, {removed} removed"
+        ),
+        SyncOutcome::Current { version } => {
+            tracing::info!("livsmedelsverket {version} is current");
+        }
+        SyncOutcome::Older { snapshot, stored } => tracing::warn!(
+            "skipped livsmedelsverket {snapshot}: the database already has the newer {stored}"
+        ),
+    }
 }
 
 /// Installs the Ctrl-C and SIGTERM handlers now, and returns a future that
