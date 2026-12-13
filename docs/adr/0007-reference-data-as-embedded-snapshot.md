@@ -1,11 +1,11 @@
-# 0007 – Reference data as a committed snapshot, loaded at startup
+# 0007 – Reference data as an embedded snapshot, loaded at startup
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
 
 ## Context
 
-The app needs bulk reference data that it doesn't own: first Livsmedelsverket's food composition database (2,606 foods), and maybe others later, such as Fineli. Livsmedelsverket publishes it through a free API under CC BY 4.0, a few times a year at most. The app runs as a single container in a home k3s cluster and should work without internet access, and every release should have a known data version. The food database in https://github.com/klambycom/recipes/pull/8 had to decide how this data gets into the database.
+The app needs bulk reference data that it doesn't own: first Livsmedelsverket's food composition database (2,606 foods), and maybe others later, such as Fineli. Livsmedelsverket publishes it through a free API under CC BY 4.0. The app runs as a single container in a home k3s cluster and should work without internet access, and every release should have a known data version. The food database in https://github.com/klambycom/recipes/pull/8 had to decide how this data gets into the database.
 
 ## Decision
 
