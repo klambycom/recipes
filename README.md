@@ -91,7 +91,7 @@ htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) a
 - Release runs are tagged with the version (`0.2.0`) and `latest`. Runs started by hand never move `latest`.
 - The page footer and the startup log show the version: `0.2.0` in a release image, `sha-<short sha>` in an image started by hand (the same as its tag), and `dev` in local builds, including `just image`.
 - The image is pushed with the workflow's `GITHUB_TOKEN`. If a `recipe-app` package was ever pushed by hand before being linked to the repo, `GITHUB_TOKEN` can't push to it until the repository is added under "Manage Actions access" in the package settings, with the **Write** role.
-- The package is public, made public together with the repository in the package settings. A public package can't be made private again.
+- The package is public; it was made public in the package settings together with the repository. A public package can't be made private again.
 
 ### Image contract
 
