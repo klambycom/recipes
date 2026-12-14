@@ -812,30 +812,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn nutrition_sums_matched_ingredients_by_weight() {
-        let recipe = recipe(
+    /// Four servings of 250 g of one food and 400 g of another.
+    fn two_food_recipe() -> Recipe {
+        recipe(
             4,
             vec![
                 matched(food_with(1, 200.0, 10.0, 20.0, 5.0), 250.0),
                 matched(food_with(2, 24.0, 1.2, 3.5, 0.2), 400.0),
             ],
-        );
-        let nutrition = nutrition(&recipe);
+        )
+    }
+
+    #[test]
+    fn nutrition_sums_matched_ingredients_by_weight() {
+        let nutrition = nutrition(&two_food_recipe());
         assert_totals(nutrition.total, [596.0, 29.8, 64.0, 13.3]);
         assert_eq!(nutrition.unmatched, 0);
     }
 
     #[test]
     fn nutrition_divides_the_total_by_servings() {
-        let recipe = recipe(
-            4,
-            vec![
-                matched(food_with(1, 200.0, 10.0, 20.0, 5.0), 250.0),
-                matched(food_with(2, 24.0, 1.2, 3.5, 0.2), 400.0),
-            ],
+        assert_totals(
+            nutrition(&two_food_recipe()).per_serving,
+            [149.0, 7.45, 16.0, 3.325],
         );
-        assert_totals(nutrition(&recipe).per_serving, [149.0, 7.45, 16.0, 3.325]);
     }
 
     #[test]
