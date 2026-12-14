@@ -30,10 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The build uses this checkout as its context (`context: .`) rather than
-      # BuildKit's Git context, so the private repo doesn't have to be fetched
-      # again inside the builder with a token. The full history also fetches
-      # origin/main, which the release guard needs; credentials aren't kept,
-      # so there's no separate fetch.
+      # BuildKit's Git context, so the builder doesn't fetch the repo a second
+      # time and no token has to be passed into it. The full history also
+      # fetches origin/main, which the release guard needs; credentials aren't
+      # kept, so there's no separate fetch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
