@@ -78,7 +78,9 @@ async fn total_changes(pool: &SqlitePool) -> i64 {
 
 /// Logs every row written to `food` and `food_source` from now on, in the
 /// temporary table `write_log`. Unlike `total_changes()`, this leaves out
-/// the search index's writes.
+/// the search index's writes. Temporary tables and triggers exist only on
+/// the connection that creates them, so this relies on the pool having one
+/// connection.
 async fn log_writes(pool: &SqlitePool) {
     sqlx::raw_sql(
         "CREATE TEMP TABLE write_log (tbl TEXT NOT NULL, op TEXT NOT NULL);
