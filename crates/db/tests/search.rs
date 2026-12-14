@@ -269,6 +269,7 @@ async fn a_corrupt_food_is_an_error_naming_it() {
         "{err:?}"
     );
     assert_eq!(err.to_string(), format!("stored food {unknown} is invalid"));
+
     pool.close().await;
 
     let pool = self::pool().await;
