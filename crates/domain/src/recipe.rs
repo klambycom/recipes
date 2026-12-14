@@ -538,6 +538,20 @@ mod tests {
     }
 
     #[test]
+    fn source_url_ignores_case_in_the_scheme() {
+        for url in ["HtTpS://x", "hTTp://x"] {
+            assert_eq!(SourceUrl::new(url).unwrap().as_str(), url);
+        }
+    }
+
+    #[test]
+    fn source_url_is_not_parsed_after_the_scheme() {
+        for url in ["https://", "http://", "https://inte en url"] {
+            assert_eq!(SourceUrl::new(url).unwrap().as_str(), url);
+        }
+    }
+
+    #[test]
     fn source_url_rejects_other_text() {
         for (url, trimmed) in [
             ("", ""),
