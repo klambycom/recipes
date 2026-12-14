@@ -199,15 +199,34 @@ pub struct Food {
 /// The shortest word, in characters, that a search uses.
 const MIN_SEARCH_WORD_CHARS: usize = 3;
 
-/// Splits a search query into its words, on any whitespace, and drops the
-/// words shorter than 3 characters.
+/// The most distinct words that a search uses.
+const MAX_SEARCH_WORDS: usize = 10;
+
+/// Splits a search query into its words, on any whitespace.
+///
+/// NUL characters are removed first, so "mjö\0lk" gives "mjölk". Words
+/// shorter than 3 characters are dropped, and so are repeated words,
+/// compared without case: the first spelling is kept. At most the first 10
+/// distinct words are returned.
 #[must_use]
 pub fn search_words(query: &str) -> Vec<String> {
-    query
+    let query = query.replace('\0', "");
+    let mut words: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for word in query
         .split_whitespace()
         .filter(|word| word.chars().count() >= MIN_SEARCH_WORD_CHARS)
-        .map(str::to_owned)
-        .collect()
+    {
+        if words.len() == MAX_SEARCH_WORDS {
+            break;
+        }
+        let lower = word.to_lowercase();
+        if !seen.contains(&lower) {
+            seen.push(lower);
+            words.push(word.to_owned());
+        }
+    }
+    words
 }
 
 /// Sorts the foods that matched a search for `words` by how well their names
@@ -416,6 +435,31 @@ mod tests {
         for query in ["", "   ", "\t\n", "te", "ål ok a"] {
             assert!(search_words(query).is_empty(), "{query:?}");
         }
+    }
+
+    #[test]
+    fn search_words_remove_nul() {
+        assert_eq!(search_words("mjö\0lk"), ["mjölk"]);
+        assert_eq!(search_words("ab\0"), Vec::<String>::new());
+        assert_eq!(search_words("\0ägg\0 fil"), ["ägg", "fil"]);
+    }
+
+    #[test]
+    fn search_words_drop_repeated_words_without_case() {
+        assert_eq!(search_words("Mjölk mjölk MJÖLK"), ["Mjölk"]);
+        assert_eq!(search_words("ägg fil ÄGG"), ["ägg", "fil"]);
+    }
+
+    #[test]
+    fn search_words_keep_the_first_ten_distinct_words() {
+        let query = "aaa bbb aaa ccc ddd eee fff ggg hhh iii jjj kkk lll";
+        assert_eq!(
+            search_words(query),
+            [
+                "aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh", "iii", "jjj"
+            ]
+        );
+        assert_eq!(search_words(&"mjölk ".repeat(3000)), ["mjölk"]);
     }
 
     fn food(id: i64, name: &str, name_en: Option<&str>) -> Food {

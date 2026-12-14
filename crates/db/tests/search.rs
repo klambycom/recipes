@@ -226,7 +226,7 @@ async fn fts_syntax_is_plain_text() {
 
     for query in [
         r#"""#, r#""""#, r#"fil""#, "fil*", "AND", "OR fil", "NEAR(fil", "-fil", "fil)", "^fil",
-        "name:fil", "{name}",
+        "name:fil", "{name}", "ab\0", "mjö\0lk", "fil\0*",
     ] {
         search_foods(&pool, query, 10)
             .await
@@ -238,6 +238,7 @@ async fn fts_syntax_is_plain_text() {
         [quoted]
     );
     assert_eq!(search(&pool, "AND fil*").await, [r#"Ost "Präst" AND fil*"#]);
+    assert_eq!(search(&pool, "mjö\0lk").await, search(&pool, "mjölk").await);
 
     pool.close().await;
 }
