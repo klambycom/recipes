@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT section, text FROM recipe_step WHERE recipe_id = ? ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "section",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_step",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "name": "text",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_step",
+            "name": "text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "30f625ec5f17bbac2e18769e968a73f60777c78132688752bab6abb8478c9bcc"
+}

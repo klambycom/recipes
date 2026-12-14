@@ -1,0 +1,158 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.position, i.section, i.text, i.food_id, i.grams,\n                  f.source AS \"food_source?\", f.name AS \"food_name?\", f.name_en AS \"food_name_en?\",\n                  f.kcal AS \"food_kcal?\", f.protein_g AS \"food_protein_g?\",\n                  f.carbs_g AS \"food_carbs_g?\", f.fat_g AS \"food_fat_g?\"\n           FROM recipe_ingredient i LEFT JOIN food f ON f.id = i.food_id\n           WHERE i.recipe_id = ?\n           ORDER BY i.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "section",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "name": "text",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "name": "food_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "food_id"
+          }
+        }
+      },
+      {
+        "name": "grams",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "grams"
+          }
+        }
+      },
+      {
+        "name": "food_source?",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "food_name?",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "food_name_en?",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "name_en"
+          }
+        }
+      },
+      {
+        "name": "food_kcal?",
+        "ordinal": 8,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "kcal"
+          }
+        }
+      },
+      {
+        "name": "food_protein_g?",
+        "ordinal": 9,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "protein_g"
+          }
+        }
+      },
+      {
+        "name": "food_carbs_g?",
+        "ordinal": 10,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "carbs_g"
+          }
+        }
+      },
+      {
+        "name": "food_fat_g?",
+        "ordinal": 11,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "fat_g"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "cf2bf58faa1a18a6eaa236dbc3527f229b950c61ca14c1dfbb387484f539b546"
+}

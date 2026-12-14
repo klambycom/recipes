@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE recipe\n         SET name = ?, description = ?, servings = ?, source_url = ?,\n             prep_minutes = ?, cook_minutes = ?, total_minutes = ?,\n             updated_at = ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "19503a4f2620cea662db52c67b56f214764ea6b76e4c8ec6cd823d5c3dfc5a1c"
+}
