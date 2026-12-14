@@ -76,6 +76,38 @@ async fn total_changes(pool: &SqlitePool) -> i64 {
         .unwrap()
 }
 
+/// Logs every row written to `food` and `food_source` from now on, in the
+/// temporary table `write_log`. Unlike `total_changes()`, this leaves out
+/// the search index's writes.
+async fn log_writes(pool: &SqlitePool) {
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE write_log (tbl TEXT NOT NULL, op TEXT NOT NULL);
+         CREATE TEMP TRIGGER log_food_insert AFTER INSERT ON main.food
+         BEGIN INSERT INTO write_log VALUES ('food', 'insert'); END;
+         CREATE TEMP TRIGGER log_food_update AFTER UPDATE ON main.food
+         BEGIN INSERT INTO write_log VALUES ('food', 'update'); END;
+         CREATE TEMP TRIGGER log_food_delete AFTER DELETE ON main.food
+         BEGIN INSERT INTO write_log VALUES ('food', 'delete'); END;
+         CREATE TEMP TRIGGER log_food_source_insert AFTER INSERT ON main.food_source
+         BEGIN INSERT INTO write_log VALUES ('food_source', 'insert'); END;
+         CREATE TEMP TRIGGER log_food_source_update AFTER UPDATE ON main.food_source
+         BEGIN INSERT INTO write_log VALUES ('food_source', 'update'); END;
+         CREATE TEMP TRIGGER log_food_source_delete AFTER DELETE ON main.food_source
+         BEGIN INSERT INTO write_log VALUES ('food_source', 'delete'); END;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The number of rows written since `log_writes`.
+async fn logged_writes(pool: &SqlitePool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM write_log")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 async fn sync(pool: &SqlitePool, text: &str) -> SyncOutcome {
     sync_livsmedelsverket(pool, text).await.unwrap()
 }
@@ -178,7 +210,7 @@ async fn a_newer_snapshot_writes_only_what_changed() {
     let pool = pool().await;
     sync(&pool, &first_snapshot()).await;
     let before = foods(&pool).await;
-    let changes = total_changes(&pool).await;
+    log_writes(&pool).await;
 
     // 1 is unchanged, 2 has new names, 3 is gone, 4 has a new value and 5
     // is new.
@@ -192,7 +224,7 @@ async fn a_newer_snapshot_writes_only_what_changed() {
 
     // Three foods, one removal and the `food_source` row: nothing else was
     // written.
-    assert_eq!(total_changes(&pool).await - changes, 5);
+    assert_eq!(logged_writes(&pool).await, 5);
 
     let after = foods(&pool).await;
     assert_eq!(food(&after, "1"), food(&before, "1"));
