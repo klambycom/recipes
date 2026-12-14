@@ -1,8 +1,9 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
-//! food snapshot and food search.
+//! food snapshot, food search and recipes.
 
 mod food;
 mod livsmedelsverket;
+mod recipe;
 
 use std::fs::{self, OpenOptions};
 use std::io;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use recipe_domain::food::FoodId;
+use recipe_domain::recipe::RecipeId;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
@@ -17,6 +19,10 @@ pub use food::{InvalidFood, search_foods};
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,
+};
+pub use recipe::{
+    InvalidRecipe, StoredRecipe, archive_recipe, create_recipe, get_recipe, list_recipes,
+    restore_recipe, update_recipe,
 };
 pub use sqlx::SqlitePool;
 
@@ -56,6 +62,24 @@ pub enum Error {
         id: FoodId,
         #[source]
         reason: InvalidFood,
+    },
+
+    /// No recipe has the id.
+    #[error("recipe {} not found", .0.get())]
+    RecipeNotFound(RecipeId),
+
+    /// An ingredient points at a food that doesn't exist.
+    #[error("food {} not found", .0.get())]
+    UnknownFood(FoodId),
+
+    /// A stored recipe, ingredient or step can't be read: it fails the
+    /// domain's validation, or a timestamp doesn't parse. This means a
+    /// corrupt database.
+    #[error("stored recipe {} is invalid", id.get())]
+    InvalidRecipe {
+        id: RecipeId,
+        #[source]
+        reason: InvalidRecipe,
     },
 }
 

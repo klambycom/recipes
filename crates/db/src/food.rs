@@ -41,7 +41,8 @@ pub async fn search_foods(
     }
     let fts = fts_query(&words);
 
-    let rows = sqlx::query!(
+    let rows = sqlx::query_as!(
+        FoodRow,
         r#"SELECT f.id, f.source, f.name, f.name_en, f.kcal, f.protein_g, f.carbs_g, f.fat_g
            FROM food_search s JOIN food f ON f.id = s.rowid
            WHERE food_search MATCH ? AND f.removed_at IS NULL"#,
@@ -52,24 +53,42 @@ pub async fn search_foods(
 
     let foods = rows
         .into_iter()
-        .map(|row| {
-            let id = FoodId::new(row.id);
-            let invalid = |reason: InvalidFood| Error::InvalidFood { id, reason };
-            Ok(Food {
-                id,
-                source: row
-                    .source
-                    .parse::<FoodSource>()
-                    .map_err(|err| invalid(err.into()))?,
-                name: row.name,
-                name_en: row.name_en,
-                nutrients: Nutrients::new(row.kcal, row.protein_g, row.carbs_g, row.fat_g)
-                    .map_err(|err| invalid(err.into()))?,
-            })
-        })
+        .map(FoodRow::into_food)
         .collect::<Result<Vec<_>, Error>>()?;
 
     Ok(rank(foods, &words, limit))
+}
+
+/// The columns of a stored food.
+pub(crate) struct FoodRow {
+    pub(crate) id: i64,
+    pub(crate) source: String,
+    pub(crate) name: String,
+    pub(crate) name_en: Option<String>,
+    pub(crate) kcal: f64,
+    pub(crate) protein_g: f64,
+    pub(crate) carbs_g: f64,
+    pub(crate) fat_g: f64,
+}
+
+impl FoodRow {
+    /// Builds the food, or returns [`Error::InvalidFood`] if its source is
+    /// unknown or its nutrients are invalid.
+    pub(crate) fn into_food(self) -> Result<Food, Error> {
+        let id = FoodId::new(self.id);
+        let invalid = |reason: InvalidFood| Error::InvalidFood { id, reason };
+        Ok(Food {
+            id,
+            source: self
+                .source
+                .parse::<FoodSource>()
+                .map_err(|err| invalid(err.into()))?,
+            name: self.name,
+            name_en: self.name_en,
+            nutrients: Nutrients::new(self.kcal, self.protein_g, self.carbs_g, self.fat_g)
+                .map_err(|err| invalid(err.into()))?,
+        })
+    }
 }
 
 /// Builds an FTS5 match string that requires every word: each word as a

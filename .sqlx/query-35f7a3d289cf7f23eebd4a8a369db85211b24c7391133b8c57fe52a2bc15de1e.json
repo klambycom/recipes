@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO recipe (name, description, servings, source_url,\n                             prep_minutes, cook_minutes, total_minutes,\n                             created_at, updated_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "35f7a3d289cf7f23eebd4a8a369db85211b24c7391133b8c57fe52a2bc15de1e"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE recipe SET archived_at = COALESCE(archived_at, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "510c4d64b991ed45469f79d6b2cc3dbd6b4c4d07627efd2265b1c565f2c6edb8"
+}
