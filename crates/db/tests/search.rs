@@ -238,6 +238,7 @@ async fn fts_syntax_is_plain_text() {
         [quoted]
     );
     assert_eq!(search(&pool, "AND fil*").await, [r#"Ost "Präst" AND fil*"#]);
+    assert_ne!(search(&pool, "mjölk").await, Vec::<String>::new());
     assert_eq!(search(&pool, "mjö\0lk").await, search(&pool, "mjölk").await);
 
     pool.close().await;

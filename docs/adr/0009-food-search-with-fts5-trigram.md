@@ -27,7 +27,7 @@ We search foods with an SQLite FTS5 index that uses the trigram tokenizer:
 
 - Searches match anywhere in a name, in any case, without a table scan, and new food sources are searchable without extra code.
 - A search word must be at least 3 characters: trigrams can't match shorter words. Callers drop shorter words.
-- The tokenizer folds all diacritics or none, so diacritics other than `å ä ö` also stay distinct: "creme" doesn't find "Crème fraiche". Only the exact letter matches.
+- The tokenizer folds all diacritics or none, so diacritics other than `å ä ö` also stay distinct: "creme" doesn't find "Crème fraiche". Only the same letter matches, in any case.
 - Every insert and name change in `food` also writes the index, and `total_changes()` counts those writes too.
 - The `sqlite3` CLI that ships with macOS refuses inserts, deletes and updates that set `name` or `name_en` in `food` with "unsafe use of virtual table", even when the names don't change, until `PRAGMA trusted_schema=ON` is run in the session. The app is not affected.
 - Changing the tokenizer or its options means a migration that drops and recreates `food_search` and rebuilds it.
