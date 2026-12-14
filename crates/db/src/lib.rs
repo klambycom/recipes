@@ -1,6 +1,7 @@
-//! SQLite access for the recipe app: the connection pool, migrations and the
-//! food snapshot.
+//! SQLite access for the recipe app: the connection pool, migrations, the
+//! food snapshot and food search.
 
+mod food;
 mod livsmedelsverket;
 
 use std::fs::{self, OpenOptions};
@@ -8,9 +9,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use recipe_domain::food::FoodId;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
+pub use food::{InvalidFood, search_foods};
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,
@@ -45,6 +48,15 @@ pub enum Error {
 
     #[error("invalid food snapshot")]
     Snapshot(#[from] SnapshotError),
+
+    /// A stored food can't be read: its source is unknown or its nutrients
+    /// are invalid. This means a corrupt database.
+    #[error("stored food {} is invalid", id.get())]
+    InvalidFood {
+        id: FoodId,
+        #[source]
+        reason: InvalidFood,
+    },
 }
 
 /// Opens a connection pool to the SQLite database at `path`.
