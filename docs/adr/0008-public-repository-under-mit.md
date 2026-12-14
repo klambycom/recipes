@@ -1,7 +1,7 @@
 # 0008 – Public repository under MIT
 
 - **Status:** Accepted
-- **Date:** 2026-12-14
+- **Date:** 2026-12-13
 
 ## Context
 
@@ -10,7 +10,7 @@ The repository is private, and the included Actions minutes of the account are u
 ## Decision
 
 - **License:** the code is licensed under MIT (`LICENSE`, `license = "MIT"` in `[workspace.package]` of `Cargo.toml`, inherited by every crate with `license.workspace = true`). The food data stays © Livsmedelsverket under CC BY 4.0 (`crates/db/data/README.md`), and the vendored assets keep their own licenses (Pico CSS: MIT, htmx: 0BSD; `crates/web/static/VENDORED.md`).
-- **Package:** we make the GHCR package public together with the repository, as a manual step right after the merge. The image holds only the binary, the static assets and the food data, which all become public with the repository anyway, and the cluster then pulls it without an `imagePullSecret`.
+- **Package:** we make the GHCR package public together with the repository, as a manual step right after the merge. The image holds only the binary, with the static assets and the food data embedded in it, and an empty `/data`; everything in it becomes public with the repository anyway, and the cluster then pulls it without an `imagePullSecret`.
 - **PR title check:** `pr-title.yml` runs on `pull_request` instead of `pull_request_target`, with the same event types and `pull-requests: read`. The lead reason is GitHub's default blocking: on `pull_request_target` the check would stop running once the repository is public. Second, `pull_request_target` runs fork PRs in the base repository's context with its token and secrets; the workflow was safe only because it checks out no code, and a later edit could change that. The action only reads the PR title, which the read-only token of `pull_request` allows.
 
 ## Alternatives considered
@@ -23,6 +23,6 @@ The repository is private, and the included Actions minutes of the account are u
 
 - Anyone may use, copy and change the code under MIT. Contributions are not expected: issues are welcome, pull requests are not (`README.md`).
 - A public package can't be made private again. Nothing secret may go into the image; build secrets and configuration stay out of it.
-- Workflows must work for fork PRs without secrets and with a read-only token. Don't add `pull_request_target`, or checkouts of untrusted code into a workflow with write access or secrets.
+- Workflows must work for fork PRs without secrets and with a read-only token. Don't add `pull_request_target`, and don't check out untrusted code in a workflow that has write access or secrets.
 - A fork PR can change `pr-title.yml` itself, so the title check is a helper, not a guarantee; the title of a PR is still reviewed before the squash merge.
 - Going back to a private repository would bring back the cost of Actions minutes and the need for an `imagePullSecret`, but not make the package private.
