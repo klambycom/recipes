@@ -410,6 +410,64 @@ pub struct RecipeSummary {
     pub times: Times,
 }
 
+/// Energy and macronutrients for an amount of food, such as a whole recipe
+/// or one serving. Unlike [`Nutrients`](crate::food::Nutrients), these are
+/// not per 100 g.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct NutrientTotals {
+    /// Energy in kcal.
+    pub kcal: f64,
+    /// Protein in grams.
+    pub protein_g: f64,
+    /// Available carbohydrates in grams.
+    pub carbs_g: f64,
+    /// Total fat in grams.
+    pub fat_g: f64,
+}
+
+/// A recipe's nutrition, from its matched ingredients.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecipeNutrition {
+    /// The sum over the whole recipe.
+    pub total: NutrientTotals,
+    /// The total divided by the recipe's servings.
+    pub per_serving: NutrientTotals,
+    /// How many ingredients have no food match and so aren't counted. If it
+    /// is more than 0, the totals are incomplete.
+    pub unmatched: usize,
+}
+
+/// A recipe's nutrition from its foods' current values: for each matched
+/// ingredient, `grams / 100 ×` the food's value per 100 g.
+#[must_use]
+pub fn nutrition(recipe: &Recipe) -> RecipeNutrition {
+    let mut total = NutrientTotals::default();
+    let mut unmatched = 0;
+    for ingredient in &recipe.ingredients {
+        if let Some((food, grams)) = ingredient.food() {
+            let factor = grams.get() / 100.0;
+            let n = &food.nutrients;
+            total.kcal += factor * n.kcal();
+            total.protein_g += factor * n.protein_g();
+            total.carbs_g += factor * n.carbs_g();
+            total.fat_g += factor * n.fat_g();
+        } else {
+            unmatched += 1;
+        }
+    }
+    let servings = f64::from(recipe.servings.get());
+    RecipeNutrition {
+        total,
+        per_serving: NutrientTotals {
+            kcal: total.kcal / servings,
+            protein_g: total.protein_g / servings,
+            carbs_g: total.carbs_g / servings,
+            fat_g: total.fat_g / servings,
+        },
+        unmatched,
+    }
+}
+
 /// An invalid value for a recipe, an ingredient or a step.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecipeError {
@@ -721,6 +779,108 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    fn food_with(id: i64, kcal: f64, protein_g: f64, carbs_g: f64, fat_g: f64) -> Food {
+        Food {
+            nutrients: Nutrients::new(kcal, protein_g, carbs_g, fat_g).unwrap(),
+            ..food(id)
+        }
+    }
+
+    fn matched(food: Food, grams: f64) -> Ingredient {
+        Ingredient::new(None, "ingrediens", Some((food, Grams::new(grams).unwrap()))).unwrap()
+    }
+
+    fn recipe(servings: u32, ingredients: Vec<Ingredient>) -> Recipe {
+        Recipe {
+            id: RecipeId::new(1),
+            name: RecipeName::new("Köttfärssås").unwrap(),
+            description: None,
+            servings: Servings::new(servings).unwrap(),
+            source_url: None,
+            times: Times::default(),
+            ingredients,
+            steps: vec![Step::new(None, "Koka.").unwrap()],
+        }
+    }
+
+    fn assert_totals(actual: NutrientTotals, expected: [f64; 4]) {
+        let actual = [actual.kcal, actual.protein_g, actual.carbs_g, actual.fat_g];
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 1e-9, "{actual:?} != {expected:?}");
+        }
+    }
+
+    #[test]
+    fn nutrition_sums_matched_ingredients_by_weight() {
+        let recipe = recipe(
+            4,
+            vec![
+                matched(food_with(1, 200.0, 10.0, 20.0, 5.0), 250.0),
+                matched(food_with(2, 24.0, 1.2, 3.5, 0.2), 400.0),
+            ],
+        );
+        let nutrition = nutrition(&recipe);
+        assert_totals(nutrition.total, [596.0, 29.8, 64.0, 13.3]);
+        assert_eq!(nutrition.unmatched, 0);
+    }
+
+    #[test]
+    fn nutrition_divides_the_total_by_servings() {
+        let recipe = recipe(
+            4,
+            vec![
+                matched(food_with(1, 200.0, 10.0, 20.0, 5.0), 250.0),
+                matched(food_with(2, 24.0, 1.2, 3.5, 0.2), 400.0),
+            ],
+        );
+        assert_totals(nutrition(&recipe).per_serving, [149.0, 7.45, 16.0, 3.325]);
+    }
+
+    #[test]
+    fn nutrition_per_serving_equals_total_for_one_serving() {
+        let nutrition = nutrition(&recipe(
+            1,
+            vec![matched(food_with(1, 100.0, 2.0, 3.0, 4.0), 50.0)],
+        ));
+        assert_totals(nutrition.total, [50.0, 1.0, 1.5, 2.0]);
+        assert_eq!(nutrition.per_serving, nutrition.total);
+    }
+
+    #[test]
+    fn nutrition_counts_unmatched_ingredients_without_adding_them() {
+        let recipe = recipe(
+            2,
+            vec![
+                Ingredient::new(None, "salt efter smak", None).unwrap(),
+                matched(food_with(1, 200.0, 10.0, 20.0, 5.0), 100.0),
+                Ingredient::new(Some("Servering"), "färska örter", None).unwrap(),
+            ],
+        );
+        let nutrition = nutrition(&recipe);
+        assert_totals(nutrition.total, [200.0, 10.0, 20.0, 5.0]);
+        assert_totals(nutrition.per_serving, [100.0, 5.0, 10.0, 2.5]);
+        assert_eq!(nutrition.unmatched, 2);
+    }
+
+    #[test]
+    fn nutrition_of_an_empty_recipe_is_zero() {
+        let nutrition = nutrition(&recipe(4, Vec::new()));
+        assert_eq!(nutrition.total, NutrientTotals::default());
+        assert_eq!(nutrition.per_serving, NutrientTotals::default());
+        assert_eq!(nutrition.unmatched, 0);
+    }
+
+    #[test]
+    fn nutrition_of_only_unmatched_ingredients_is_zero() {
+        let nutrition = nutrition(&recipe(
+            3,
+            vec![Ingredient::new(None, "salt", None).unwrap()],
+        ));
+        assert_eq!(nutrition.total, NutrientTotals::default());
+        assert_eq!(nutrition.per_serving, NutrientTotals::default());
+        assert_eq!(nutrition.unmatched, 1);
     }
 
     #[test]
