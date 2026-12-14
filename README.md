@@ -4,6 +4,8 @@ A web app for recipes, meal planning and food logging, with a calorie target tha
 
 For commit, branch and pull request conventions, see [`AGENTS.md`](AGENTS.md).
 
+Personal project; issues welcome, pull requests not expected.
+
 ## Local development
 
 ### Tools
@@ -89,7 +91,7 @@ htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) a
 - Release runs are tagged with the version (`0.2.0`) and `latest`. Runs started by hand never move `latest`.
 - The page footer and the startup log show the version: `0.2.0` in a release image, `sha-<short sha>` in an image started by hand (the same as its tag), and `dev` in local builds, including `just image`.
 - The image is pushed with the workflow's `GITHUB_TOKEN`. If a `recipe-app` package was ever pushed by hand before being linked to the repo, `GITHUB_TOKEN` can't push to it until the repository is added under "Manage Actions access" in the package settings, with the **Write** role.
-- The package starts private and stays private until you change its visibility in the package settings, even if the repo is made public. A public package can't be made private again.
+- The package is public, made public together with the repository in the package settings. A public package can't be made private again.
 
 ### Image contract
 
@@ -104,7 +106,7 @@ What the homelab Helm chart can rely on:
 | Logs | JSON to stdout (`LOG_FORMAT=json` is the image default) |
 | Replicas | Exactly 1, with strategy `Recreate` (SQLite on a single volume) |
 | Shutdown | Graceful on SIGTERM: in-flight requests finish |
-| Pull | Private GHCR package: needs an `imagePullSecret` with a GitHub token that has `read:packages` |
+| Pull | Public GHCR package: no `imagePullSecret` needed |
 | Tags | Pin a version tag (`0.2.0`) in the Helm values, never `main` or `latest` |
 
 ## Releasing
@@ -134,3 +136,10 @@ Only plain releases from `main` are built. The image workflow fails before build
 - **The code is broken**: delete the release and its tag, fix the code in a PR, and publish again.
 
 Re-running the image workflow for an older release, or republishing one, moves `latest` back to that release.
+
+## License
+
+The code is licensed under the MIT license; see [`LICENSE`](LICENSE).
+
+- The food data is © Livsmedelsverket and licensed under CC BY 4.0; see [`crates/db/data/README.md`](crates/db/data/README.md).
+- The vendored assets keep their own licenses (Pico CSS: MIT, htmx: 0BSD); see [`crates/web/static/VENDORED.md`](crates/web/static/VENDORED.md).
