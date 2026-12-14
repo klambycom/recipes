@@ -1,6 +1,6 @@
 # Recipe App
 
-A web app for recipes, meal planning and food logging, with a calorie target that adapts to the real weight trend. It has one user and no login, and runs on the home network in k3s. It is built with Rust (Axum), server-rendered pages with htmx, and SQLite. See [`docs/recipe-app.md`](docs/recipe-app.md) for the full plan.
+A self-hosted web app for recipes, meal planning and food logging, with a calorie target that adapts to the real weight trend. It is built with Rust (Axum), server-rendered pages with htmx, and SQLite. See [`docs/recipe-app.md`](docs/recipe-app.md) for the early brainstorm behind the app.
 
 For commit, branch and pull request conventions, see [`AGENTS.md`](AGENTS.md).
 
