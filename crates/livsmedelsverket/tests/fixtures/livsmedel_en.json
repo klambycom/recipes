@@ -1,0 +1,39 @@
+{
+  "_meta": {
+    "totalRecords": 3,
+    "offset": 0,
+    "limit": 5000,
+    "count": 3
+  },
+  "livsmedel": [
+    {
+      "livsmedelsTypId": 1,
+      "livsmedelsTyp": "Analysed",
+      "nummer": 1,
+      "version": "2026-06-29T00:18:24.893",
+      "namn": "Beef tallow",
+      "vetenskapligtNamn": "Bos taurus",
+      "projekt": "2025 Fats, dairy products and egg",
+      "analys": "The 2025 analysis includes: Johan Jureskog Talg (61%), Hagshultskossornas kopensionat Krögartalg (39%)"
+    },
+    {
+      "livsmedelsTypId": 1,
+      "livsmedelsTyp": "Analysed",
+      "nummer": 10,
+      "version": "2026-06-29T00:18:43.6",
+      "namn": "Liquid margarine 82% fat fortified e.g. Milda culinesse ",
+      "vetenskapligtNamn": "",
+      "projekt": "2012 Margarine, fat blends, butter and oil"
+    },
+    {
+      "livsmedelsTypId": 1,
+      "livsmedelsTyp": "Analysed",
+      "nummer": 672,
+      "version": "2026-06-29T00:36:28.12",
+      "namn": "Oat drink chocolate 1.5% fat fortified",
+      "vetenskapligtNamn": "",
+      "projekt": "2020 Oatly",
+      "analys": "The 2020 analysis includes: Oatly havredryck choklad (100 %) fortified with vitamin D, riboflavin, vitamin B12, calcium och iodine."
+    }
+  ]
+}

@@ -4,3 +4,4 @@ skills-lock.json
 target/
 /data/
 .env
+crates/db/data/livsmedelsverket.csv.tmp

@@ -9,3 +9,5 @@ Decisions that are hard to reverse, constrain future work, or reject an alternat
 | 0003 | [SQLite through sqlx](0003-sqlite-with-sqlx.md) | Accepted | 2026-12-12 |
 | 0004 | [`jiff` with bundled time-zone data and `Europe/Stockholm`](0004-jiff-with-stockholm-time-zone.md) | Accepted | 2026-12-12 |
 | 0005 | [Releases from Git tags with release-drafter](0005-releases-from-git-tags.md) | Accepted | 2026-12-13 |
+| 0006 | [Food identity: internal id, unique source id, never deleted](0006-food-identity.md) | Accepted | 2026-12-13 |
+| 0007 | [Reference data as an embedded snapshot, loaded at startup](0007-reference-data-as-embedded-snapshot.md) | Accepted | 2026-12-13 |

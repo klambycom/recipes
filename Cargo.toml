@@ -14,9 +14,13 @@ publish = false
 anyhow = "1.0.105"
 askama = "0.16.1"
 axum = "0.8.9"
+csv = "1.4.0"
 http-body-util = "0.1.5"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 recipe-db = { path = "crates/db" }
+recipe-domain = { path = "crates/domain" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal"] }
@@ -24,6 +28,7 @@ tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+ureq = "3.6.0"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

@@ -43,6 +43,10 @@ fmt:
 prepare: _scratch-db
     DATABASE_URL='{{ scratch_url }}' cargo sqlx prepare --workspace
 
+# Fetch Livsmedelsverket's food database into the committed snapshot (takes about 10 minutes)
+fetch-foods:
+    cargo run -p recipe-livsmedelsverket -- crates/db/data/livsmedelsverket.csv
+
 # Build the container image as recipe-app:dev
 image:
     docker build -t recipe-app:dev .
