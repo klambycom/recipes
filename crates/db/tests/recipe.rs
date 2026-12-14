@@ -4,8 +4,8 @@
 
 use jiff::Timestamp;
 use recipe_db::{
-    Error, InvalidRecipe, SqlitePool, StoredRecipe, archive_recipe, create_recipe, get_recipe,
-    list_recipes, restore_recipe, update_recipe,
+    Error, InvalidFood, InvalidRecipe, SqlitePool, StoredRecipe, archive_recipe, create_recipe,
+    get_recipe, list_recipes, restore_recipe, update_recipe,
 };
 use recipe_domain::food::{Food, FoodId, FoodSource, Nutrients};
 use recipe_domain::recipe::{
@@ -690,4 +690,147 @@ async fn corrupt_ingredient_or_step_is_an_error_in_get() {
             "{sql}: {err:?}"
         );
     }
+}
+
+#[sqlx::test]
+async fn update_of_a_missing_id_with_an_unknown_food_is_not_found() {
+    let pool = pool().await;
+    let missing = RecipeId::new(42);
+    let bad = draft(
+        "Ingen",
+        vec![
+            IngredientDraft::new(
+                None,
+                "1 okänd",
+                Some((FoodId::new(999), Grams::new(10.0).unwrap())),
+            )
+            .unwrap(),
+        ],
+        Vec::new(),
+    );
+
+    let err = update_recipe(&pool, missing, &bad).await.unwrap_err();
+
+    assert!(
+        matches!(err, Error::RecipeNotFound(id) if id == missing),
+        "{err:?}"
+    );
+}
+
+#[sqlx::test]
+async fn invalid_matched_food_is_an_invalid_food_error_in_get() {
+    let pool = pool().await;
+    let (full, beef, _) = full_draft(&pool).await;
+    let id = create_recipe(&pool, &full).await.unwrap();
+    sqlx::query("UPDATE food SET source = 'x' WHERE id = ?")
+        .bind(beef.id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let err = get_recipe(&pool, id).await.unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            Error::InvalidFood { id: food, reason: InvalidFood::Source(_) } if food == beef.id
+        ),
+        "{err:?}"
+    );
+}
+
+#[sqlx::test]
+async fn out_of_range_number_is_an_error_in_get_and_list() {
+    for (sql, field) in [
+        (
+            "UPDATE recipe SET servings = 5000000000 WHERE id = ?",
+            "servings",
+        ),
+        (
+            "UPDATE recipe SET cook_minutes = -1 WHERE id = ?",
+            "cook_minutes",
+        ),
+    ] {
+        let pool = pool().await;
+        let id = create_recipe(&pool, &draft("Ärtsoppa", Vec::new(), Vec::new()))
+            .await
+            .unwrap();
+        // The CHECK on cook_minutes would reject -1.
+        sqlx::query("PRAGMA ignore_check_constraints = ON")
+            .execute(&pool)
+            .await
+            .unwrap();
+        execute(&pool, sql, id).await;
+
+        for err in [
+            get_recipe(&pool, id).await.unwrap_err(),
+            list_recipes(&pool).await.unwrap_err(),
+        ] {
+            assert!(
+                matches!(
+                    err,
+                    Error::InvalidRecipe {
+                        id: bad,
+                        reason: InvalidRecipe::OutOfRange { field: f, .. },
+                    } if bad == id && f == field
+                ),
+                "{sql}: {err:?}"
+            );
+        }
+    }
+}
+
+/// Rows that the `CHECK` and the foreign key prevent, but that a connection
+/// with them turned off (such as the `sqlite3` CLI, where foreign keys are
+/// off by default) can write.
+#[sqlx::test]
+async fn ingredient_with_a_broken_food_match_is_an_error_in_get() {
+    let pool = pool().await;
+    let id = create_recipe(&pool, &draft("Ärtsoppa", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    for pragma in [
+        "PRAGMA ignore_check_constraints = ON",
+        "PRAGMA foreign_keys = OFF",
+    ] {
+        sqlx::query(pragma).execute(&pool).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO recipe_ingredient (recipe_id, position, text, food_id, grams)
+         VALUES (?, 0, 'okänd', 999, 10)",
+    )
+    .bind(id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let err = get_recipe(&pool, id).await.unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::InvalidRecipe {
+                id: bad,
+                reason: InvalidRecipe::MissingFood { position: 0, food_id: 999 },
+            } if bad == id
+        ),
+        "{err:?}"
+    );
+
+    execute(
+        &pool,
+        "UPDATE recipe_ingredient SET food_id = NULL WHERE recipe_id = ?",
+        id,
+    )
+    .await;
+    let err = get_recipe(&pool, id).await.unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::InvalidRecipe {
+                id: bad,
+                reason: InvalidRecipe::PartialFoodMatch { position: 0 },
+            } if bad == id
+        ),
+        "{err:?}"
+    );
 }

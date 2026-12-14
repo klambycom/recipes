@@ -218,7 +218,6 @@ pub async fn update_recipe(
     draft: &RecipeDraft,
 ) -> Result<(), Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    check_foods(&mut tx, draft).await?;
 
     let now = Timestamp::now().to_string();
     let recipe_id = id.get();
@@ -250,6 +249,9 @@ pub async fn update_recipe(
     if updated.rows_affected() == 0 {
         return Err(Error::RecipeNotFound(id));
     }
+    // After the update, so a missing recipe is reported first. An error
+    // drops `tx`, which rolls the update back.
+    check_foods(&mut tx, draft).await?;
 
     sqlx::query!(
         "DELETE FROM recipe_ingredient WHERE recipe_id = ?",
