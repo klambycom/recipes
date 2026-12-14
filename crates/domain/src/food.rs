@@ -224,6 +224,14 @@ pub fn search_words(query: &str) -> Vec<String> {
 /// Within a group, shorter Swedish names come first, then alphabetical
 /// order, then lower ids. Words in a name are separated by whitespace or
 /// punctuation.
+///
+/// "Alphabetical" compares the lowercased names by Unicode code point, not
+/// in Swedish order: `ä` sorts before `å`, where the Swedish alphabet has
+/// `å ä ö`. It is only the last tie-breaker before the id.
+///
+/// With no search words every food falls in group 4, so only length, name
+/// and id decide the order. Callers are expected to pass the non-empty
+/// result of [`search_words`].
 #[must_use]
 pub fn rank(mut foods: Vec<Food>, words: &[String], limit: usize) -> Vec<Food> {
     if limit == 0 {
