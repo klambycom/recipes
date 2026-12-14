@@ -1,12 +1,14 @@
 -- A trigram index over the food names, for search anywhere in a word.
 -- External content: the names are stored only in `food`, and the triggers
 -- below keep the index in step with it, so no writer of `food` has to.
--- Case is folded (also for `Å/å`), but diacritics are kept: in Swedish
--- `å ä ö` are letters of their own.
+-- Case is folded (also for `Å/å`). The trigram tokenizer keeps diacritics
+-- by default, so `å ä ö` stay distinct, as they are letters of their own in
+-- Swedish. The `remove_diacritics 0` option is left out: it needs SQLite
+-- 3.45 or later.
 CREATE VIRTUAL TABLE food_search USING fts5(
     name, name_en,
     content='food', content_rowid='id',
-    tokenize='trigram case_sensitive 0 remove_diacritics 0'
+    tokenize='trigram case_sensitive 0'
 );
 
 CREATE TRIGGER food_search_insert AFTER INSERT ON food BEGIN
