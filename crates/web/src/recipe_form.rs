@@ -127,14 +127,19 @@ fn one_line(text: &str) -> String {
 
 /// The food match for each new ingredient line: the old match of an old
 /// line with the same text, paired in order and each used at most once.
-/// Sections are ignored.
+/// Sections are ignored. An old line is compared by its text as the edit
+/// form shows it and parses it back, so a stored line break or list marker
+/// doesn't drop the match. An old text that doesn't parse back to exactly
+/// one line (such as `# Sås`) can't pair.
 #[must_use]
 pub fn keep_matches(old: &[Ingredient], new: &[Line]) -> Vec<Option<(FoodId, Grams)>> {
-    let mut matches: HashMap<&str, VecDeque<(FoodId, Grams)>> = HashMap::new();
+    let mut matches: HashMap<String, VecDeque<(FoodId, Grams)>> = HashMap::new();
     for ingredient in old {
-        if let Some((food, grams)) = ingredient.food() {
+        if let Some((food, grams)) = ingredient.food()
+            && let [(_, text)] = parse_ingredients(&one_line(ingredient.text())).as_slice()
+        {
             matches
-                .entry(ingredient.text().trim())
+                .entry(text.trim().to_owned())
                 .or_default()
                 .push_back((food.id, grams));
         }
@@ -603,6 +608,39 @@ mod tests {
                 None,
             ]
         );
+    }
+
+    #[test]
+    fn a_stored_text_with_a_newline_keeps_its_match_when_unchanged() {
+        let old = [matched(Some("Sås"), "2 dl\r\ngrädde", 1, 200.0)];
+        let new = parse_ingredients(&ingredients_text(&old));
+        assert_eq!(
+            keep_matches(&old, &new),
+            vec![Some((FoodId::new(1), grams(200.0)))]
+        );
+    }
+
+    #[test]
+    fn a_stored_text_with_a_list_marker_keeps_its_match_when_unchanged() {
+        let old = [
+            matched(None, "- salt", 1, 5.0),
+            matched(None, "• - peppar", 2, 1.0),
+        ];
+        let new = parse_ingredients(&ingredients_text(&old));
+        assert_eq!(
+            keep_matches(&old, &new),
+            vec![
+                Some((FoodId::new(1), grams(5.0))),
+                Some((FoodId::new(2), grams(1.0))),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stored_text_that_parses_as_a_heading_cannot_pair() {
+        let old = [matched(None, "# Sås", 1, 5.0)];
+        let new = parse_ingredients("Sås\n# Sås\n# Sås");
+        assert_eq!(keep_matches(&old, &new), vec![None]);
     }
 
     fn valid_form() -> RecipeForm {
