@@ -2471,12 +2471,13 @@ const NO_RECIPE_PAGE: &str = r#"<html><head>
 async fn user_agent_page(headers: HeaderMap) -> impl axum::response::IntoResponse {
     let user_agent = headers
         .get(header::USER_AGENT)
-        .map_or("", |value| value.to_str().unwrap());
+        .map_or_else(String::new, |value| {
+            String::from_utf8_lossy(value.as_bytes()).into_owned()
+        });
+    let recipe = serde_json::json!({ "@type": "Recipe", "name": user_agent }).to_string();
     (
         [(header::CONTENT_TYPE, "text/html")],
-        format!(
-            r#"<script type="application/ld+json">{{"@type": "Recipe", "name": "{user_agent}"}}</script>"#
-        ),
+        format!(r#"<script type="application/ld+json">{recipe}</script>"#),
     )
 }
 
