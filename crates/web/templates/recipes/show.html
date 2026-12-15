@@ -25,14 +25,16 @@
   <p>No ingredients yet.</p>
   {% endif %}
   {% for group in ingredients %}
-  {% if let Some(section) = group.section %}
-  <h3>{{ section }}</h3>
-  {% endif %}
-  <ul>
-    {% for item in group.items %}
-    <li>{{ item }}</li>
-    {% endfor %}
-  </ul>
+  <div class="{% if group.section.is_none() && !loop.first %}recipe-group recipe-group-after-section{% else %}recipe-group{% endif %}">
+    {% if let Some(section) = group.section %}
+    <h3>{{ section }}</h3>
+    {% endif %}
+    <ul>
+      {% for item in group.items %}
+      <li>{{ item }}</li>
+      {% endfor %}
+    </ul>
+  </div>
   {% endfor %}
 </section>
 
@@ -42,14 +44,16 @@
   <p>No steps yet.</p>
   {% endif %}
   {% for group in steps %}
-  {% if let Some(section) = group.section %}
-  <h3>{{ section }}</h3>
-  {% endif %}
-  <ol start="{{ group.start }}">
-    {% for item in group.items %}
-    <li>{{ item }}</li>
-    {% endfor %}
-  </ol>
+  <div class="{% if group.section.is_none() && !loop.first %}recipe-group recipe-group-after-section{% else %}recipe-group{% endif %}">
+    {% if let Some(section) = group.section %}
+    <h3>{{ section }}</h3>
+    {% endif %}
+    <ol start="{{ group.start }}">
+      {% for item in group.items %}
+      <li>{{ item }}</li>
+      {% endfor %}
+    </ol>
+  </div>
   {% endfor %}
 </section>
 

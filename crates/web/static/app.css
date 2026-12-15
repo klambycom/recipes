@@ -54,6 +54,17 @@ ul.recipe-meta li {
   white-space: pre-line;
 }
 
+/* Each section of ingredients or steps is its own block. Lines without a
+   section after a section get a divider, so they don't read as part of it. */
+.recipe-group + .recipe-group {
+  margin-top: var(--pico-spacing);
+}
+
+.recipe-group-after-section {
+  border-top: 1px solid var(--pico-muted-border-color);
+  padding-top: var(--pico-spacing);
+}
+
 .nutrition td {
   text-align: right;
   white-space: nowrap;

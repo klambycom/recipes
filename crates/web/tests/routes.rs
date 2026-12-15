@@ -568,6 +568,69 @@ async fn recipe_page_shows_fields_sections_and_steps() {
 }
 
 #[tokio::test]
+async fn recipe_page_sets_lines_without_a_section_after_a_section_apart() {
+    let db = database().await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "500 g färs", None),
+        ingredient(Some("Sås"), "2 dl grädde", None),
+        ingredient(None, "salt", None),
+    ];
+    draft.steps = vec![
+        step(None, "Blanda färsen."),
+        step(Some("Sås"), "Koka upp grädden."),
+        step(Some("Sås"), "Smaka av."),
+        step(None, "Servera."),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    let group = r#"<div class="recipe-group">"#;
+    let after_section = r#"<div class="recipe-group recipe-group-after-section">"#;
+    assert_in_order(
+        &response,
+        &[
+            "<h2>Ingredients</h2>",
+            group,
+            "<li>500 g färs</li>",
+            "</ul>",
+            "</div>",
+            group,
+            "<h3>Sås</h3>",
+            "<li>2 dl grädde</li>",
+            "</ul>",
+            "</div>",
+            after_section,
+            "<li>salt</li>",
+            "</ul>",
+            "</div>",
+            "<h2>Steps</h2>",
+            group,
+            r#"<ol start="1">"#,
+            "<li>Blanda färsen.</li>",
+            "</ol>",
+            "</div>",
+            group,
+            "<h3>Sås</h3>",
+            r#"<ol start="2">"#,
+            "<li>Koka upp grädden.</li>",
+            "<li>Smaka av.</li>",
+            "</ol>",
+            "</div>",
+            after_section,
+            r#"<ol start="4">"#,
+            "<li>Servera.</li>",
+            "</ol>",
+            "</div>",
+            "<h2>Nutrition</h2>",
+        ],
+    );
+    assert_eq!(response.body.matches(after_section).count(), 2);
+}
+
+#[tokio::test]
 async fn recipe_page_without_optional_fields_leaves_them_out() {
     let db = database().await;
     let id = create(&db, &draft("Tom", 1)).await;
