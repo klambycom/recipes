@@ -108,7 +108,8 @@ fn text_field(value: &Value, key: &str) -> Option<String> {
 }
 
 /// The first whole number in `recipeYield`: a number, a string such as
-/// "4 portioner" or "4–6", or the first array item that has one.
+/// "4 portioner" or "4–6", or the first array item that has one. A negative
+/// number gives `None`.
 fn servings(value: &Value) -> Option<u32> {
     match value {
         Value::Number(number) if number.as_f64().is_some_and(|n| n >= 0.0) => {
