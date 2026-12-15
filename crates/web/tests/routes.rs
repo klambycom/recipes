@@ -2693,6 +2693,10 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
         ),
         (String::new(), "Enter a valid http:// or https:// URL."),
         (
+            "http://".to_owned(),
+            "Enter a valid http:// or https:// URL.",
+        ),
+        (
             format!("{base}/missing"),
             "The page couldn't be fetched: the site answered with status 404.",
         ),
