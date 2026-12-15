@@ -3,6 +3,7 @@
 
 use askama::Template;
 use axum::Form;
+use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -275,16 +276,21 @@ pub async fn edit(
 
 /// `POST /recipes/{id}`: saves the recipe and redirects to it, or shows the
 /// form again with 422 and everything typed. Unchanged ingredient lines keep
-/// their food matches. A missing recipe is a 404, even for an invalid form.
+/// their food matches. A missing recipe is a 404, even for an invalid form
+/// or a body that isn't a form.
 pub async fn update(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Form(form): Form<RecipeForm>,
+    form: Result<Form<RecipeForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let id = parse_id(&id)?;
     let stored = recipe_db::get_recipe(&state.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
     match form.to_draft(&stored.recipe.ingredients) {
         Ok(draft) => {
             recipe_db::update_recipe(&state.db, id, &draft).await?;

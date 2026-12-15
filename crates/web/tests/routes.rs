@@ -1131,3 +1131,56 @@ async fn editing_an_unknown_or_malformed_recipe_returns_404_page() {
         .recipe;
     assert_eq!(recipe.name.as_str(), "Finns");
 }
+
+#[tokio::test]
+async fn archived_recipe_can_be_edited_and_stays_archived() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let form = get(app(&db), &format!("/recipes/{id}/edit")).await;
+    assert_eq!(form.status, StatusCode::OK);
+    assert_contains(&form, r#"name="name" type="text" value="Gammal""#);
+
+    let response = post_form(
+        app(&db),
+        &format!("/recipes/{id}"),
+        &[("name", "Ny"), ("servings", "3")],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    let stored = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.recipe.name.as_str(), "Ny");
+    assert_eq!(stored.recipe.servings.get(), 3);
+    assert!(stored.archived_at.is_some());
+}
+
+#[tokio::test]
+async fn edit_post_that_isnt_a_form_returns_404_for_unknown_recipe() {
+    let db = database().await;
+    let id = create(&db, &draft("Finns", 2)).await;
+    let json_post = |uri: &str| {
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"name":"Ny"}"#))
+            .unwrap()
+    };
+
+    for uri in ["/recipes/999", "/recipes/abc"] {
+        let response = send(app(&db), json_post(uri)).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
+
+    // An existing recipe still gets the extractor's rejection.
+    let response = send(app(&db), json_post(&format!("/recipes/{id}"))).await;
+    assert_eq!(response.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
