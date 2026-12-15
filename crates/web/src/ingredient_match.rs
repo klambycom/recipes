@@ -3,8 +3,9 @@
 
 use recipe_domain::recipe::Grams;
 
-const UNITS: [&str; 14] = [
+const UNITS: [&str; 15] = [
     "g", "kg", "hg", "dl", "cl", "ml", "l", "msk", "tsk", "krm", "st", "burk", "paket", "förp",
+    "nypa",
 ];
 
 const FRACTIONS: [char; 3] = ['½', '¼', '¾'];
@@ -67,6 +68,15 @@ mod tests {
         assert_eq!(search_guess("1 burk krossade tomater"), "krossade tomater");
         assert_eq!(search_guess("3 st ägg"), "ägg");
         assert_eq!(search_guess("1 förp bacon"), "bacon");
+        assert_eq!(search_guess("1 nypa salt"), "salt");
+    }
+
+    #[test]
+    fn search_guess_drops_every_unit() {
+        let units = "g kg hg dl cl ml l msk tsk krm st burk paket förp nypa";
+        for unit in units.split(' ') {
+            assert_eq!(search_guess(&format!("1 {unit} salt")), "salt", "{unit}");
+        }
     }
 
     #[test]
