@@ -4,7 +4,10 @@
 
 {% block content %}
 <h1>Recipes</h1>
-<p><a href="/recipes/new" role="button">New recipe</a></p>
+<p>
+  <a href="/recipes/new" role="button">New recipe</a>
+  <a href="/recipes/import" role="button" class="secondary">Import from URL</a>
+</p>
 
 {% if recipes.is_empty() %}
 <p>There are no recipes yet. Add one with <a href="/recipes/new">New recipe</a>.</p>

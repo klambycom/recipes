@@ -8,9 +8,10 @@
 //!
 //! The edit form renders stored text into this format without escaping it.
 //! A stored text that looks like the format (`# Sås`, a lone `#`, a step
-//! `1. Mix`), which only import or direct database edits could write, changes
-//! meaning when the edit form is saved: it becomes a heading, or loses its
-//! marker or number. The import must escape or reject such text.
+//! `1. Mix`) changes meaning when the edit form is saved: it becomes a
+//! heading, or loses its marker or number. An imported recipe is rendered
+//! into the format the same way, without escaping: the user reviews the
+//! pre-filled form before saving, so what they see is what gets saved.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -19,6 +20,7 @@ use recipe_domain::recipe::{
     Description, Grams, Ingredient, IngredientDraft, RecipeDraft, RecipeError, RecipeName,
     Servings, SourceUrl, Step, TimeField, Times,
 };
+use recipe_import::ImportedRecipe;
 use serde::Deserialize;
 
 /// A parsed line: its section and its text.
@@ -107,7 +109,11 @@ pub fn steps_text(steps: &[Step]) -> String {
     render_lines(steps.iter().map(|s| (s.section(), s.text())))
 }
 
-fn render_lines<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> String {
+/// Renders section and text pairs into the text format: `# section` when
+/// the section changes, a lone `#` when it changes back to none, and line
+/// breaks in a text replaced with spaces.
+#[must_use]
+pub fn render_lines<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> String {
     let mut current: Option<&str> = None;
     let mut out = Vec::new();
     for (section, text) in lines {
@@ -169,6 +175,31 @@ pub struct RecipeForm {
     pub total_minutes: String,
     pub ingredients: String,
     pub steps: String,
+}
+
+/// The form fields for an imported recipe, to review before saving.
+/// Numbers become text and missing fields stay empty; ingredients and steps
+/// are rendered into the text format.
+#[must_use]
+pub fn form_from_import(recipe: &ImportedRecipe, source_url: &str) -> RecipeForm {
+    let text = |text: &Option<String>| text.clone().unwrap_or_default();
+    let number = |number: Option<u32>| number.map_or_default(|n| n.to_string());
+    RecipeForm {
+        name: text(&recipe.name),
+        description: text(&recipe.description),
+        servings: number(recipe.servings),
+        source_url: source_url.to_owned(),
+        prep_minutes: number(recipe.prep_minutes),
+        cook_minutes: number(recipe.cook_minutes),
+        total_minutes: number(recipe.total_minutes),
+        ingredients: render_lines(recipe.ingredients.iter().map(|line| (None, line.as_str()))),
+        steps: render_lines(
+            recipe
+                .steps
+                .iter()
+                .map(|step| (step.section.as_deref(), step.text.as_str())),
+        ),
+    }
 }
 
 /// A message for each field that failed validation.
@@ -343,6 +374,7 @@ pub fn format_grams(grams: f64) -> String {
 #[cfg(test)]
 mod tests {
     use recipe_domain::food::{Food, FoodSource, Nutrients};
+    use recipe_import::ImportedStep;
 
     use super::*;
 
@@ -875,6 +907,88 @@ mod tests {
                 ingredients: Some("An ingredient's weight must be greater than 0."),
                 ..FieldErrors::default()
             }
+        );
+    }
+
+    fn imported_step(section: Option<&str>, text: &str) -> ImportedStep {
+        ImportedStep {
+            section: section.map(str::to_owned),
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_imported_recipe_fills_every_field() {
+        let recipe = ImportedRecipe {
+            name: Some("Testgryta".to_owned()),
+            description: Some("En gryta.".to_owned()),
+            servings: Some(4),
+            prep_minutes: Some(15),
+            cook_minutes: Some(60),
+            total_minutes: Some(75),
+            ingredients: vec!["2 st rödbetor".to_owned(), "1 dl grädde".to_owned()],
+            steps: vec![
+                imported_step(None, "Skala."),
+                imported_step(Some("Grytan"), "Koka."),
+                imported_step(Some("Grytan"), "Smaka av."),
+                imported_step(Some("Servering"), "Toppa."),
+                imported_step(None, "Servera."),
+            ],
+        };
+
+        assert_eq!(
+            form_from_import(&recipe, "https://example.com/gryta"),
+            RecipeForm {
+                name: "Testgryta".to_owned(),
+                description: "En gryta.".to_owned(),
+                servings: "4".to_owned(),
+                source_url: "https://example.com/gryta".to_owned(),
+                prep_minutes: "15".to_owned(),
+                cook_minutes: "60".to_owned(),
+                total_minutes: "75".to_owned(),
+                ingredients: "2 st rödbetor\n1 dl grädde".to_owned(),
+                steps: "Skala.\n# Grytan\nKoka.\nSmaka av.\n# Servering\nToppa.\n#\nServera."
+                    .to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn missing_imported_fields_stay_empty() {
+        assert_eq!(
+            form_from_import(&ImportedRecipe::default(), "https://example.com/r"),
+            RecipeForm {
+                source_url: "https://example.com/r".to_owned(),
+                ..RecipeForm::default()
+            }
+        );
+    }
+
+    #[test]
+    fn imported_text_is_not_escaped_and_parses_back_as_shown() {
+        let recipe = ImportedRecipe {
+            ingredients: vec!["- 2 ägg".to_owned(), "# Sås".to_owned(), "salt".to_owned()],
+            steps: vec![
+                imported_step(Some("Deg"), "1. Värm ugnen."),
+                imported_step(Some("Deg"), "• Blanda."),
+            ],
+            ..ImportedRecipe::default()
+        };
+
+        let form = form_from_import(&recipe, "");
+
+        assert_eq!(form.ingredients, "- 2 ägg\n# Sås\nsalt");
+        assert_eq!(form.steps, "# Deg\n1. Värm ugnen.\n• Blanda.");
+        assert_eq!(
+            parse_ingredients(&form.ingredients),
+            vec![line(None, "2 ägg"), line(Some("Sås"), "salt")]
+        );
+        assert_eq!(
+            parse_steps(&form.steps),
+            vec![
+                line(Some("Deg"), "Värm ugnen."),
+                line(Some("Deg"), "Blanda.")
+            ]
         );
     }
 

@@ -1398,6 +1398,7 @@ dependencies = [
  "http-body-util",
  "recipe-db",
  "recipe-domain",
+ "recipe-import",
  "serde",
  "serde_urlencoded",
  "sqlx",

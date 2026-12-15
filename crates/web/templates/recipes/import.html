@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Import recipe – Recipe app{% endblock %}
+
+{% block content %}
+<h1>Import recipe</h1>
+<p>Enter the address of a recipe page. The recipe opens in the new recipe form, so you can check it before saving.</p>
+
+<form method="post" action="/recipes/import">
+  <label for="url">Recipe URL</label>
+  <input id="url" name="url" type="url" value="{{ url }}" required{% if error.is_some() %} aria-invalid="true" aria-describedby="url-error"{% endif %}>
+  {% if let Some(error) = error %}
+  <small id="url-error" role="alert">{{ error }}</small>
+  {% endif %}
+
+  <div class="form-actions">
+    <button type="submit">Import</button>
+    <a href="/recipes" role="button" class="secondary outline">Cancel</a>
+  </div>
+</form>
+{% endblock %}

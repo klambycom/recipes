@@ -1,5 +1,5 @@
-//! The recipe pages: the list of recipes, one recipe with its nutrition, and
-//! the forms to create and edit a recipe.
+//! The recipe pages: the list of recipes, one recipe with its nutrition, the
+//! forms to create and edit a recipe, and the import from a URL.
 
 use askama::Template;
 use axum::Form;
@@ -10,12 +10,14 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_domain::recipe::{
     Ingredient, NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition,
 };
+use recipe_import::{FetchError, ImportedRecipe, Limits};
+use serde::Deserialize;
 
-use crate::error::AppError;
+use crate::error::{self, AppError};
 use crate::ingredient_match::format_weight;
 use crate::recipe_form::{
-    FieldErrors, RecipeForm, format_grams, format_kcal, format_minutes, ingredients_text,
-    steps_text,
+    FieldErrors, RecipeForm, form_from_import, format_grams, format_kcal, format_minutes,
+    ingredients_text, steps_text,
 };
 use crate::routes::AppState;
 
@@ -344,6 +346,115 @@ pub async fn update(
         Err(errors) => {
             let page = FormPage::edit_recipe(id, form, *errors);
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+        }
+    }
+}
+
+/// The import page: a URL field, and a message when an import failed.
+#[derive(Template)]
+#[template(path = "recipes/import.html")]
+struct ImportPage {
+    url: String,
+    error: Option<String>,
+}
+
+/// The posted import form. A missing URL is empty.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ImportForm {
+    url: String,
+}
+
+/// `GET /recipes/import`: the empty import form.
+pub async fn import_form() -> Result<Html<String>, AppError> {
+    let page = ImportPage {
+        url: String::new(),
+        error: None,
+    };
+    Ok(Html(page.render()?))
+}
+
+/// `POST /recipes/import`: fetches the page and shows the new recipe form
+/// filled in from it, without saving. A failure shows the import form again
+/// with 422, the entered URL and a message.
+pub async fn import(Form(form): Form<ImportForm>) -> Result<Response, AppError> {
+    let url = form.url.trim();
+    match import_recipe(url).await {
+        Ok(recipe) => {
+            let page = FormPage::new_recipe(form_from_import(&recipe, url), FieldErrors::default());
+            Ok(Html(page.render()?).into_response())
+        }
+        Err(message) => {
+            let page = ImportPage {
+                url: form.url,
+                error: Some(message),
+            };
+            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+        }
+    }
+}
+
+/// Fetches and parses the recipe at `url`, or gives a message for the user.
+/// Each failure is logged with its cause.
+async fn import_recipe(url: &str) -> Result<ImportedRecipe, String> {
+    let user_agent = format!("recipe-app/{}", crate::VERSION);
+    let fetch_url = url.to_owned();
+    let fetched = tokio::task::spawn_blocking(move || {
+        recipe_import::fetch(&fetch_url, &user_agent, &Limits::default())
+    })
+    .await;
+    let html = match fetched {
+        Ok(Ok(html)) => html,
+        Ok(Err(err)) => {
+            tracing::warn!(url, error = %error::chain(&err), "recipe import failed");
+            return Err(fetch_message(&err));
+        }
+        Err(err) => {
+            tracing::warn!(url, error = %err, "recipe import failed");
+            return Err(FETCH_FAILED.to_owned());
+        }
+    };
+    recipe_import::parse_recipe(&html).map_err(|err| {
+        tracing::warn!(url, error = %err, "recipe import failed");
+        "No recipe found on that page.".to_owned()
+    })
+}
+
+const FETCH_FAILED: &str = "The page couldn't be fetched. Check the URL and try again.";
+
+/// The message for the user. [`FetchError`]'s own messages are for logs.
+fn fetch_message(error: &FetchError) -> String {
+    match error {
+        FetchError::InvalidUrl(_) => "The URL must start with http:// or https://.".to_owned(),
+        FetchError::Transport(_) => FETCH_FAILED.to_owned(),
+        FetchError::Status(status) => {
+            format!("The page couldn't be fetched: the site answered with status {status}.")
+        }
+        FetchError::TooLarge(_) => "The page is too large to import.".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_fetch_error_has_a_message_for_the_user() {
+        for (error, expected) in [
+            (
+                FetchError::InvalidUrl("ftp://x".to_owned()),
+                "The URL must start with http:// or https://.",
+            ),
+            (
+                FetchError::Status(404),
+                "The page couldn't be fetched: the site answered with status 404.",
+            ),
+            (
+                FetchError::TooLarge(5_242_880),
+                "The page is too large to import.",
+            ),
+        ] {
+            assert_eq!(fetch_message(&error), expected, "{error}");
         }
     }
 }

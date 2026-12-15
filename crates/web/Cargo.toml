@@ -16,6 +16,7 @@ askama.workspace = true
 axum.workspace = true
 recipe-db.workspace = true
 recipe-domain.workspace = true
+recipe-import.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
