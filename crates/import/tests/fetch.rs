@@ -60,6 +60,14 @@ fn pages() -> Router {
         .route("/redirect", get(|| async { Redirect::to("/recipe") }))
         .route("/loop", get(|| async { Redirect::to("/loop") }))
         .route(
+            "/to-user-agent",
+            get(|| async { Redirect::to("/user-agent") }),
+        )
+        .route(
+            "/to-ftp",
+            get(|| async { Redirect::to("ftp://example.com/recept") }),
+        )
+        .route(
             "/chain/{n}",
             get(|Path(n): Path<u32>| async move {
                 if n == 0 {
@@ -138,6 +146,32 @@ async fn sends_the_user_agent() {
 }
 
 #[tokio::test]
+async fn sends_the_user_agent_after_a_redirect() {
+    let server = serve(pages()).await;
+
+    assert_eq!(
+        fetch_default(server.url("/to-user-agent")).await.unwrap(),
+        USER_AGENT
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_user_agent_is_a_transport_error() {
+    let server = serve(pages()).await;
+    let url = server.url("/recipe");
+
+    let error = tokio::task::spawn_blocking(move || fetch(&url, "recipe\napp", &Limits::default()))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        matches!(error, FetchError::Transport(ureq::Error::Http(_))),
+        "{error:?}"
+    );
+    assert_eq!(server.hits(), 0);
+}
+
+#[tokio::test]
 async fn a_404_is_an_error() {
     let server = serve(pages()).await;
 
@@ -195,6 +229,18 @@ async fn a_redirect_loop_is_an_error() {
     );
     // The first request and the five redirects it follows.
     assert_eq!(server.hits(), 6);
+}
+
+#[tokio::test]
+async fn a_redirect_to_an_unsupported_scheme_is_a_transport_error() {
+    let server = serve(pages()).await;
+
+    let error = fetch_default(server.url("/to-ftp")).await.unwrap_err();
+    assert!(
+        matches!(error, FetchError::Transport(ureq::Error::BadUri(_))),
+        "{error:?}"
+    );
+    assert_eq!(server.hits(), 1);
 }
 
 #[tokio::test]

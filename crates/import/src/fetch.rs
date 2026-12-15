@@ -27,11 +27,12 @@ impl Default for Limits {
 
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
-    /// The URL isn't an `http` or `https` URL, or ureq can't use it.
+    /// The entered URL isn't an `http` or `https` URL with a host.
     #[error("invalid URL: {0}")]
     InvalidUrl(String),
-    /// The request failed: no connection, a timeout, too many redirects, or
-    /// a broken response.
+    /// The request failed: no connection, a timeout, too many redirects, a
+    /// redirect that can't be followed, a broken response, or a user agent
+    /// that isn't a valid header value.
     #[error("request failed: {0}")]
     Transport(#[source] ureq::Error),
     /// The server answered with a status other than 2xx.
@@ -48,27 +49,29 @@ pub enum FetchError {
 /// # Errors
 ///
 /// [`FetchError::InvalidUrl`] before any request if the trimmed URL doesn't
-/// start with `http://` or `https://` (in any letter case), or if ureq
-/// rejects it. [`FetchError::Transport`], [`FetchError::Status`] or
-/// [`FetchError::TooLarge`] if the request fails.
+/// start with `http://` or `https://` (in any letter case), isn't a valid
+/// URI, or has no host. [`FetchError::Transport`], [`FetchError::Status`] or
+/// [`FetchError::TooLarge`] if the request fails, including any error ureq
+/// reports for a redirect target.
 pub fn fetch(url: &str, user_agent: &str, limits: &Limits) -> Result<String, FetchError> {
     let url = url.trim();
-    if !has_http_scheme(url) {
-        return Err(FetchError::InvalidUrl(url.to_owned()));
-    }
+    let uri = http_uri(url).ok_or_else(|| FetchError::InvalidUrl(url.to_owned()))?;
 
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(limits.timeout))
         .max_redirects(limits.max_redirects)
         .http_status_as_error(false)
-        .user_agent(user_agent)
         .build()
         .into();
 
-    let mut response = agent.get(url).call().map_err(|error| match error {
-        ureq::Error::Http(_) | ureq::Error::BadUri(_) => FetchError::InvalidUrl(url.to_owned()),
-        error => FetchError::Transport(error),
-    })?;
+    // A request header, not the agent's `user_agent` setting: ureq panics on
+    // an invalid value there, but reports an error for a request header.
+    // Redirects keep the header.
+    let mut response = agent
+        .get(uri)
+        .header(ureq::http::header::USER_AGENT, user_agent)
+        .call()
+        .map_err(FetchError::Transport)?;
 
     let status = response.status();
     if !status.is_success() {
@@ -85,6 +88,19 @@ pub fn fetch(url: &str, user_agent: &str, limits: &Limits) -> Result<String, Fet
             ureq::Error::BodyExceedsLimit(_) => FetchError::TooLarge(limits.max_body_bytes),
             error => FetchError::Transport(error),
         })
+}
+
+/// `url` as a URI, if it has an `http` or `https` scheme and a host. This is
+/// checked before the request, so that every error ureq reports later is
+/// about the request, not about the entered URL.
+fn http_uri(url: &str) -> Option<ureq::http::Uri> {
+    if !has_http_scheme(url) {
+        return None;
+    }
+    let uri: ureq::http::Uri = url.parse().ok()?;
+    uri.host()
+        .is_some_and(|host| !host.is_empty())
+        .then_some(uri)
 }
 
 /// Whether `url` starts with `http://` or `https://`, in any letter case.
@@ -130,6 +146,25 @@ mod tests {
             "å",
         ] {
             assert!(!has_http_scheme(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn http_uris_need_a_valid_uri_with_a_host() {
+        for url in [
+            "http://example.com",
+            "HTTPS://example.com/recept?id=1",
+            "http://127.0.0.1:8080/",
+        ] {
+            assert!(http_uri(url).is_some(), "{url}");
+        }
+        for url in [
+            "ftp://example.com",
+            "http://",
+            "http:///recept",
+            "http://exa mple.com/",
+        ] {
+            assert!(http_uri(url).is_none(), "{url}");
         }
     }
 }
