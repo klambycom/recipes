@@ -119,7 +119,10 @@ fn render_lines<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> 
 
 /// Replaces line breaks with spaces.
 fn one_line(text: &str) -> String {
-    text.lines().collect::<Vec<_>>().join(" ")
+    text.split(['\r', '\n'])
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The food match for each new ingredient line: the old match of an old
@@ -498,6 +501,12 @@ mod tests {
     }
 
     #[test]
+    fn lone_carriage_returns_and_blank_lines_render_as_one_space() {
+        let steps = [step(Some("Sås\rtopping"), "Koka.\rRör.\n\nServera.")];
+        assert_eq!(steps_text(&steps), "# Sås topping\nKoka. Rör. Servera.");
+    }
+
+    #[test]
     fn ingredients_round_trip() {
         let ingredients = [
             ingredient(None, "salt"),
@@ -810,6 +819,16 @@ mod tests {
             FieldErrors {
                 ingredients: Some("Ingredient lines must not be empty."),
                 steps: Some("Steps must not be empty."),
+                ..FieldErrors::default()
+            }
+        );
+
+        let mut errors = FieldErrors::default();
+        errors.add(&RecipeError::InvalidGrams(0.0));
+        assert_eq!(
+            errors,
+            FieldErrors {
+                ingredients: Some("An ingredient's weight must be greater than 0."),
                 ..FieldErrors::default()
             }
         );
