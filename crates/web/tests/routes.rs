@@ -2685,16 +2685,13 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
     let cases = [
         (
             "inte en url".to_owned(),
-            "The URL must start with http:// or https://.",
+            "Enter a valid http:// or https:// URL.",
         ),
         (
             "ftp://example.com/recept".to_owned(),
-            "The URL must start with http:// or https://.",
+            "Enter a valid http:// or https:// URL.",
         ),
-        (
-            String::new(),
-            "The URL must start with http:// or https://.",
-        ),
+        (String::new(), "Enter a valid http:// or https:// URL."),
         (
             format!("{base}/missing"),
             "The page couldn't be fetched: the site answered with status 404.",

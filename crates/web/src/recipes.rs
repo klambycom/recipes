@@ -425,7 +425,7 @@ const FETCH_FAILED: &str = "The page couldn't be fetched. Check the URL and try 
 /// The message for the user. [`FetchError`]'s own messages are for logs.
 fn fetch_message(error: &FetchError) -> String {
     match error {
-        FetchError::InvalidUrl(_) => "The URL must start with http:// or https://.".to_owned(),
+        FetchError::InvalidUrl(_) => "Enter a valid http:// or https:// URL.".to_owned(),
         FetchError::Transport(_) => FETCH_FAILED.to_owned(),
         FetchError::Status(status) => {
             format!("The page couldn't be fetched: the site answered with status {status}.")
@@ -443,7 +443,7 @@ mod tests {
         for (error, expected) in [
             (
                 FetchError::InvalidUrl("ftp://x".to_owned()),
-                "The URL must start with http:// or https://.",
+                "Enter a valid http:// or https:// URL.",
             ),
             (
                 FetchError::Status(404),
