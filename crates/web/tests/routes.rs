@@ -2467,6 +2467,19 @@ const NO_RECIPE_PAGE: &str = r#"<html><head>
 <script type="application/ld+json">{"@type": "WebSite", "name": "Exempelköket"}</script>
 </head><body><p>Ingen recept här.</p></body></html>"#;
 
+/// A recipe page named after the `User-Agent` the request came with.
+async fn user_agent_page(headers: HeaderMap) -> impl axum::response::IntoResponse {
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .map_or("", |value| value.to_str().unwrap());
+    (
+        [(header::CONTENT_TYPE, "text/html")],
+        format!(
+            r#"<script type="application/ld+json">{{"@type": "Recipe", "name": "{user_agent}"}}</script>"#
+        ),
+    )
+}
+
 /// Serves the fixture pages on a free port of `127.0.0.1` until the test
 /// ends, and returns the base URL. Any other path is a 404. The import runs
 /// `fetch` in `spawn_blocking`, so the test runtime is free to serve it.
@@ -2477,7 +2490,8 @@ async fn serve_pages() -> String {
     let pages = Router::new()
         .route("/recipe", html(RECIPE_PAGE))
         .route("/no-yield", html(NO_YIELD_PAGE))
-        .route("/no-recipe", html(NO_RECIPE_PAGE));
+        .route("/no-recipe", html(NO_RECIPE_PAGE))
+        .route("/user-agent", axum::routing::get(user_agent_page));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, pages).await.unwrap() });
@@ -2603,6 +2617,17 @@ async fn an_imported_recipe_without_a_yield_leaves_servings_empty() {
     assert_eq!(input_value(&response, "prep_minutes"), "");
     assert_eq!(textarea_value(&response, "ingredients"), "");
     assert_eq!(textarea_value(&response, "steps"), "");
+}
+
+#[tokio::test]
+async fn the_import_fetches_the_page_as_curl() {
+    let db = database().await;
+    let url = format!("{}/user-agent", serve_pages().await);
+
+    let response = post_form(app(&db), "/recipes/import", &[("url", &url)]).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(input_value(&response, "name"), "curl/8.7.1");
 }
 
 #[tokio::test]

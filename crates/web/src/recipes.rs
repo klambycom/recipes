@@ -397,10 +397,9 @@ pub async fn import(Form(form): Form<ImportForm>) -> Result<Response, AppError> 
 /// Fetches and parses the recipe at `url`, or gives a message for the user.
 /// Each failure is logged with its cause.
 async fn import_recipe(url: &str) -> Result<ImportedRecipe, String> {
-    let user_agent = format!("recipe-app/{}", crate::VERSION);
     let fetch_url = url.to_owned();
     let fetched = tokio::task::spawn_blocking(move || {
-        recipe_import::fetch(&fetch_url, &user_agent, &Limits::default())
+        recipe_import::fetch(&fetch_url, IMPORT_USER_AGENT, &Limits::default())
     })
     .await;
     let html = match fetched {
@@ -419,6 +418,11 @@ async fn import_recipe(url: &str) -> Result<ImportedRecipe, String> {
         "No recipe found on that page.".to_owned()
     })
 }
+
+/// The user agent the import sends. Recipe sites such as ICA have bot
+/// protection that blocks user agents it doesn't know, `recipe-app/<version>`
+/// included, but lets curl through.
+const IMPORT_USER_AGENT: &str = "curl/8.7.1";
 
 const FETCH_FAILED: &str = "The page couldn't be fetched. Check the URL and try again.";
 
