@@ -6,6 +6,7 @@
 mod assets;
 pub mod config;
 pub mod error;
+pub mod recipe_form;
 pub mod routes;
 
 pub use routes::{AppState, router};
