@@ -13,13 +13,15 @@ const FRACTIONS: [char; 3] = ['½', '¼', '¾'];
 /// Guesses a food search query from an ingredient line: "500 g köttfärs"
 /// gives "köttfärs".
 ///
-/// Drops words with a digit or a fraction (`½ ¼ ¾`), units (with or without
-/// a trailing `.`, in any case) and "ca". Gives an empty string when nothing
-/// is left.
+/// Trims characters that are not letters or digits from both ends of each
+/// word ("lök," gives "lök"). Then drops empty words, words with a digit or
+/// a fraction (`½ ¼ ¾`), units (with or without a trailing `.`, in any case)
+/// and "ca". Gives an empty string when nothing is left.
 #[must_use]
 pub fn search_guess(text: &str) -> String {
     text.split_whitespace()
-        .filter(|word| !is_amount(word) && !is_unit(word))
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty() && !is_amount(word) && !is_unit(word))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -123,8 +125,26 @@ mod tests {
     }
 
     #[test]
+    fn search_guess_trims_punctuation_around_words() {
+        assert_eq!(search_guess("1 gul lök, hackad"), "gul lök hackad");
+        assert_eq!(search_guess("potatis (ca 2 st)"), "potatis");
+        assert_eq!(
+            search_guess("\"smör\" - till stekning."),
+            "smör till stekning"
+        );
+        assert_eq!(search_guess("1 st. ägg"), "ägg");
+    }
+
+    #[test]
+    fn search_guess_keeps_punctuation_inside_words() {
+        assert_eq!(search_guess("2 dl crème fraiche"), "crème fraiche");
+        assert_eq!(search_guess("1 st salt-och-peppar"), "salt-och-peppar");
+    }
+
+    #[test]
     fn search_guess_is_empty_when_nothing_is_left() {
         assert_eq!(search_guess("2 st"), "");
+        assert_eq!(search_guess("(2 st) -"), "");
         assert_eq!(search_guess(""), "");
         assert_eq!(search_guess("   "), "");
     }
