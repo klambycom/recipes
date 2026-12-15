@@ -80,6 +80,8 @@ struct Group {
     section: Option<String>,
     /// The 1-based number of the group's first item across all groups.
     start: usize,
+    /// Whether the group before this one has a section.
+    follows_section: bool,
     items: Vec<String>,
 }
 
@@ -149,11 +151,15 @@ fn groups<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> Vec<Gr
             Some(group) if group.section.as_deref() == section => {
                 group.items.push(text.to_owned());
             }
-            _ => groups.push(Group {
-                section: section.map(str::to_owned),
-                start: number + 1,
-                items: vec![text.to_owned()],
-            }),
+            last => {
+                let follows_section = last.is_some_and(|group| group.section.is_some());
+                groups.push(Group {
+                    section: section.map(str::to_owned),
+                    start: number + 1,
+                    follows_section,
+                    items: vec![text.to_owned()],
+                });
+            }
         }
     }
     groups
