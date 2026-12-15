@@ -6,14 +6,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::Html;
-use axum::routing::get;
+use axum::routing::{get, post};
 use recipe_db::SqlitePool;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
 use crate::assets;
 use crate::error::{self, AppError};
-use crate::recipes;
+use crate::{ingredients, recipes};
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -29,6 +29,23 @@ pub fn router(state: AppState) -> Router {
         .route("/recipes/new", get(recipes::new))
         .route("/recipes/{id}", get(recipes::show).post(recipes::update))
         .route("/recipes/{id}/edit", get(recipes::edit))
+        .route("/recipes/{id}/ingredients", get(ingredients::page))
+        .route(
+            "/recipes/{id}/ingredients/{position}",
+            get(ingredients::row).post(ingredients::save),
+        )
+        .route(
+            "/recipes/{id}/ingredients/{position}/remove",
+            post(ingredients::remove),
+        )
+        .route(
+            "/recipes/{id}/ingredients/{position}/edit",
+            get(ingredients::editor),
+        )
+        .route(
+            "/recipes/{id}/ingredients/{position}/foods",
+            get(ingredients::foods),
+        )
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
         .layer(middleware::from_fn(error::render_errors))

@@ -5,7 +5,8 @@
 use jiff::Timestamp;
 use recipe_db::{
     Error, InvalidFood, InvalidRecipe, SqlitePool, StoredRecipe, archive_recipe, create_recipe,
-    get_recipe, list_recipes, restore_recipe, update_recipe,
+    get_recipe, list_recipes, normalize_ingredient_text, restore_recipe, set_ingredient_food,
+    update_recipe,
 };
 use recipe_domain::food::{Food, FoodId, FoodSource, Nutrients};
 use recipe_domain::recipe::{
@@ -833,4 +834,301 @@ async fn ingredient_with_a_broken_food_match_is_an_error_in_get() {
         ),
         "{err:?}"
     );
+}
+
+/// An ingredient as `(section, text, food id, grams)`.
+type IngredientRow<'a> = (Option<&'a str>, &'a str, Option<i64>, Option<f64>);
+
+fn ingredient_rows(stored: &StoredRecipe) -> Vec<IngredientRow<'_>> {
+    stored
+        .recipe
+        .ingredients
+        .iter()
+        .map(|i| {
+            (
+                i.section(),
+                i.text(),
+                i.food().map(|(food, _)| food.id.get()),
+                i.food().map(|(_, grams)| grams.get()),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test]
+async fn set_ingredient_food_sets_and_removes_one_match() {
+    let pool = pool().await;
+    let (full, beef, potato) = full_draft(&pool).await;
+    let other = create_recipe(&pool, &full).await.unwrap();
+    let id = create_recipe(&pool, &full).await.unwrap();
+    make_old(&pool, id).await;
+    let other_before = get(&pool, other).await;
+
+    set_ingredient_food(
+        &pool,
+        id,
+        3,
+        "lingonsylt",
+        Some((potato.id, Grams::new(12.04).unwrap())),
+    )
+    .await
+    .unwrap();
+
+    let stored = get(&pool, id).await;
+    assert_eq!(
+        ingredient_rows(&stored),
+        [
+            (
+                Some("Köttbullar"),
+                "500 g nötfärs",
+                Some(beef.id.get()),
+                Some(500.0)
+            ),
+            (Some("Köttbullar"), "salt efter smak", None, None),
+            (
+                Some("Potatismos"),
+                "1 kg potatis",
+                Some(potato.id.get()),
+                Some(1000.0)
+            ),
+            (None, "lingonsylt", Some(potato.id.get()), Some(12.04)),
+        ]
+    );
+    assert_eq!(stored.created_at, old());
+    assert!(stored.updated_at > old());
+    make_old(&pool, id).await;
+
+    set_ingredient_food(&pool, id, 0, "500 g nötfärs", None)
+        .await
+        .unwrap();
+
+    let stored = get(&pool, id).await;
+    assert_eq!(
+        ingredient_rows(&stored),
+        [
+            (Some("Köttbullar"), "500 g nötfärs", None, None),
+            (Some("Köttbullar"), "salt efter smak", None, None),
+            (
+                Some("Potatismos"),
+                "1 kg potatis",
+                Some(potato.id.get()),
+                Some(1000.0)
+            ),
+            (None, "lingonsylt", Some(potato.id.get()), Some(12.04)),
+        ]
+    );
+    assert_eq!(stored.created_at, old());
+    assert!(stored.updated_at > old());
+
+    assert_eq!(get(&pool, other).await, other_before);
+}
+
+#[sqlx::test]
+async fn set_ingredient_food_changes_only_the_line_at_the_position() {
+    let pool = pool().await;
+    let salt = insert_food(&pool, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let id = create_recipe(
+        &pool,
+        &draft(
+            "Ärtsoppa",
+            vec![
+                ingredient(None, "1 tsk salt", None),
+                ingredient(None, "1 tsk salt", None),
+            ],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+
+    set_ingredient_food(
+        &pool,
+        id,
+        1,
+        "1 tsk salt",
+        Some((salt.id, Grams::new(5.0).unwrap())),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        ingredient_rows(&get(&pool, id).await),
+        [
+            (None, "1 tsk salt", None, None),
+            (None, "1 tsk salt", Some(salt.id.get()), Some(5.0)),
+        ]
+    );
+}
+
+#[sqlx::test]
+async fn set_ingredient_food_of_a_missing_recipe_is_not_found() {
+    let pool = pool().await;
+    let (full, beef, _) = full_draft(&pool).await;
+    let other = create_recipe(&pool, &full).await.unwrap();
+    make_old(&pool, other).await;
+    let before = get(&pool, other).await;
+    let missing = RecipeId::new(other.get() + 1);
+
+    let err = set_ingredient_food(
+        &pool,
+        missing,
+        0,
+        "500 g nötfärs",
+        Some((beef.id, Grams::new(500.0).unwrap())),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(
+        matches!(err, Error::RecipeNotFound(id) if id == missing),
+        "{err:?}"
+    );
+    assert_eq!(get(&pool, other).await, before);
+    assert_eq!(count(&pool, "recipe").await, 1);
+}
+
+#[sqlx::test]
+async fn set_ingredient_food_with_a_changed_ingredient_writes_nothing() {
+    let pool = pool().await;
+    let (full, beef, _) = full_draft(&pool).await;
+    let id = create_recipe(&pool, &full).await.unwrap();
+    make_old(&pool, id).await;
+    let before = get(&pool, id).await;
+
+    for (position, text) in [
+        // A different text at the position.
+        (1, "500 g nötfärs"),
+        // A position past the end.
+        (4, "lingonsylt"),
+        (u32::MAX, "lingonsylt"),
+    ] {
+        let err = set_ingredient_food(
+            &pool,
+            id,
+            position,
+            text,
+            Some((beef.id, Grams::new(100.0).unwrap())),
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            matches!(
+                err,
+                Error::IngredientChanged { recipe, position: p } if recipe == id && p == position
+            ),
+            "{position} {text:?}: {err:?}"
+        );
+        assert_eq!(get(&pool, id).await, before, "{position} {text:?}");
+    }
+
+    let err = set_ingredient_food(&pool, id, 0, "400 g nötfärs", None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::IngredientChanged { position: 0, .. }),
+        "{err:?}"
+    );
+    assert_eq!(get(&pool, id).await, before);
+}
+
+#[sqlx::test]
+async fn set_ingredient_food_compares_normalized_texts() {
+    let pool = pool().await;
+    let cream = insert_food(&pool, "Grädde", [340.0, 2.0, 3.0, 36.0]).await;
+    let id = create_recipe(
+        &pool,
+        &draft(
+            "Sås",
+            vec![ingredient(None, "2 dl grädde", None)],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    execute(
+        &pool,
+        "UPDATE recipe_ingredient SET text = '2 dl' || char(13, 10) || 'grädde ' WHERE recipe_id = ?",
+        id,
+    )
+    .await;
+
+    set_ingredient_food(
+        &pool,
+        id,
+        0,
+        "2 dl\ngrädde",
+        Some((cream.id, Grams::new(200.0).unwrap())),
+    )
+    .await
+    .unwrap();
+
+    let stored: (String, Option<i64>) =
+        sqlx::query_as("SELECT text, food_id FROM recipe_ingredient WHERE recipe_id = ?")
+            .bind(id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, ("2 dl\r\ngrädde ".to_owned(), Some(cream.id.get())));
+}
+
+#[test]
+fn normalize_ingredient_text_trims_and_normalizes_line_breaks() {
+    assert_eq!(normalize_ingredient_text(" 2 dl grädde\t"), "2 dl grädde");
+    assert_eq!(normalize_ingredient_text("2 dl\r\ngrädde "), "2 dl\ngrädde");
+    assert_eq!(normalize_ingredient_text("a\rb\r\n\nc"), "a\nb\n\nc");
+    assert_eq!(normalize_ingredient_text("\r\n"), "");
+}
+
+#[sqlx::test]
+async fn set_ingredient_food_with_an_unknown_food_writes_nothing() {
+    let pool = pool().await;
+    let (full, _, _) = full_draft(&pool).await;
+    let id = create_recipe(&pool, &full).await.unwrap();
+    make_old(&pool, id).await;
+    let before = get(&pool, id).await;
+
+    let err = set_ingredient_food(
+        &pool,
+        id,
+        1,
+        "salt efter smak",
+        Some((FoodId::new(999), Grams::new(5.0).unwrap())),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(
+        matches!(err, Error::UnknownFood(food) if food == FoodId::new(999)),
+        "{err:?}"
+    );
+    assert_eq!(get(&pool, id).await, before);
+}
+
+#[sqlx::test]
+async fn archived_recipe_can_be_matched_and_stays_archived() {
+    let pool = pool().await;
+    let (full, _, potato) = full_draft(&pool).await;
+    let id = create_recipe(&pool, &full).await.unwrap();
+    archive_recipe(&pool, id).await.unwrap();
+    make_old(&pool, id).await;
+
+    set_ingredient_food(
+        &pool,
+        id,
+        3,
+        "lingonsylt",
+        Some((potato.id, Grams::new(50.0).unwrap())),
+    )
+    .await
+    .unwrap();
+
+    let stored = get(&pool, id).await;
+    assert_eq!(
+        ingredient_rows(&stored)[3],
+        (None, "lingonsylt", Some(potato.id.get()), Some(50.0))
+    );
+    assert_eq!(stored.archived_at, Some(old()));
+    assert!(stored.updated_at > old());
+    assert_eq!(listed(&pool).await, []);
 }

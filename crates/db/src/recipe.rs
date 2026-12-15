@@ -1,4 +1,5 @@
-//! Storing recipes: create, read, list, update, archive and restore.
+//! Storing recipes: create, read, list, update, match an ingredient to a
+//! food, archive and restore.
 //!
 //! Recipes are archived, never deleted (ADR 0010). The timestamps are UTC
 //! instants stored as text (ADR 0004).
@@ -307,6 +308,90 @@ pub async fn restore_recipe(pool: &SqlitePool, id: RecipeId) -> Result<(), Error
     found(updated.rows_affected(), id)
 }
 
+/// Sets or clears the food match of one ingredient, and sets the recipe's
+/// `updated_at`. The ingredient's text, section and position don't change.
+/// An archived recipe can be matched.
+///
+/// `expected_text` is the ingredient's text as the caller last read it. The
+/// match is only written if the stored text at `position` is the same after
+/// [`normalize_ingredient_text`] on both sides, so a stale page can't match
+/// the wrong line.
+///
+/// # Errors
+///
+/// Returns [`Error::RecipeNotFound`] if no recipe has the id,
+/// [`Error::IngredientChanged`] if the recipe has no ingredient at
+/// `position` or its text differs, [`Error::UnknownFood`] if the food
+/// doesn't exist, and [`Error::Query`] if a query fails. Nothing is written
+/// in any of these cases.
+pub async fn set_ingredient_food(
+    pool: &SqlitePool,
+    recipe: RecipeId,
+    position: u32,
+    expected_text: &str,
+    food: Option<(FoodId, Grams)>,
+) -> Result<(), Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+
+    let now = Timestamp::now().to_string();
+    let recipe_id = recipe.get();
+    let updated = sqlx::query!(
+        "UPDATE recipe SET updated_at = ? WHERE id = ?",
+        now,
+        recipe_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::RecipeNotFound(recipe));
+    }
+
+    // An error from here on drops `tx`, which rolls the update back.
+    let stored_position = i64::from(position);
+    let text = sqlx::query_scalar!(
+        "SELECT text FROM recipe_ingredient WHERE recipe_id = ? AND position = ?",
+        recipe_id,
+        stored_position
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let unchanged = text.is_some_and(|text| {
+        normalize_ingredient_text(&text) == normalize_ingredient_text(expected_text)
+    });
+    if !unchanged {
+        return Err(Error::IngredientChanged { recipe, position });
+    }
+
+    if let Some((food_id, _)) = food {
+        check_food(&mut tx, food_id.get()).await?;
+    }
+
+    let food_id = food.map(|(food_id, _)| food_id.get());
+    let grams = food.map(|(_, grams)| grams.get());
+    sqlx::query!(
+        "UPDATE recipe_ingredient SET food_id = ?, grams = ?
+         WHERE recipe_id = ? AND position = ?",
+        food_id,
+        grams,
+        recipe_id,
+        stored_position,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Normalizes an ingredient's text for comparison: trims it, and turns
+/// `\r\n` and `\r` into `\n`. Stored texts can have surrounding spaces or
+/// `\r\n` (import can write them), while a text that went through an HTML
+/// form has `\n` and is often trimmed.
+#[must_use]
+pub fn normalize_ingredient_text(text: &str) -> String {
+    text.trim().replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// SQLite counts every row the `WHERE` matches, changed or not, so 0 means
 /// that no recipe has the id.
 fn found(rows_affected: u64, id: RecipeId) -> Result<(), Error> {
@@ -326,12 +411,19 @@ async fn check_foods(conn: &mut SqliteConnection, draft: &RecipeDraft) -> Result
         .filter_map(|ingredient| ingredient.food().map(|(food_id, _)| food_id.get()))
         .collect();
     for food_id in food_ids {
-        let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM food WHERE id = ?"#, food_id)
-            .fetch_optional(&mut *conn)
-            .await?;
-        if exists.is_none() {
-            return Err(Error::UnknownFood(FoodId::new(food_id)));
-        }
+        check_food(conn, food_id).await?;
+    }
+    Ok(())
+}
+
+/// Returns [`Error::UnknownFood`] if the food doesn't exist. Removed foods
+/// exist.
+async fn check_food(conn: &mut SqliteConnection, food_id: i64) -> Result<(), Error> {
+    let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM food WHERE id = ?"#, food_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if exists.is_none() {
+        return Err(Error::UnknownFood(FoodId::new(food_id)));
     }
     Ok(())
 }

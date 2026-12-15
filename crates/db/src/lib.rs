@@ -22,7 +22,7 @@ pub use livsmedelsverket::{
 };
 pub use recipe::{
     InvalidRecipe, StoredRecipe, archive_recipe, create_recipe, get_recipe, list_recipes,
-    restore_recipe, update_recipe,
+    normalize_ingredient_text, restore_recipe, set_ingredient_food, update_recipe,
 };
 pub use sqlx::SqlitePool;
 
@@ -71,6 +71,11 @@ pub enum Error {
     /// An ingredient points at a food that doesn't exist.
     #[error("food {} not found", .0.get())]
     UnknownFood(FoodId),
+
+    /// The recipe has no ingredient at the position, or its text differs
+    /// from the expected text: the recipe changed since it was read.
+    #[error("ingredient {position} of recipe {} has changed", recipe.get())]
+    IngredientChanged { recipe: RecipeId, position: u32 },
 
     /// A stored recipe, ingredient or step can't be read: it fails the
     /// domain's validation, or a timestamp doesn't parse. This means a

@@ -65,6 +65,98 @@ ul.recipe-meta li {
   padding-top: var(--pico-spacing);
 }
 
+ul.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pico-spacing);
+  padding: 0;
+}
+
+ul.recipe-actions li {
+  list-style: none;
+}
+
+/* The matched food under an ingredient line. */
+.ingredient-food,
+.ingredient-unmatched {
+  display: block;
+  color: var(--pico-muted-color);
+}
+
+/* The matching page: one row per line, with its button beside the text on
+   wider screens and below it on narrow phones. */
+ul.ingredient-rows {
+  padding: 0;
+}
+
+ul.ingredient-rows > li {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  padding: calc(var(--pico-spacing) / 2) 0;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.ingredient-line {
+  flex: 1 1 12rem;
+}
+
+.ingredient-row > button {
+  flex: 0 0 auto;
+  width: auto;
+  margin-bottom: 0;
+}
+
+.ingredient-unmatched {
+  font-style: italic;
+}
+
+/* The editor that replaces a row: the fields stack, full width. */
+ul.ingredient-rows > li.ingredient-editor {
+  display: block;
+}
+
+.ingredient-editor .ingredient-line {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+  font-weight: bold;
+}
+
+/* The found foods: one radio button per line, with its values below the
+   name on narrow phones. */
+.food-results fieldset {
+  margin-bottom: var(--pico-spacing);
+}
+
+.food-results label {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.food-results small {
+  display: inline-block;
+  color: var(--pico-muted-color);
+}
+
+.food-results-empty {
+  color: var(--pico-muted-color);
+}
+
+.food-error {
+  display: block;
+  margin-bottom: var(--pico-spacing);
+}
+
+/* Shown over a row when the recipe changed since the page was loaded. */
+.ingredient-changed p {
+  margin-bottom: 0;
+  color: var(--pico-del-color);
+}
+
+.nutrition-summary {
+  margin-bottom: var(--pico-spacing);
+}
+
 .nutrition td {
   text-align: right;
   white-space: nowrap;
