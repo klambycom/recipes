@@ -159,7 +159,8 @@ fn ingredient_lines(value: &Value) -> Vec<String> {
 }
 
 /// The steps of `recipeInstructions`: a string, `HowToStep`s,
-/// `HowToSection`s, or arrays of any of them.
+/// `HowToSection`s, other lists with an `itemListElement` (such as an
+/// `ItemList`), or arrays of any of them.
 fn instruction_steps(value: &Value) -> Vec<ImportedStep> {
     let mut steps = Vec::new();
     push_steps(value, None, &mut steps);
@@ -183,6 +184,9 @@ fn push_steps(value: &Value, section: Option<&str>, steps: &mut Vec<ImportedStep
             if let Some(items) = value.get("itemListElement") {
                 push_steps(items, name.as_deref(), steps);
             }
+        }
+        Value::Object(object) if object.contains_key("itemListElement") => {
+            push_steps(&object["itemListElement"], section, steps);
         }
         Value::Object(_) => {
             if let Some(text) = text_field(value, "text").or_else(|| text_field(value, "name")) {
@@ -709,6 +713,70 @@ mod tests {
                 {"@type": "HowToSection", "name": "Tom"},
             ])),
             vec![step(None, "A"), step(None, "B")]
+        );
+    }
+
+    #[test]
+    fn an_item_list_gives_its_items_as_steps_without_a_section() {
+        assert_eq!(
+            instruction_steps(&json!({
+                "@type": "ItemList",
+                "name": "Gör så här",
+                "itemListElement": [
+                    {"@type": "HowToStep", "text": "Värm ugnen."},
+                    "Blanda.\nGrädda."
+                ]
+            })),
+            vec![
+                step(None, "Värm ugnen."),
+                step(None, "Blanda."),
+                step(None, "Grädda."),
+            ]
+        );
+    }
+
+    #[test]
+    fn any_object_with_items_gives_its_items_as_steps() {
+        assert_eq!(
+            instruction_steps(&json!([
+                {"@type": "HowToStep", "text": "A"},
+                {"@type": "HowToStep", "name": "Lista", "itemListElement": [
+                    {"@type": "HowToDirection", "text": "B"}
+                ]},
+                {"name": "Utan typ", "itemListElement": "C"},
+                {"@type": "ItemList", "name": "Tom", "itemListElement": []},
+            ])),
+            vec![step(None, "A"), step(None, "B"), step(None, "C")]
+        );
+    }
+
+    #[test]
+    fn an_item_list_in_a_section_keeps_the_section() {
+        assert_eq!(
+            instruction_steps(
+                &json!({"@type": "HowToSection", "name": "Deg", "itemListElement": {
+                    "@type": "ItemList", "name": "Steg", "itemListElement": [
+                        {"@type": "HowToStep", "text": "Knåda."}
+                    ]
+                }})
+            ),
+            vec![step(Some("Deg"), "Knåda.")]
+        );
+    }
+
+    #[test]
+    fn other_objects_are_one_step() {
+        assert_eq!(
+            instruction_steps(&json!([
+                {"@type": "HowToDirection", "text": "A\nB"},
+                {"@type": "ItemList", "name": "Bara namn"},
+                {"text": "Utan typ"},
+            ])),
+            vec![
+                step(None, "A B"),
+                step(None, "Bara namn"),
+                step(None, "Utan typ"),
+            ]
         );
     }
 
