@@ -707,7 +707,7 @@ async fn new_recipe_form_is_empty_with_four_servings() {
     );
     assert_contains(
         &response,
-        r#"name="servings" type="number" min="1" step="1" value="4" required>"#,
+        r#"name="servings" type="number" min="1" max="4294967295" step="1" value="4" required>"#,
     );
     for field in [
         "prep_minutes",
@@ -873,11 +873,11 @@ async fn invalid_new_recipe_shows_the_form_again_with_messages() {
     assert_contains(&response, r#"value="www.example.com""#);
     assert_contains(
         &response,
-        r#"name="prep_minutes" type="number" min="1" step="1" value="0""#,
+        r#"name="prep_minutes" type="number" min="1" max="4294967295" step="1" value="0""#,
     );
     assert_contains(
         &response,
-        r#"name="cook_minutes" type="number" min="1" step="1" value="15">"#,
+        r#"name="cook_minutes" type="number" min="1" max="4294967295" step="1" value="15">"#,
     );
     assert_contains(&response, r#"value="x""#);
     assert_contains(&response, "# Sås\n2 dl grädde</textarea>");
@@ -905,4 +905,21 @@ async fn new_recipe_post_with_missing_fields_shows_the_form() {
     );
     assert_contains(&response, "Bara text</textarea>");
     assert_eq!(recipe_db::list_recipes(&db).await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn shown_again_description_keeps_its_leading_newline() {
+    let db = database().await;
+
+    let response = post_form(
+        app(&db),
+        "/recipes",
+        &[("servings", "4"), ("description", "\nAndra raden")],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Browsers drop one newline right after `<textarea>`, so the template
+    // writes one before the text and the typed newline survives.
+    assert_contains(&response, "rows=\"3\">\n\nAndra raden</textarea>");
 }

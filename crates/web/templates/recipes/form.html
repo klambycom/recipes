@@ -24,7 +24,7 @@
 {{ form.description }}</textarea>
 
   <label for="servings">Servings</label>
-  <input id="servings" name="servings" type="number" min="1" step="1" value="{{ form.servings }}" required{% if errors.servings.is_some() %} aria-invalid="true" aria-describedby="servings-error"{% endif %}>
+  <input id="servings" name="servings" type="number" min="1" max="4294967295" step="1" value="{{ form.servings }}" required{% if errors.servings.is_some() %} aria-invalid="true" aria-describedby="servings-error"{% endif %}>
   {% call field_error("servings", errors.servings) %}{% endcall %}
 
   <label for="source_url">Source URL</label>
@@ -34,17 +34,17 @@
   <fieldset class="grid">
     <div>
       <label for="prep_minutes">Prep time (min)</label>
-      <input id="prep_minutes" name="prep_minutes" type="number" min="1" step="1" value="{{ form.prep_minutes }}"{% if errors.prep_minutes.is_some() %} aria-invalid="true" aria-describedby="prep_minutes-error"{% endif %}>
+      <input id="prep_minutes" name="prep_minutes" type="number" min="1" max="4294967295" step="1" value="{{ form.prep_minutes }}"{% if errors.prep_minutes.is_some() %} aria-invalid="true" aria-describedby="prep_minutes-error"{% endif %}>
       {% call field_error("prep_minutes", errors.prep_minutes) %}{% endcall %}
     </div>
     <div>
       <label for="cook_minutes">Cook time (min)</label>
-      <input id="cook_minutes" name="cook_minutes" type="number" min="1" step="1" value="{{ form.cook_minutes }}"{% if errors.cook_minutes.is_some() %} aria-invalid="true" aria-describedby="cook_minutes-error"{% endif %}>
+      <input id="cook_minutes" name="cook_minutes" type="number" min="1" max="4294967295" step="1" value="{{ form.cook_minutes }}"{% if errors.cook_minutes.is_some() %} aria-invalid="true" aria-describedby="cook_minutes-error"{% endif %}>
       {% call field_error("cook_minutes", errors.cook_minutes) %}{% endcall %}
     </div>
     <div>
       <label for="total_minutes">Total time (min)</label>
-      <input id="total_minutes" name="total_minutes" type="number" min="1" step="1" value="{{ form.total_minutes }}"{% if errors.total_minutes.is_some() %} aria-invalid="true" aria-describedby="total_minutes-error"{% endif %}>
+      <input id="total_minutes" name="total_minutes" type="number" min="1" max="4294967295" step="1" value="{{ form.total_minutes }}"{% if errors.total_minutes.is_some() %} aria-invalid="true" aria-describedby="total_minutes-error"{% endif %}>
       {% call field_error("total_minutes", errors.total_minutes) %}{% endcall %}
     </div>
   </fieldset>
