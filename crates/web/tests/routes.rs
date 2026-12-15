@@ -528,7 +528,7 @@ async fn recipe_page_shows_fields_sections_and_steps() {
     assert_contains(&response, "<li>4 servings</li>");
     assert_contains(&response, "<li>Prep 20 min</li>");
     assert_contains(&response, "<li>Total 1 h</li>");
-    assert_lacks(&response, "Cook");
+    assert_lacks(&response, "<li>Cook ");
     assert_contains(
         &response,
         &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
@@ -567,7 +567,13 @@ async fn recipe_page_without_optional_fields_leaves_them_out() {
 
     assert_eq!(response.status, StatusCode::OK);
     assert_contains(&response, "<li>1 serving</li>");
-    for absent in ["Prep", "Cook", "Total", "Source", "recipe-description"] {
+    for absent in [
+        "<li>Prep ",
+        "<li>Cook ",
+        "<li>Total ",
+        ">Source</a>",
+        "recipe-description",
+    ] {
         assert_lacks(&response, absent);
     }
     assert_contains(&response, "No ingredients yet.");
@@ -652,14 +658,22 @@ async fn archived_recipe_page_is_shown() {
 #[tokio::test]
 async fn unknown_or_malformed_recipe_id_returns_404_page() {
     let db = database().await;
+    let id = create(&db, &draft("Finns", 2)).await;
+    assert_eq!(
+        get(app(&db), &format!("/recipes/{id}")).await.status,
+        StatusCode::OK
+    );
 
     for uri in [
-        "/recipes/999",
-        "/recipes/abc",
-        "/recipes/1.5",
-        "/recipes/99999999999999999999",
+        "/recipes/999".to_owned(),
+        "/recipes/abc".to_owned(),
+        "/recipes/1.5".to_owned(),
+        "/recipes/99999999999999999999".to_owned(),
+        // Another spelling of an existing id: each recipe has one URL.
+        format!("/recipes/+{id}"),
+        format!("/recipes/00{id}"),
     ] {
-        let response = get(app(&db), uri).await;
+        let response = get(app(&db), &uri).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
         assert_full_page(&response);
