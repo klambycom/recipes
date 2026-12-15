@@ -1202,6 +1202,26 @@ async fn ingredient_editor_with_an_empty_guess_has_no_results() {
 }
 
 #[tokio::test]
+async fn ingredient_editor_with_a_short_guess_shows_no_results() {
+    let db = database().await;
+    insert_food(&db, "Öl, ljus", [40.0, 0.3, 3.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "2 dl öl", None)];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0/edit");
+
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(
+        &response,
+        r#"<input id="food-search-0" type="search" name="q" value="öl" "#,
+    );
+    assert_lacks(&response, r#"type="radio""#);
+    assert_lacks(&response, "No foods found.");
+}
+
+#[tokio::test]
 async fn ingredient_editor_escapes_the_line_in_the_hidden_field() {
     let db = database().await;
     let mut draft = draft("Gryta", 2);
@@ -1304,9 +1324,12 @@ async fn food_results_fragment_without_matches_says_so_only_after_a_search() {
     );
     assert_lacks(&response, "<fieldset>");
 
+    // No search runs when every word is shorter than 3 characters.
     for uri in [
         foods_uri(id, 0, " "),
         format!("/recipes/{id}/ingredients/0/foods"),
+        foods_uri(id, 0, "öl"),
+        foods_uri(id, 0, "öl te"),
     ] {
         let response = send(app(&db), htmx_request(&uri, None)).await;
         assert_eq!(response.status, StatusCode::OK, "{uri}");

@@ -7,7 +7,7 @@ use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
-use recipe_domain::food::{Food, FoodId};
+use recipe_domain::food::{Food, FoodId, search_words};
 use recipe_domain::recipe::{Ingredient, Recipe, RecipeId};
 use serde::Deserialize;
 
@@ -84,7 +84,8 @@ struct Editor {
 /// The foods to choose from in the editor.
 struct Results {
     foods: Vec<FoodOption>,
-    /// Whether a query was given, so an empty list says "No foods found".
+    /// Whether a search ran, because the query kept a word (see
+    /// [`search_words`]), so an empty list says "No foods found".
     searched: bool,
     /// The id of the food error that describes the choices, after a save
     /// without a valid food.
@@ -110,7 +111,7 @@ impl Results {
             .map(option);
         Ok(Self {
             foods: stored.map(option).into_iter().chain(others).collect(),
-            searched: !q.trim().is_empty(),
+            searched: !search_words(q).is_empty(),
             described_by: None,
         })
     }
