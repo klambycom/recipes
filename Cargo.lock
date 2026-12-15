@@ -1367,10 +1367,13 @@ version = "0.0.0"
 name = "recipe-import"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "jiff",
  "scraper",
  "serde_json",
  "thiserror",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]
