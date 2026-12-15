@@ -1,5 +1,5 @@
 //! The recipe pages: the list of recipes, one recipe with its nutrition, and
-//! the form to create a recipe.
+//! the forms to create and edit a recipe.
 
 use askama::Template;
 use axum::Form;
@@ -9,7 +9,10 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_domain::recipe::{NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition};
 
 use crate::error::AppError;
-use crate::recipe_form::{FieldErrors, RecipeForm, format_grams, format_kcal, format_minutes};
+use crate::recipe_form::{
+    FieldErrors, RecipeForm, format_grams, format_kcal, format_minutes, ingredients_text,
+    steps_text,
+};
 use crate::routes::AppState;
 
 /// Parses the id in a recipe URL. A malformed or out-of-range id is a 404,
@@ -191,6 +194,41 @@ impl FormPage {
             errors,
         }
     }
+
+    fn edit_recipe(id: RecipeId, form: RecipeForm, errors: FieldErrors) -> Self {
+        let url = format!("/recipes/{}", id.get());
+        Self {
+            title: "Edit recipe",
+            action: url.clone(),
+            cancel: url,
+            form,
+            invalid: errors != FieldErrors::default(),
+            errors,
+        }
+    }
+}
+
+/// The form fields for a stored recipe, with ingredients and steps in the
+/// text format.
+fn form_for(recipe: &Recipe) -> RecipeForm {
+    let minutes = |minutes: Option<u32>| minutes.map_or_default(|m| m.to_string());
+    RecipeForm {
+        name: recipe.name.as_str().to_owned(),
+        description: recipe
+            .description
+            .as_ref()
+            .map_or_default(|d| d.as_str().to_owned()),
+        servings: recipe.servings.get().to_string(),
+        source_url: recipe
+            .source_url
+            .as_ref()
+            .map_or_default(|u| u.as_str().to_owned()),
+        prep_minutes: minutes(recipe.times.prep_minutes()),
+        cook_minutes: minutes(recipe.times.cook_minutes()),
+        total_minutes: minutes(recipe.times.total_minutes()),
+        ingredients: ingredients_text(&recipe.ingredients),
+        steps: steps_text(&recipe.steps),
+    }
 }
 
 /// `GET /recipes/new`: the empty form, with 4 servings.
@@ -217,6 +255,43 @@ pub async fn create(
         }
         Err(errors) => {
             let page = FormPage::new_recipe(form, *errors);
+            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+        }
+    }
+}
+
+/// `GET /recipes/{id}/edit`: the form, pre-filled with the recipe.
+pub async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Html<String>, AppError> {
+    let id = parse_id(&id)?;
+    let stored = recipe_db::get_recipe(&state.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let page = FormPage::edit_recipe(id, form_for(&stored.recipe), FieldErrors::default());
+    Ok(Html(page.render()?))
+}
+
+/// `POST /recipes/{id}`: saves the recipe and redirects to it, or shows the
+/// form again with 422 and everything typed. Unchanged ingredient lines keep
+/// their food matches. A missing recipe is a 404, even for an invalid form.
+pub async fn update(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<RecipeForm>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    let stored = recipe_db::get_recipe(&state.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    match form.to_draft(&stored.recipe.ingredients) {
+        Ok(draft) => {
+            recipe_db::update_recipe(&state.db, id, &draft).await?;
+            Ok(Redirect::to(&format!("/recipes/{}", id.get())).into_response())
+        }
+        Err(errors) => {
+            let page = FormPage::edit_recipe(id, form, *errors);
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
         }
     }
