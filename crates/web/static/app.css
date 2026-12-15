@@ -29,6 +29,71 @@ nav {
   margin-top: var(--pico-spacing);
 }
 
+.recipe-list li {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.recipe-list .recipe-meta {
+  display: block;
+  color: var(--pico-muted-color);
+}
+
+ul.recipe-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pico-spacing);
+  padding: 0;
+  color: var(--pico-muted-color);
+}
+
+ul.recipe-meta li {
+  list-style: none;
+}
+
+.recipe-description {
+  white-space: pre-line;
+}
+
+/* Each section of ingredients or steps is its own block. Lines without a
+   section after a section get a divider, so they don't read as part of it. */
+.recipe-group + .recipe-group {
+  margin-top: var(--pico-spacing);
+}
+
+.recipe-group-after-section {
+  border-top: 1px solid var(--pico-muted-border-color);
+  padding-top: var(--pico-spacing);
+}
+
+.nutrition td {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.nutrition-note {
+  color: var(--pico-muted-color);
+}
+
+/* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
+.form-errors {
+  color: var(--pico-del-color);
+}
+
+.form-help {
+  color: var(--pico-muted-color);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pico-spacing);
+}
+
+.form-actions > * {
+  flex: 1 1 auto;
+  margin-bottom: 0;
+}
+
 .error h2 {
   color: var(--pico-del-color);
 }

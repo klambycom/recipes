@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Recipes – Recipe app{% endblock %}
+
+{% block content %}
+<h1>Recipes</h1>
+<p><a href="/recipes/new" role="button">New recipe</a></p>
+
+{% if recipes.is_empty() %}
+<p>There are no recipes yet. Add one with <a href="/recipes/new">New recipe</a>.</p>
+{% else %}
+<ul class="recipe-list">
+  {% for recipe in recipes %}
+  <li>
+    <a href="/recipes/{{ recipe.id }}">{{ recipe.name }}</a>
+    <small class="recipe-meta">{{ recipe.servings }} {% if recipe.servings == 1 %}serving{% else %}servings{% endif %}{% if let Some(total_time) = recipe.total_time %} · {{ total_time }}{% endif %}</small>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}
