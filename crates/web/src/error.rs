@@ -22,10 +22,19 @@ pub enum AppError {
     NotFound,
 
     #[error(transparent)]
-    Db(#[from] recipe_db::Error),
+    Db(recipe_db::Error),
 
     #[error("cannot render template")]
     Render(#[from] askama::Error),
+}
+
+impl From<recipe_db::Error> for AppError {
+    fn from(error: recipe_db::Error) -> Self {
+        match error {
+            recipe_db::Error::RecipeNotFound(_) => Self::NotFound,
+            error => Self::Db(error),
+        }
+    }
 }
 
 impl AppError {
@@ -179,5 +188,21 @@ mod tests {
             Some(error("no such table", Some(error("os error", None)))),
         );
         assert_eq!(chain(&err), "query failed: no such table: os error");
+    }
+
+    #[test]
+    fn recipe_not_found_is_not_found() {
+        let id = recipe_domain::recipe::RecipeId::new(1);
+        let err = AppError::from(recipe_db::Error::RecipeNotFound(id));
+        assert!(matches!(err, AppError::NotFound), "{err:?}");
+        assert_eq!(err.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn other_db_errors_are_server_errors() {
+        let id = recipe_domain::food::FoodId::new(1);
+        let err = AppError::from(recipe_db::Error::UnknownFood(id));
+        assert!(matches!(err, AppError::Db(_)), "{err:?}");
+        assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 }

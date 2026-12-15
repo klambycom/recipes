@@ -184,6 +184,22 @@ async fn home_page_uses_layout_and_shows_version() {
 }
 
 #[tokio::test]
+async fn nav_links_to_recipes() {
+    let db = database().await;
+
+    let response = get(app(&db), "/").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(
+        response
+            .body
+            .contains(r#"<li><a href="/recipes">Recipes</a></li>"#),
+        "{}",
+        response.body
+    );
+}
+
+#[tokio::test]
 async fn db_status_fragment_shows_sqlite_version_and_migrations() {
     let db = database().await;
     let version = recipe_db::sqlite_version(&db).await.unwrap();

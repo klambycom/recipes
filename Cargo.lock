@@ -1226,6 +1226,8 @@ dependencies = [
  "axum",
  "http-body-util",
  "recipe-db",
+ "recipe-domain",
+ "serde",
  "sqlx",
  "thiserror",
  "tokio",
