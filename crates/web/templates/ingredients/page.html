@@ -9,6 +9,7 @@
 {% if rows.is_empty() %}
 <p>This recipe has no ingredients yet. Add them with <a href="/recipes/{{ id }}/edit">Edit</a>.</p>
 {% else %}
+{% let oob = false %}
 {% include "ingredients/summary.html" %}
 {% for group in rows %}
 <div class="{% if group.section.is_none() && group.follows_section %}recipe-group recipe-group-after-section{% else %}recipe-group{% endif %}">

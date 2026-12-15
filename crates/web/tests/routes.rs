@@ -843,6 +843,7 @@ async fn ingredients_page_shows_rows_under_sections_with_their_matches() {
         ],
     );
     assert_lacks(&response, "<b>peppar</b>");
+    assert_lacks(&response, "hx-swap-oob");
     assert_eq!(
         response
             .body
@@ -1350,6 +1351,510 @@ async fn editor_and_results_past_the_end_return_404() {
         assert_fragment(&response);
         assert_contains(&response, "<h2>404 Not Found</h2>");
     }
+}
+
+/// Posts the fields as a URL-encoded form with the `HX-Request` header, like
+/// htmx.
+fn htmx_post(uri: &str, fields: &[(&str, &str)]) -> Request<Body> {
+    Request::post(uri)
+        .header("HX-Request", "true")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(serde_urlencoded::to_string(fields).unwrap()))
+        .unwrap()
+}
+
+/// The food and grams stored for the line at `position`.
+async fn stored_match(db: &SqlitePool, id: i64, position: usize) -> Option<(FoodId, f64)> {
+    let stored = recipe_db::get_recipe(db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap();
+    stored.recipe.ingredients[position]
+        .food()
+        .map(|(food, grams)| (food.id, grams.get()))
+}
+
+const CHANGED: &str = "This recipe has changed since the page was loaded.";
+
+#[track_caller]
+fn assert_changed(response: &TestResponse, id: i64) {
+    assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.body);
+    assert_fragment(response);
+    assert!(
+        response
+            .body
+            .starts_with(r#"<li class="ingredient-changed" role="alert">"#),
+        "{}",
+        response.body
+    );
+    assert_in_order(
+        response,
+        &[
+            CHANGED,
+            &format!(r#"<a href="/recipes/{id}/ingredients">Reload the page.</a>"#),
+            "</li>",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn saving_a_match_returns_the_row_and_the_summary() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let mut draft = draft("Köttbullar", 2);
+    draft.ingredients = vec![
+        ingredient(None, "500 g nötfärs", None),
+        ingredient(None, "1 tsk salt", None),
+    ];
+    let id = create(&db, &draft).await;
+    let beef_id = beef.get().to_string();
+
+    let response = send(
+        app(&db),
+        htmx_post(
+            &format!("/recipes/{id}/ingredients/0"),
+            &[
+                ("text", "500 g nötfärs"),
+                ("food_id", &beef_id),
+                ("grams", "500"),
+                ("q", "nötfärs"),
+            ],
+        ),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+    assert_fragment(&response);
+    assert!(
+        response.body.starts_with(r#"<li class="ingredient-row">"#),
+        "{}",
+        response.body
+    );
+    assert_in_order(
+        &response,
+        &[
+            r#"<span class="ingredient-text">500 g nötfärs</span>"#,
+            r#"<small class="ingredient-food">Nötfärs · 500 g</small>"#,
+            &format!(r#"hx-get="/recipes/{id}/ingredients/0/edit""#),
+            ">Change</button>",
+            "</li>",
+            r#"<div id="nutrition-summary" class="nutrition-summary" hx-swap-oob="true">"#,
+            "<p>Per serving: 500 kcal · 50.0 g protein</p>",
+            "1 of 2 ingredients aren't matched to a food, so the totals are incomplete.",
+            "</div>",
+        ],
+    );
+    assert_eq!(response.body.matches("<li").count(), 1);
+    assert_eq!(stored_match(&db, id, 0).await, Some((beef, 500.0)));
+    assert_eq!(stored_match(&db, id, 1).await, None);
+
+    // The full page shows the match, and its summary isn't out of band.
+    let page = get(app(&db), &format!("/recipes/{id}/ingredients")).await;
+    assert_contains(&page, "Nötfärs · 500 g");
+    assert_lacks(&page, "hx-swap-oob");
+}
+
+#[tokio::test]
+async fn saving_changes_only_the_line_at_its_position() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let flakes = insert_food(&db, "Flingsalt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk salt", Some((salt, 5.0))),
+        ingredient(Some("Sås"), "1 tsk salt", Some((salt, 5.0))),
+    ];
+    let id = create(&db, &draft).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    let flakes_id = flakes.get().to_string();
+
+    // The text may differ in surrounding spaces and line breaks.
+    let response = send(
+        app(&db),
+        htmx_post(
+            &format!("/recipes/{id}/ingredients/1"),
+            &[
+                ("text", " 1 tsk salt\r\n"),
+                ("food_id", &flakes_id),
+                ("grams", " 4,5 "),
+                ("q", "salt"),
+            ],
+        ),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_contains(
+        &response,
+        r#"<small class="ingredient-food">Flingsalt · 4.5 g</small>"#,
+    );
+    assert_contains(
+        &response,
+        &format!(r#"hx-get="/recipes/{id}/ingredients/1/edit""#),
+    );
+    assert_eq!(stored_match(&db, id, 0).await, Some((salt, 5.0)));
+    assert_eq!(stored_match(&db, id, 1).await, Some((flakes, 4.5)));
+}
+
+#[tokio::test]
+async fn removing_a_match_returns_the_unmatched_row_and_the_summary() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk salt", Some((salt, 5.0))),
+        ingredient(None, "2 tsk salt", Some((salt, 10.0))),
+    ];
+    let id = create(&db, &draft).await;
+    let salt_id = salt.get().to_string();
+    let uri = format!("/recipes/{id}/ingredients/0/remove");
+    // htmx sends the whole editor form, but not the query.
+    let fields = [
+        ("text", "1 tsk salt"),
+        ("food_id", salt_id.as_str()),
+        ("grams", "5"),
+    ];
+
+    let response = send(app(&db), htmx_post(&uri, &fields)).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_fragment(&response);
+    assert_in_order(
+        &response,
+        &[
+            r#"<li class="ingredient-row">"#,
+            r#"<span class="ingredient-text">1 tsk salt</span>"#,
+            r#"<small class="ingredient-unmatched">Not matched</small>"#,
+            ">Match</button>",
+            "</li>",
+            r#"<div id="nutrition-summary" class="nutrition-summary" hx-swap-oob="true">"#,
+            "<p>Per serving: 0 kcal · 0.0 g protein</p>",
+            "1 of 2 ingredients aren't matched to a food, so the totals are incomplete.",
+        ],
+    );
+    assert_eq!(stored_match(&db, id, 0).await, None);
+    assert_eq!(stored_match(&db, id, 1).await, Some((salt, 10.0)));
+
+    // Without htmx, the last match is removed and the fragment returned.
+    let uri = format!("/recipes/{id}/ingredients/1/remove");
+    let response = post_form(app(&db), &uri, &[("text", "2 tsk salt")]).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_fragment(&response);
+    assert_contains(&response, "Not matched");
+    assert_contains(&response, "<p>No ingredients are matched to foods yet.</p>");
+    assert_eq!(stored_match(&db, id, 1).await, None);
+}
+
+#[tokio::test]
+async fn editor_buttons_post_to_save_and_remove() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", Some((salt, 5.0)))];
+    let id = create(&db, &draft).await;
+    let editor = send(
+        app(&db),
+        htmx_request(&format!("/recipes/{id}/ingredients/0/edit"), None),
+    )
+    .await;
+    let posts: Vec<&str> = editor
+        .body
+        .split(r#"hx-post=""#)
+        .skip(1)
+        .map(|rest| rest.split_once('"').unwrap().0)
+        .collect();
+    let [save_uri, remove_uri] = posts[..] else {
+        panic!("expected two hx-post attributes in:\n{}", editor.body);
+    };
+    let salt_id = salt.get().to_string();
+
+    let response = send(
+        app(&db),
+        htmx_post(
+            save_uri,
+            &[
+                ("text", "1 tsk salt"),
+                ("food_id", &salt_id),
+                ("grams", "6"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{save_uri}");
+    assert_eq!(stored_match(&db, id, 0).await, Some((salt, 6.0)));
+
+    let response = send(app(&db), htmx_post(remove_uri, &[("text", "1 tsk salt")])).await;
+    assert_eq!(response.status, StatusCode::OK, "{remove_uri}");
+    assert_eq!(stored_match(&db, id, 0).await, None);
+}
+
+#[tokio::test]
+async fn saving_without_a_food_shows_the_editor_again() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let organic = insert_food(&db, "Nötfärs ekologisk", [210.0, 19.5, 0.0, 14.0]).await;
+    let mut draft = draft("Köttbullar", 2);
+    draft.ingredients = vec![ingredient(None, "500 g nötfärs", None)];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0");
+
+    for fields in [
+        vec![
+            ("text", "500 g nötfärs"),
+            ("grams", "500,5"),
+            ("q", "nötfärs"),
+        ],
+        vec![
+            ("text", "500 g nötfärs"),
+            ("food_id", ""),
+            ("grams", "500,5"),
+            ("q", "nötfärs"),
+        ],
+        vec![
+            ("text", "500 g nötfärs"),
+            ("food_id", "abc"),
+            ("grams", "500,5"),
+            ("q", "nötfärs"),
+        ],
+    ] {
+        let response = send(app(&db), htmx_post(&uri, &fields)).await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{fields:?}"
+        );
+        assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+        assert_fragment(&response);
+        assert!(
+            response
+                .body
+                .starts_with(r#"<li class="ingredient-editor">"#),
+            "{}",
+            response.body
+        );
+        assert_in_order(
+            &response,
+            &[
+                r#"<input id="food-search-0" type="search" name="q" value="nötfärs" "#,
+                r#"<input type="hidden" name="text" value="500 g nötfärs">"#,
+                &food_radio(beef, false),
+                &food_radio(organic, false),
+                r#"<small id="food-error-0" class="form-errors food-error">Choose a food.</small>"#,
+                r#"<input id="grams-0" name="grams" type="text" inputmode="decimal" autocomplete="off" value="500,5">"#,
+            ],
+        );
+        assert_lacks(&response, " checked");
+        assert_lacks(&response, "Grams must be");
+        assert_eq!(stored_match(&db, id, 0).await, None);
+    }
+}
+
+#[tokio::test]
+async fn saving_invalid_grams_shows_the_editor_again() {
+    let db = database().await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let whipping = insert_food(&db, "Vispgrädde", [340.0, 2.1, 3.0, 36.0]).await;
+    let mut draft = draft("Sås", 2);
+    draft.ingredients = vec![ingredient(None, "2 dl grädde", Some((cream, 200.0)))];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0");
+    let whipping_id = whipping.get().to_string();
+
+    for grams in ["", "0", "-1", "abc", "NaN", "inf"] {
+        let response = send(
+            app(&db),
+            htmx_post(
+                &uri,
+                &[
+                    ("text", "2 dl grädde"),
+                    ("food_id", &whipping_id),
+                    ("grams", grams),
+                    ("q", "grädde"),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{grams}");
+        // The stored food stays first, and the posted food stays checked.
+        assert_in_order(
+            &response,
+            &[
+                r#"name="q" value="grädde" "#,
+                &food_radio(cream, false),
+                &food_radio(whipping, true),
+                &format!(
+                    r#"<input id="grams-0" name="grams" type="text" inputmode="decimal" autocomplete="off" value="{grams}" aria-invalid="true" aria-describedby="grams-error-0">"#
+                ),
+                r#"<small id="grams-error-0">Grams must be a number greater than 0.</small>"#,
+                ">Remove match</button>",
+            ],
+        );
+        assert_lacks(&response, "Choose a food.");
+        assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
+    }
+
+    // No food and invalid grams show both messages.
+    let response = send(
+        app(&db),
+        htmx_post(&uri, &[("text", "2 dl grädde"), ("grams", "x"), ("q", "")]),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            &food_radio(cream, false),
+            "Choose a food.",
+            r#"value="x" aria-invalid="true""#,
+            "Grams must be a number greater than 0.",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn saving_an_unknown_food_shows_the_editor_again() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let mut draft = draft("Köttbullar", 2);
+    draft.ingredients = vec![ingredient(None, "500 g nötfärs", None)];
+    let id = create(&db, &draft).await;
+    let unknown = (beef.get() + 1).to_string();
+
+    let response = send(
+        app(&db),
+        htmx_post(
+            &format!("/recipes/{id}/ingredients/0"),
+            &[
+                ("text", "500 g nötfärs"),
+                ("food_id", &unknown),
+                ("grams", "500"),
+                ("q", "nötfärs"),
+            ],
+        ),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_fragment(&response);
+    assert_in_order(
+        &response,
+        &[
+            r#"<li class="ingredient-editor">"#,
+            r#"name="q" value="nötfärs" "#,
+            &food_radio(beef, false),
+            "Choose a food.",
+            r#"autocomplete="off" value="500">"#,
+        ],
+    );
+    assert_lacks(&response, " checked");
+    assert_eq!(stored_match(&db, id, 0).await, None);
+}
+
+#[tokio::test]
+async fn saving_or_removing_a_changed_line_returns_409() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", Some((salt, 5.0)))];
+    let id = create(&db, &draft).await;
+    let salt_id = salt.get().to_string();
+    let save = format!("/recipes/{id}/ingredients/0");
+    let remove = format!("/recipes/{id}/ingredients/0/remove");
+
+    for (uri, fields) in [
+        (
+            &save,
+            vec![
+                ("text", "2 tsk salt"),
+                ("food_id", &salt_id),
+                ("grams", "6"),
+            ],
+        ),
+        // A stale line wins over invalid fields.
+        (&save, vec![("text", "2 tsk salt"), ("grams", "abc")]),
+        (&save, vec![("food_id", &salt_id), ("grams", "6")]),
+        (&remove, vec![("text", "2 tsk salt")]),
+        (&remove, vec![]),
+    ] {
+        let response = send(app(&db), htmx_post(uri, &fields)).await;
+
+        assert_changed(&response, id);
+        assert_eq!(
+            stored_match(&db, id, 0).await,
+            Some((salt, 5.0)),
+            "{fields:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn saving_or_removing_past_the_end_returns_409() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", Some((salt, 5.0)))];
+    let id = create(&db, &draft).await;
+    let salt_id = salt.get().to_string();
+
+    for (uri, fields) in [
+        (
+            format!("/recipes/{id}/ingredients/1"),
+            vec![
+                ("text", "1 tsk salt"),
+                ("food_id", &salt_id),
+                ("grams", "6"),
+            ],
+        ),
+        (
+            format!("/recipes/{id}/ingredients/1/remove"),
+            vec![("text", "1 tsk salt")],
+        ),
+    ] {
+        let response = send(app(&db), htmx_post(&uri, &fields)).await;
+
+        assert_changed(&response, id);
+    }
+    assert_eq!(stored_match(&db, id, 0).await, Some((salt, 5.0)));
+}
+
+#[tokio::test]
+async fn saving_or_removing_returns_404_for_unknown_recipe_or_malformed_position() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", None)];
+    let id = create(&db, &draft).await;
+    let salt_id = salt.get().to_string();
+    let fields = [
+        ("text", "1 tsk salt"),
+        ("food_id", &salt_id),
+        ("grams", "5"),
+    ];
+
+    for uri in [
+        "/recipes/999/ingredients/0".to_owned(),
+        format!("/recipes/0{id}/ingredients/0"),
+        format!("/recipes/{id}/ingredients/abc"),
+        format!("/recipes/{id}/ingredients/01"),
+        format!("/recipes/{id}/ingredients/-1"),
+        "/recipes/999/ingredients/0/remove".to_owned(),
+        format!("/recipes/0{id}/ingredients/0/remove"),
+        format!("/recipes/{id}/ingredients/abc/remove"),
+        format!("/recipes/{id}/ingredients/01/remove"),
+    ] {
+        let response = send(app(&db), htmx_post(&uri, &fields)).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_fragment(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
+    assert_eq!(stored_match(&db, id, 0).await, None);
 }
 
 #[tokio::test]

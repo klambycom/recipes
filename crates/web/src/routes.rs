@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::Html;
-use axum::routing::get;
+use axum::routing::{get, post};
 use recipe_db::SqlitePool;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, TraceLayer};
 use tracing::Level;
@@ -32,7 +32,11 @@ pub fn router(state: AppState) -> Router {
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",
-            get(ingredients::row),
+            get(ingredients::row).post(ingredients::save),
+        )
+        .route(
+            "/recipes/{id}/ingredients/{position}/remove",
+            post(ingredients::remove),
         )
         .route(
             "/recipes/{id}/ingredients/{position}/edit",

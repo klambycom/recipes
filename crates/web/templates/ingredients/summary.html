@@ -1,4 +1,4 @@
-<div id="nutrition-summary" class="nutrition-summary">
+<div id="nutrition-summary" class="nutrition-summary"{% if oob %} hx-swap-oob="true"{% endif %}>
   {% if let Some(nutrition) = nutrition %}
   <p>Per serving: {{ nutrition.per_serving.kcal }} kcal · {{ nutrition.per_serving.protein }} g protein</p>
   {% if nutrition.unmatched > 0 %}

@@ -142,6 +142,17 @@ ul.ingredient-rows > li.ingredient-editor {
   color: var(--pico-muted-color);
 }
 
+.food-error {
+  display: block;
+  margin-bottom: var(--pico-spacing);
+}
+
+/* Shown over a row when the recipe changed since the page was loaded. */
+.ingredient-changed p {
+  margin-bottom: 0;
+  color: var(--pico-del-color);
+}
+
 .nutrition-summary {
   margin-bottom: var(--pico-spacing);
 }
