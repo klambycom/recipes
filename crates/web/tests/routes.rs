@@ -773,9 +773,9 @@ async fn recipe_page_shows_matched_foods_and_match_links() {
         &response,
         &[
             "<h2>Ingredients</h2>",
-            r#"<li>500 g nötfärs<small class="ingredient-food">Nötfärs · 500 g</small></li>"#,
+            r#"<li>500 g nötfärs <small class="ingredient-food">Nötfärs · 500 g</small></li>"#,
             "<h3>Sås</h3>",
-            r#"<li>2 dl grädde<small class="ingredient-food">Grädde · 12 g</small></li>"#,
+            r#"<li>2 dl grädde <small class="ingredient-food">Grädde · 12 g</small></li>"#,
             "<li>salt</li>",
         ],
     );

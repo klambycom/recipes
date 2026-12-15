@@ -34,7 +34,7 @@
     {% endif %}
     <ul>
       {% for item in group.items %}
-      <li>{{ item.text }}{% if let Some(food) = item.food %}<small class="ingredient-food">{{ food }}</small>{% endif %}</li>
+      <li>{{ item.text }}{% if let Some(food) = item.food %} <small class="ingredient-food">{{ food }}</small>{% endif %}</li>
       {% endfor %}
     </ul>
   </div>
