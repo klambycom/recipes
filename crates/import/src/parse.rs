@@ -111,7 +111,9 @@ fn text_field(value: &Value, key: &str) -> Option<String> {
 /// "4 portioner" or "4–6", or the first array item that has one.
 fn servings(value: &Value) -> Option<u32> {
     match value {
-        Value::Number(number) => first_whole_number(&number.to_string()),
+        Value::Number(number) if number.as_f64().is_some_and(|n| n >= 0.0) => {
+            first_whole_number(&number.to_string())
+        }
         Value::String(text) => first_whole_number(text),
         Value::Array(items) => items.iter().find_map(servings),
         _ => None,
@@ -207,6 +209,15 @@ fn break_tags_to_newlines(text: &str) -> String {
     while let Some(start) = rest.find('<') {
         out.push_str(&rest[..start]);
         let tag = &rest[start..];
+        let starts_tag = tag[1..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '/' || c == '!');
+        if !starts_tag {
+            out.push('<');
+            rest = &tag[1..];
+            continue;
+        }
         let Some(end) = tag.find('>') else {
             out.push_str(tag);
             return out;
@@ -499,6 +510,11 @@ mod tests {
             (json!([]), None),
             (json!(null), None),
             (json!({"value": 4}), None),
+            (json!(4.0), Some(4)),
+            (json!(0), Some(0)),
+            (json!("0 portioner"), Some(0)),
+            (json!(-4), None),
+            (json!(-4.5), None),
         ] {
             assert_eq!(servings(&value), expected, "{value}");
         }
@@ -578,6 +594,14 @@ mod tests {
         assert_eq!(
             instruction_steps(&json!("Värm<BR/>ugnen<br />nu")),
             vec![step(None, "Värm"), step(None, "ugnen"), step(None, "nu")]
+        );
+        assert_eq!(
+            instruction_steps(&json!("Värm till < 200 grader<br>Blanda.")),
+            vec![step(None, "Värm till < 200 grader"), step(None, "Blanda.")]
+        );
+        assert_eq!(
+            instruction_steps(&json!("Mindre än <3 min<br>Servera <")),
+            vec![step(None, "Mindre än <3 min"), step(None, "Servera <")]
         );
     }
 
