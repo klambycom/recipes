@@ -1007,11 +1007,347 @@ async fn ingredients_routes_return_404_for_unknown_recipe_or_malformed_position(
         format!("/recipes/{id}/ingredients/-1"),
         format!("/recipes/{id}/ingredients/+0"),
         format!("/recipes/{id}/ingredients/4294967296"),
+        "/recipes/999/ingredients/0/edit".to_owned(),
+        format!("/recipes/0{id}/ingredients/0/edit"),
+        format!("/recipes/{id}/ingredients/abc/edit"),
+        format!("/recipes/{id}/ingredients/01/edit"),
+        "/recipes/999/ingredients/0/foods?q=salt".to_owned(),
+        format!("/recipes/0{id}/ingredients/0/foods?q=salt"),
+        format!("/recipes/{id}/ingredients/abc/foods?q=salt"),
+        format!("/recipes/{id}/ingredients/01/foods?q=salt"),
     ] {
         let response = get(app(&db), &uri).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
         assert_full_page(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
+}
+
+/// The radio button of a food in the editor's results.
+fn food_radio(food: FoodId, checked: bool) -> String {
+    let checked = if checked { " checked" } else { "" };
+    format!(
+        r#"<input type="radio" name="food_id" value="{}"{checked}>"#,
+        food.get()
+    )
+}
+
+/// The URI of a line's results fragment for the query `q`.
+fn foods_uri(id: i64, position: u32, q: &str) -> String {
+    let query = serde_urlencoded::to_string([("q", q)]).unwrap();
+    format!("/recipes/{id}/ingredients/{position}/foods?{query}")
+}
+
+#[tokio::test]
+async fn ingredient_row_button_opens_the_editor() {
+    let db = database().await;
+    let food = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk salt", None),
+        ingredient(None, "2 tsk salt", Some((food, 10.0))),
+    ];
+    let id = create(&db, &draft).await;
+
+    for (position, text) in [(0, "1 tsk salt"), (1, "2 tsk salt")] {
+        let row = send(
+            app(&db),
+            htmx_request(&format!("/recipes/{id}/ingredients/{position}"), None),
+        )
+        .await;
+        let (_, rest) = row.body.split_once(r#"hx-get=""#).unwrap();
+        let (editor_uri, _) = rest.split_once('"').unwrap();
+        assert_eq!(
+            editor_uri,
+            format!("/recipes/{id}/ingredients/{position}/edit")
+        );
+
+        let response = send(app(&db), htmx_request(editor_uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{editor_uri}");
+        assert!(
+            response
+                .body
+                .starts_with(r#"<li class="ingredient-editor">"#),
+            "{}",
+            response.body
+        );
+        assert_contains(
+            &response,
+            &format!(r#"<input type="hidden" name="text" value="{text}">"#),
+        );
+    }
+}
+
+#[tokio::test]
+async fn ingredient_editor_prefills_the_guess_and_its_results() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let organic = insert_food(&db, "Nötfärs ekologisk", [210.0, 19.5, 0.0, 14.0]).await;
+    insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "salt", None),
+        ingredient(None, "500 g nötfärs", None),
+    ];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/1/edit");
+
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+    assert_fragment(&response);
+    assert_in_order(
+        &response,
+        &[
+            r#"<li class="ingredient-editor">"#,
+            r#"<span class="ingredient-text">500 g nötfärs</span>"#,
+            r#"<label for="food-search-1">Search foods</label>"#,
+            &format!(
+                r##"<input id="food-search-1" type="search" name="q" value="nötfärs" autocomplete="off" hx-get="/recipes/{id}/ingredients/1/foods" hx-trigger="input changed delay:300ms, search" hx-target="#food-results-1" hx-swap="innerHTML">"##
+            ),
+            &format!(
+                r##"<form hx-post="/recipes/{id}/ingredients/1" hx-target="closest li" hx-swap="outerHTML" hx-include="#food-search-1">"##
+            ),
+            r#"<input type="hidden" name="text" value="500 g nötfärs">"#,
+            r#"<div id="food-results-1" class="food-results">"#,
+            "<legend>Food</legend>",
+            &food_radio(beef, false),
+            " Nötfärs <small>200 kcal · 20.0 g protein per 100 g</small></label>",
+            &food_radio(organic, false),
+            " Nötfärs ekologisk <small>210 kcal · 19.5 g protein per 100 g</small></label>",
+            r#"<input id="grams-1" name="grams" type="text" inputmode="decimal" autocomplete="off" value="">"#,
+            r#"<button type="submit">Save</button>"#,
+            &format!(
+                r#"<button type="button" class="secondary outline" hx-get="/recipes/{id}/ingredients/1" hx-target="closest li" hx-swap="outerHTML">Cancel</button>"#
+            ),
+            "</form>",
+            "</li>",
+        ],
+    );
+    assert_eq!(response.body.matches("<form").count(), 1);
+    assert_lacks(&response, "Grädde");
+    assert_lacks(&response, " checked");
+    assert_lacks(&response, "Remove match");
+}
+
+#[tokio::test]
+async fn ingredient_editor_puts_the_current_food_first_and_checked() {
+    let db = database().await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let whipping = insert_food(&db, "Vispgrädde", [340.0, 2.1, 3.0, 36.0]).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![
+        // The guess "vispgrädde" doesn't find the stored "Grädde".
+        ingredient(None, "2 dl vispgrädde", Some((cream, 12.04))),
+        // The guess "grädde" finds the stored "Grädde" too.
+        ingredient(None, "1 dl grädde", Some((cream, 100.0))),
+    ];
+    let id = create(&db, &draft).await;
+
+    for (position, grams) in [(0, "12.04"), (1, "100")] {
+        let uri = format!("/recipes/{id}/ingredients/{position}/edit");
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_in_order(
+            &response,
+            &[
+                &food_radio(cream, true),
+                " Grädde <small>300 kcal · 2.0 g protein per 100 g</small></label>",
+                &food_radio(whipping, false),
+                &format!(
+                    r#"name="grams" type="text" inputmode="decimal" autocomplete="off" value="{grams}">"#
+                ),
+                &format!(
+                    r#"<button type="button" class="secondary" hx-post="/recipes/{id}/ingredients/{position}/remove" hx-target="closest li" hx-swap="outerHTML">Remove match</button>"#
+                ),
+            ],
+        );
+        assert_eq!(
+            response
+                .body
+                .matches(&format!(r#"value="{}""#, cream.get()))
+                .count(),
+            1,
+            "{}",
+            response.body
+        );
+        assert_eq!(response.body.matches(" checked").count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn ingredient_editor_with_an_empty_guess_has_no_results() {
+    let db = database().await;
+    insert_food(&db, "Stjärnanis", [300.0, 18.0, 35.0, 16.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "2 st", None)];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0/edit");
+
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(
+        &response,
+        r#"<input id="food-search-0" type="search" name="q" value="" "#,
+    );
+    assert_lacks(&response, r#"type="radio""#);
+    assert_lacks(&response, "<fieldset>");
+    assert_lacks(&response, "No foods found.");
+}
+
+#[tokio::test]
+async fn ingredient_editor_escapes_the_line_in_the_hidden_field() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, r#""<b>peppar</b>" & salt"#, None)];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0/edit");
+
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(
+        &response,
+        r#"<input type="hidden" name="text" value="&#34;&#60;b&#62;peppar&#60;/b&#62;&#34; &#38; salt">"#,
+    );
+    assert_lacks(&response, "<b>");
+}
+
+#[tokio::test]
+async fn food_results_fragment_shows_the_foods_for_a_query() {
+    let db = database().await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let whipping = insert_food(&db, "Vispgrädde", [340.0, 2.1, 3.0, 36.0]).await;
+    insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(None, "2 dl grädde", None)];
+    let id = create(&db, &draft).await;
+    let uri = foods_uri(id, 0, "grädde");
+
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+    assert_fragment(&response);
+    assert_in_order(
+        &response,
+        &[
+            "<fieldset>",
+            "<legend>Food</legend>",
+            &food_radio(cream, false),
+            " Grädde <small>300 kcal · 2.0 g protein per 100 g</small></label>",
+            &food_radio(whipping, false),
+            " Vispgrädde <small>340 kcal · 2.1 g protein per 100 g</small></label>",
+            "</fieldset>",
+        ],
+    );
+    assert_lacks(&response, "Nötfärs");
+    assert_lacks(&response, "<li");
+    assert_lacks(&response, "<form");
+    assert_lacks(&response, r#"name="q""#);
+}
+
+#[tokio::test]
+async fn food_results_fragment_keeps_the_stored_food_first() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let whipping = insert_food(&db, "Vispgrädde", [340.0, 2.1, 3.0, 36.0]).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(None, "2 dl grädde", Some((cream, 200.0)))];
+    let id = create(&db, &draft).await;
+
+    // A search that doesn't find the stored food.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, "nötfärs"), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[&food_radio(cream, true), &food_radio(beef, false)],
+    );
+    assert_lacks(&response, "Vispgrädde");
+
+    // A search that finds it lists it once.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, "grädde"), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[&food_radio(cream, true), &food_radio(whipping, false)],
+    );
+    assert_eq!(response.body.matches(" Grädde <small>").count(), 1);
+
+    // An empty search keeps only the stored food.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, ""), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, &food_radio(cream, true));
+    assert_eq!(response.body.matches(r#"type="radio""#).count(), 1);
+}
+
+#[tokio::test]
+async fn food_results_fragment_without_matches_says_so_only_after_a_search() {
+    let db = database().await;
+    insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, "xyzzy"), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(
+        &response,
+        r#"<p class="food-results-empty">No foods found.</p>"#,
+    );
+    assert_lacks(&response, "<fieldset>");
+
+    for uri in [
+        foods_uri(id, 0, " "),
+        format!("/recipes/{id}/ingredients/0/foods"),
+    ] {
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(response.body.trim(), "", "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn editor_and_results_fragments_without_htmx_return_the_fragment() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", None)];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients/0/edit")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_contains(&response, r#"<li class="ingredient-editor">"#);
+    assert_contains(&response, &food_radio(salt, false));
+
+    let response = get(app(&db), &foods_uri(id, 0, "salt")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_contains(&response, &food_radio(salt, false));
+}
+
+#[tokio::test]
+async fn editor_and_results_past_the_end_return_404() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+
+    for uri in [
+        format!("/recipes/{id}/ingredients/1/edit"),
+        foods_uri(id, 1, "salt"),
+    ] {
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_fragment(&response);
         assert_contains(&response, "<h2>404 Not Found</h2>");
     }
 }

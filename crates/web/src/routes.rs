@@ -34,6 +34,14 @@ pub fn router(state: AppState) -> Router {
             "/recipes/{id}/ingredients/{position}",
             get(ingredients::row),
         )
+        .route(
+            "/recipes/{id}/ingredients/{position}/edit",
+            get(ingredients::editor),
+        )
+        .route(
+            "/recipes/{id}/ingredients/{position}/foods",
+            get(ingredients::foods),
+        )
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
         .layer(middleware::from_fn(error::render_errors))

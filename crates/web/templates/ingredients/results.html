@@ -1,0 +1,12 @@
+{% if results.foods.is_empty() %}
+{% if results.searched %}
+<p class="food-results-empty">No foods found.</p>
+{% endif %}
+{% else %}
+<fieldset>
+  <legend>Food</legend>
+  {% for food in results.foods %}
+  <label><input type="radio" name="food_id" value="{{ food.id }}"{% if food.checked %} checked{% endif %}> {{ food.name }} <small>{{ food.kcal }} kcal · {{ food.protein }} g protein per 100 g</small></label>
+  {% endfor %}
+</fieldset>
+{% endif %}

@@ -113,6 +113,35 @@ ul.ingredient-rows > li {
   font-style: italic;
 }
 
+/* The editor that replaces a row: the fields stack, full width. */
+ul.ingredient-rows > li.ingredient-editor {
+  display: block;
+}
+
+.ingredient-editor .ingredient-line {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+  font-weight: bold;
+}
+
+/* The found foods: one radio button per line, with its values below the
+   name on narrow phones. */
+.food-results fieldset {
+  margin-bottom: var(--pico-spacing);
+}
+
+.food-results label {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.food-results small {
+  display: inline-block;
+  color: var(--pico-muted-color);
+}
+
+.food-results-empty {
+  color: var(--pico-muted-color);
+}
+
 .nutrition-summary {
   margin-bottom: var(--pico-spacing);
 }
