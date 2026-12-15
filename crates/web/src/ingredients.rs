@@ -86,6 +86,9 @@ struct Results {
     foods: Vec<FoodOption>,
     /// Whether a query was given, so an empty list says "No foods found".
     searched: bool,
+    /// The id of the food error that describes the choices, after a save
+    /// without a valid food.
+    described_by: Option<String>,
 }
 
 impl Results {
@@ -108,6 +111,7 @@ impl Results {
         Ok(Self {
             foods: stored.map(option).into_iter().chain(others).collect(),
             searched: !q.trim().is_empty(),
+            described_by: None,
         })
     }
 }
@@ -326,11 +330,15 @@ async fn invalid(
     errors: (Option<&'static str>, Option<&'static str>),
 ) -> Result<Response, AppError> {
     let (food_error, grams_error) = errors;
+    let mut results = Results::search(state, &form.q, ingredient, food).await?;
+    if food_error.is_some() {
+        results.described_by = Some(format!("food-error-{position}"));
+    }
     let editor = Editor {
         id: recipe.id.get(),
         position,
         text: ingredient.text().to_owned(),
-        results: Results::search(state, &form.q, ingredient, food).await?,
+        results,
         q: form.q,
         grams: form.grams,
         matched: ingredient.food().is_some(),

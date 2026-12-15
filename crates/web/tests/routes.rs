@@ -1642,8 +1642,10 @@ async fn saving_without_a_food_shows_the_editor_again() {
             &[
                 r#"<input id="food-search-0" type="search" name="q" value="nötfärs" "#,
                 r#"<input type="hidden" name="text" value="500 g nötfärs">"#,
+                r#"<fieldset aria-describedby="food-error-0">"#,
                 &food_radio(beef, false),
                 &food_radio(organic, false),
+                "</fieldset>",
                 r#"<small id="food-error-0" class="form-errors food-error">Choose a food.</small>"#,
                 r#"<input id="grams-0" name="grams" type="text" inputmode="decimal" autocomplete="off" value="500,5">"#,
             ],
@@ -1686,6 +1688,7 @@ async fn saving_invalid_grams_shows_the_editor_again() {
             &response,
             &[
                 r#"name="q" value="grädde" "#,
+                "<fieldset>",
                 &food_radio(cream, false),
                 &food_radio(whipping, true),
                 &format!(
@@ -1709,6 +1712,7 @@ async fn saving_invalid_grams_shows_the_editor_again() {
     assert_in_order(
         &response,
         &[
+            r#"<fieldset aria-describedby="food-error-0">"#,
             &food_radio(cream, false),
             "Choose a food.",
             r#"value="x" aria-invalid="true""#,
@@ -1747,6 +1751,7 @@ async fn saving_an_unknown_food_shows_the_editor_again() {
         &[
             r#"<li class="ingredient-editor">"#,
             r#"name="q" value="nötfärs" "#,
+            r#"<fieldset aria-describedby="food-error-0">"#,
             &food_radio(beef, false),
             "Choose a food.",
             r#"autocomplete="off" value="500">"#,
