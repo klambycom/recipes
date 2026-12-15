@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% macro field_error(id, message) %}
+{% if let Some(message) = message %}
+<small id="{{ id }}-error">{{ message }}</small>
+{% endif %}
+{% endmacro %}
+
+{% block title %}{{ title }} – Recipe app{% endblock %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+{% if invalid %}
+<p class="form-errors" role="alert">The recipe wasn't saved. Fix the fields marked below.</p>
+{% endif %}
+
+<form method="post" action="{{ action }}">
+  <label for="name">Name</label>
+  <input id="name" name="name" type="text" value="{{ form.name }}" required{% if errors.name.is_some() %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+  {% call field_error("name", errors.name) %}{% endcall %}
+
+  <label for="description">Description</label>
+  <textarea id="description" name="description" rows="3">
+{{ form.description }}</textarea>
+
+  <label for="servings">Servings</label>
+  <input id="servings" name="servings" type="number" min="1" step="1" value="{{ form.servings }}" required{% if errors.servings.is_some() %} aria-invalid="true" aria-describedby="servings-error"{% endif %}>
+  {% call field_error("servings", errors.servings) %}{% endcall %}
+
+  <label for="source_url">Source URL</label>
+  <input id="source_url" name="source_url" type="url" value="{{ form.source_url }}"{% if errors.source_url.is_some() %} aria-invalid="true" aria-describedby="source_url-error"{% endif %}>
+  {% call field_error("source_url", errors.source_url) %}{% endcall %}
+
+  <fieldset class="grid">
+    <div>
+      <label for="prep_minutes">Prep time (min)</label>
+      <input id="prep_minutes" name="prep_minutes" type="number" min="1" step="1" value="{{ form.prep_minutes }}"{% if errors.prep_minutes.is_some() %} aria-invalid="true" aria-describedby="prep_minutes-error"{% endif %}>
+      {% call field_error("prep_minutes", errors.prep_minutes) %}{% endcall %}
+    </div>
+    <div>
+      <label for="cook_minutes">Cook time (min)</label>
+      <input id="cook_minutes" name="cook_minutes" type="number" min="1" step="1" value="{{ form.cook_minutes }}"{% if errors.cook_minutes.is_some() %} aria-invalid="true" aria-describedby="cook_minutes-error"{% endif %}>
+      {% call field_error("cook_minutes", errors.cook_minutes) %}{% endcall %}
+    </div>
+    <div>
+      <label for="total_minutes">Total time (min)</label>
+      <input id="total_minutes" name="total_minutes" type="number" min="1" step="1" value="{{ form.total_minutes }}"{% if errors.total_minutes.is_some() %} aria-invalid="true" aria-describedby="total_minutes-error"{% endif %}>
+      {% call field_error("total_minutes", errors.total_minutes) %}{% endcall %}
+    </div>
+  </fieldset>
+
+  <label for="ingredients">Ingredients</label>
+  <textarea id="ingredients" name="ingredients" rows="10" aria-describedby="{% if errors.ingredients.is_some() %}ingredients-error {% endif %}ingredients-help"{% if errors.ingredients.is_some() %} aria-invalid="true"{% endif %}>
+{{ form.ingredients }}</textarea>
+  {% call field_error("ingredients", errors.ingredients) %}{% endcall %}
+  <small id="ingredients-help" class="form-help">One ingredient per line. A line <code># Sauce</code> starts a section, and a lone <code>#</code> ends it.</small>
+
+  <label for="steps">Steps</label>
+  <textarea id="steps" name="steps" rows="10" aria-describedby="{% if errors.steps.is_some() %}steps-error {% endif %}steps-help"{% if errors.steps.is_some() %} aria-invalid="true"{% endif %}>
+{{ form.steps }}</textarea>
+  {% call field_error("steps", errors.steps) %}{% endcall %}
+  <small id="steps-help" class="form-help">One step per line, without numbers. Sections work like for ingredients.</small>
+
+  <div class="form-actions">
+    <button type="submit">Save</button>
+    <a href="{{ cancel }}" role="button" class="secondary outline">Cancel</a>
+  </div>
+</form>
+{% endblock %}

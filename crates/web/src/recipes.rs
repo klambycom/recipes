@@ -1,12 +1,15 @@
-//! The recipe pages: the list of recipes and one recipe with its nutrition.
+//! The recipe pages: the list of recipes, one recipe with its nutrition, and
+//! the form to create a recipe.
 
 use askama::Template;
+use axum::Form;
 use axum::extract::{Path, State};
-use axum::response::Html;
+use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_domain::recipe::{NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition};
 
 use crate::error::AppError;
-use crate::recipe_form::{format_grams, format_kcal, format_minutes};
+use crate::recipe_form::{FieldErrors, RecipeForm, format_grams, format_kcal, format_minutes};
 use crate::routes::AppState;
 
 /// Parses the id in a recipe URL. A malformed or out-of-range id is a 404,
@@ -163,4 +166,58 @@ pub async fn show(
         .await?
         .ok_or(AppError::NotFound)?;
     Ok(Html(Show::new(&stored.recipe).render()?))
+}
+
+/// The recipe form page, with a message next to each invalid field.
+#[derive(Template)]
+#[template(path = "recipes/form.html")]
+struct FormPage {
+    title: &'static str,
+    action: String,
+    cancel: String,
+    form: RecipeForm,
+    errors: FieldErrors,
+    invalid: bool,
+}
+
+impl FormPage {
+    fn new_recipe(form: RecipeForm, errors: FieldErrors) -> Self {
+        Self {
+            title: "New recipe",
+            action: "/recipes".to_owned(),
+            cancel: "/recipes".to_owned(),
+            form,
+            invalid: errors != FieldErrors::default(),
+            errors,
+        }
+    }
+}
+
+/// `GET /recipes/new`: the empty form, with 4 servings.
+pub async fn new() -> Result<Html<String>, AppError> {
+    let form = RecipeForm {
+        servings: "4".to_owned(),
+        ..RecipeForm::default()
+    };
+    Ok(Html(
+        FormPage::new_recipe(form, FieldErrors::default()).render()?,
+    ))
+}
+
+/// `POST /recipes`: creates the recipe and redirects to it, or shows the
+/// form again with 422 and everything typed.
+pub async fn create(
+    State(state): State<AppState>,
+    Form(form): Form<RecipeForm>,
+) -> Result<Response, AppError> {
+    match form.to_draft(&[]) {
+        Ok(draft) => {
+            let id = recipe_db::create_recipe(&state.db, &draft).await?;
+            Ok(Redirect::to(&format!("/recipes/{}", id.get())).into_response())
+        }
+        Err(errors) => {
+            let page = FormPage::new_recipe(form, *errors);
+            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+        }
+    }
 }

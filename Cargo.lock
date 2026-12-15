@@ -1228,6 +1228,7 @@ dependencies = [
  "recipe-db",
  "recipe-domain",
  "serde",
+ "serde_urlencoded",
  "sqlx",
  "thiserror",
  "tokio",

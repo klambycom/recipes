@@ -63,6 +63,26 @@ ul.recipe-meta li {
   color: var(--pico-muted-color);
 }
 
+/* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
+.form-errors {
+  color: var(--pico-del-color);
+}
+
+.form-help {
+  color: var(--pico-muted-color);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pico-spacing);
+}
+
+.form-actions > * {
+  flex: 1 1 auto;
+  margin-bottom: 0;
+}
+
 .error h2 {
   color: var(--pico-del-color);
 }

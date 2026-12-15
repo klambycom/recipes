@@ -25,6 +25,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
+serde_urlencoded.workspace = true
 sqlx.workspace = true
 tower.workspace = true
 

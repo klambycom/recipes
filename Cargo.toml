@@ -22,6 +22,7 @@ recipe-db = { path = "crates/db" }
 recipe-domain = { path = "crates/domain" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+serde_urlencoded = "0.7.1"
 sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal"] }
