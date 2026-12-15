@@ -963,8 +963,11 @@ async fn set_ingredient_food_changes_only_the_line_at_the_position() {
 #[sqlx::test]
 async fn set_ingredient_food_of_a_missing_recipe_is_not_found() {
     let pool = pool().await;
-    let beef = insert_food(&pool, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
-    let missing = RecipeId::new(42);
+    let (full, beef, _) = full_draft(&pool).await;
+    let other = create_recipe(&pool, &full).await.unwrap();
+    make_old(&pool, other).await;
+    let before = get(&pool, other).await;
+    let missing = RecipeId::new(other.get() + 1);
 
     let err = set_ingredient_food(
         &pool,
@@ -980,7 +983,8 @@ async fn set_ingredient_food_of_a_missing_recipe_is_not_found() {
         matches!(err, Error::RecipeNotFound(id) if id == missing),
         "{err:?}"
     );
-    assert_eq!(count(&pool, "recipe").await, 0);
+    assert_eq!(get(&pool, other).await, before);
+    assert_eq!(count(&pool, "recipe").await, 1);
 }
 
 #[sqlx::test]
