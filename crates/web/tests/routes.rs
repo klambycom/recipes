@@ -1118,6 +1118,54 @@ async fn editing_a_recipe_updates_it_and_keeps_unchanged_matches() {
 }
 
 #[tokio::test]
+async fn saving_the_edit_form_unchanged_keeps_matches_of_text_it_rewrites() {
+    let db = database().await;
+    let food = insert_food(&db, "Testmat", [100.0, 1.0, 1.0, 1.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "- salt", Some((food, 5.0))),
+        ingredient(None, "2 dl\ngrädde", Some((food, 200.0))),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/edit")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    let shown = "- salt\n2 dl grädde";
+    assert_contains(&response, &format!("{shown}</textarea>"));
+
+    let response = post_form(
+        app(&db),
+        &format!("/recipes/{id}"),
+        &[("name", "Gryta"), ("servings", "2"), ("ingredients", shown)],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+
+    let recipe = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .recipe;
+    let ingredients: Vec<_> = recipe
+        .ingredients
+        .iter()
+        .map(|i| {
+            (
+                i.text(),
+                i.food().map(|(food, grams)| (food.id, grams.get())),
+            )
+        })
+        .collect();
+    assert_eq!(
+        ingredients,
+        [
+            ("salt", Some((food, 5.0))),
+            ("2 dl grädde", Some((food, 200.0))),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn invalid_edit_shows_the_form_again_and_keeps_the_recipe() {
     let db = database().await;
     let id = create(&db, &draft("Gryta", 2)).await;
