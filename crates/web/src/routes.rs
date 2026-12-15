@@ -13,6 +13,7 @@ use tracing::Level;
 
 use crate::assets;
 use crate::error::{self, AppError};
+use crate::recipes;
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -24,6 +25,8 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(home))
         .route("/fragments/db-status", get(db_status))
+        .route("/recipes", get(recipes::list))
+        .route("/recipes/{id}", get(recipes::show))
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
         .layer(middleware::from_fn(error::render_errors))

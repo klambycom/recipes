@@ -1,0 +1,164 @@
+//! The recipe pages: the list of recipes and one recipe with its nutrition.
+
+use askama::Template;
+use axum::extract::{Path, State};
+use axum::response::Html;
+use recipe_domain::recipe::{NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition};
+
+use crate::error::AppError;
+use crate::recipe_form::{format_grams, format_kcal, format_minutes};
+use crate::routes::AppState;
+
+/// Parses the id in a recipe URL. A malformed or out-of-range id is a 404,
+/// not axum's default 400: no recipe lives at that address.
+fn parse_id(id: &str) -> Result<RecipeId, AppError> {
+    id.parse()
+        .map(RecipeId::new)
+        .map_err(|_| AppError::NotFound)
+}
+
+#[derive(Template)]
+#[template(path = "recipes/list.html")]
+struct List {
+    recipes: Vec<ListRow>,
+}
+
+struct ListRow {
+    id: i64,
+    name: String,
+    servings: u32,
+    total_time: Option<String>,
+}
+
+impl From<RecipeSummary> for ListRow {
+    fn from(summary: RecipeSummary) -> Self {
+        Self {
+            id: summary.id.get(),
+            name: summary.name.as_str().to_owned(),
+            servings: summary.servings.get(),
+            total_time: summary.times.total_minutes().map(format_minutes),
+        }
+    }
+}
+
+/// `GET /recipes`: the active recipes, in [`recipe_db::list_recipes`] order.
+pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+    let recipes = recipe_db::list_recipes(&state.db).await?;
+    let page = List {
+        recipes: recipes.into_iter().map(ListRow::from).collect(),
+    };
+    Ok(Html(page.render()?))
+}
+
+#[derive(Template)]
+#[template(path = "recipes/show.html")]
+struct Show {
+    id: i64,
+    name: String,
+    description: Option<String>,
+    source_url: Option<String>,
+    servings: u32,
+    /// Only the times that are set, as label and formatted time.
+    times: Vec<(&'static str, String)>,
+    ingredients: Vec<Group>,
+    steps: Vec<Group>,
+    /// `None` when no ingredient is matched to a food.
+    nutrition: Option<Nutrition>,
+}
+
+/// Consecutive ingredients or steps with the same section.
+struct Group {
+    section: Option<String>,
+    /// The 1-based number of the group's first item across all groups.
+    start: usize,
+    items: Vec<String>,
+}
+
+struct Nutrition {
+    per_serving: Totals,
+    total: Totals,
+    unmatched: usize,
+    ingredients: usize,
+}
+
+struct Totals {
+    kcal: String,
+    protein: String,
+    carbs: String,
+    fat: String,
+}
+
+impl From<NutrientTotals> for Totals {
+    fn from(totals: NutrientTotals) -> Self {
+        Self {
+            kcal: format_kcal(totals.kcal),
+            protein: format_grams(totals.protein_g),
+            carbs: format_grams(totals.carbs_g),
+            fat: format_grams(totals.fat_g),
+        }
+    }
+}
+
+impl Show {
+    fn new(recipe: &Recipe) -> Self {
+        let times = [
+            ("Prep", recipe.times.prep_minutes()),
+            ("Cook", recipe.times.cook_minutes()),
+            ("Total", recipe.times.total_minutes()),
+        ]
+        .into_iter()
+        .filter_map(|(label, minutes)| Some((label, format_minutes(minutes?))))
+        .collect();
+
+        let totals = nutrition(recipe);
+        let ingredients = recipe.ingredients.len();
+        let nutrition = (totals.unmatched < ingredients).then(|| Nutrition {
+            per_serving: totals.per_serving.into(),
+            total: totals.total.into(),
+            unmatched: totals.unmatched,
+            ingredients,
+        });
+
+        Self {
+            id: recipe.id.get(),
+            name: recipe.name.as_str().to_owned(),
+            description: recipe.description.as_ref().map(|d| d.as_str().to_owned()),
+            source_url: recipe.source_url.as_ref().map(|u| u.as_str().to_owned()),
+            servings: recipe.servings.get(),
+            times,
+            ingredients: groups(recipe.ingredients.iter().map(|i| (i.section(), i.text()))),
+            steps: groups(recipe.steps.iter().map(|s| (s.section(), s.text()))),
+            nutrition,
+        }
+    }
+}
+
+fn groups<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for (number, (section, text)) in lines.enumerate() {
+        match groups.last_mut() {
+            Some(group) if group.section.as_deref() == section => {
+                group.items.push(text.to_owned());
+            }
+            _ => groups.push(Group {
+                section: section.map(str::to_owned),
+                start: number + 1,
+                items: vec![text.to_owned()],
+            }),
+        }
+    }
+    groups
+}
+
+/// `GET /recipes/{id}`: one recipe with its nutrition. Archived recipes are
+/// shown too.
+pub async fn show(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Html<String>, AppError> {
+    let id = parse_id(&id)?;
+    let stored = recipe_db::get_recipe(&state.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Html(Show::new(&stored.recipe).render()?))
+}

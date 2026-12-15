@@ -29,6 +29,40 @@ nav {
   margin-top: var(--pico-spacing);
 }
 
+.recipe-list li {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.recipe-list .recipe-meta {
+  display: block;
+  color: var(--pico-muted-color);
+}
+
+ul.recipe-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pico-spacing);
+  padding: 0;
+  color: var(--pico-muted-color);
+}
+
+ul.recipe-meta li {
+  list-style: none;
+}
+
+.recipe-description {
+  white-space: pre-line;
+}
+
+.nutrition td {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.nutrition-note {
+  color: var(--pico-muted-color);
+}
+
 .error h2 {
   color: var(--pico-del-color);
 }

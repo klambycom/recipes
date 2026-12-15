@@ -7,6 +7,11 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use recipe_db::SqlitePool;
+use recipe_domain::food::FoodId;
+use recipe_domain::recipe::{
+    Description, Grams, IngredientDraft, RecipeDraft, RecipeId, RecipeName, Servings, SourceUrl,
+    Step, Times,
+};
 use recipe_web::{AppState, VERSION, router};
 use tower::ServiceExt;
 
@@ -346,4 +351,318 @@ async fn server_error_for_full_htmx_request_returns_error_page() {
         "{}",
         response.body
     );
+}
+
+/// Inserts a Livsmedelsverket food with the given values per 100 g and
+/// returns its id. Unchecked, like the db tests: `just prepare` doesn't cover
+/// test code.
+async fn insert_food(db: &SqlitePool, name: &str, nutrients: [f64; 4]) -> FoodId {
+    let [kcal, protein_g, carbs_g, fat_g] = nutrients;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO food (source, source_id, name, kcal, protein_g, carbs_g, fat_g)
+         VALUES ('livsmedelsverket', ?, ?, ?, ?, ?, ?)
+         RETURNING id",
+    )
+    .bind(name)
+    .bind(name)
+    .bind(kcal)
+    .bind(protein_g)
+    .bind(carbs_g)
+    .bind(fat_g)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    FoodId::new(id)
+}
+
+/// A draft with the given servings and no description, source URL, times,
+/// ingredients or steps.
+fn draft(name: &str, servings: u32) -> RecipeDraft {
+    RecipeDraft {
+        name: RecipeName::new(name).unwrap(),
+        description: None,
+        servings: Servings::new(servings).unwrap(),
+        source_url: None,
+        times: Times::default(),
+        ingredients: Vec::new(),
+        steps: Vec::new(),
+    }
+}
+
+fn ingredient(section: Option<&str>, text: &str, food: Option<(FoodId, f64)>) -> IngredientDraft {
+    IngredientDraft::new(
+        section,
+        text,
+        food.map(|(id, grams)| (id, Grams::new(grams).unwrap())),
+    )
+    .unwrap()
+}
+
+fn step(section: Option<&str>, text: &str) -> Step {
+    Step::new(section, text).unwrap()
+}
+
+async fn create(db: &SqlitePool, draft: &RecipeDraft) -> i64 {
+    recipe_db::create_recipe(db, draft).await.unwrap().get()
+}
+
+#[track_caller]
+fn assert_contains(response: &TestResponse, needle: &str) {
+    assert!(
+        response.body.contains(needle),
+        "missing {needle:?} in:\n{}",
+        response.body
+    );
+}
+
+#[track_caller]
+fn assert_lacks(response: &TestResponse, needle: &str) {
+    assert!(
+        !response.body.contains(needle),
+        "unexpected {needle:?} in:\n{}",
+        response.body
+    );
+}
+
+/// Checks that the body contains the needles in this order, each after the
+/// end of the one before.
+#[track_caller]
+fn assert_in_order(response: &TestResponse, needles: &[&str]) {
+    let mut rest = response.body.as_str();
+    for needle in needles {
+        let Some(at) = rest.find(needle) else {
+            panic!(
+                "missing {needle:?} in order {needles:?} in:\n{}",
+                response.body
+            );
+        };
+        rest = &rest[at + needle.len()..];
+    }
+}
+
+#[tokio::test]
+async fn recipe_list_without_recipes_shows_empty_state() {
+    let db = database().await;
+
+    let response = get(app(&db), "/recipes").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "There are no recipes yet.");
+    assert_contains(
+        &response,
+        r#"<a href="/recipes/new" role="button">New recipe</a>"#,
+    );
+}
+
+#[tokio::test]
+async fn recipe_list_links_recipes_in_list_order() {
+    let db = database().await;
+    let soup = create(&db, &draft("Ärtsoppa", 4)).await;
+    let mut chili_draft = draft("chili", 6);
+    chili_draft.times = Times::new(None, None, Some(75)).unwrap();
+    let chili = create(&db, &chili_draft).await;
+    let salad = create(&db, &draft("Bönsallad", 1)).await;
+    let archived = create(&db, &draft("Arkiverad", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(archived))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), "/recipes").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_lacks(&response, "There are no recipes yet.");
+    assert_lacks(&response, "Arkiverad");
+    assert_contains(
+        &response,
+        r#"<a href="/recipes/new" role="button">New recipe</a>"#,
+    );
+    assert_in_order(
+        &response,
+        &[
+            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
+            "1 serving</small>",
+            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
+            "6 servings · 1 h 15 min</small>",
+            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
+            "4 servings</small>",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn recipe_page_shows_fields_sections_and_steps() {
+    let db = database().await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.description = Description::new("Klassiskt.\n<b>Gott</b>");
+    draft.source_url = Some(SourceUrl::new("https://example.com/kottbullar").unwrap());
+    draft.times = Times::new(Some(20), None, Some(60)).unwrap();
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk salt", None),
+        ingredient(Some("Sås"), "2 dl grädde", None),
+        ingredient(Some("Sås"), "1 msk soja", None),
+    ];
+    draft.steps = vec![
+        step(None, "Blanda färsen."),
+        step(None, "Rulla bullar."),
+        step(Some("Sås"), "Koka upp grädden."),
+        step(Some("Sås"), "Smaka av."),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<title>Köttbullar – Recipe app</title>");
+    assert_contains(&response, "<h1>Köttbullar</h1>");
+    assert_contains(
+        &response,
+        r#"<p class="recipe-description">Klassiskt.
+&#60;b&#62;Gott&#60;/b&#62;</p>"#,
+    );
+    assert_contains(
+        &response,
+        r#"<a href="https://example.com/kottbullar" rel="noopener noreferrer">Source</a>"#,
+    );
+    assert_contains(&response, "<li>4 servings</li>");
+    assert_contains(&response, "<li>Prep 20 min</li>");
+    assert_contains(&response, "<li>Total 1 h</li>");
+    assert_lacks(&response, "Cook");
+    assert_contains(
+        &response,
+        &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
+    );
+
+    assert_in_order(
+        &response,
+        &[
+            "<h2>Ingredients</h2>",
+            "<li>1 tsk salt</li>",
+            "<h3>Sås</h3>",
+            "<li>2 dl grädde</li>",
+            "<li>1 msk soja</li>",
+            "<h2>Steps</h2>",
+            r#"<ol start="1">"#,
+            "<li>Blanda färsen.</li>",
+            "<li>Rulla bullar.</li>",
+            "</ol>",
+            "<h3>Sås</h3>",
+            r#"<ol start="3">"#,
+            "<li>Koka upp grädden.</li>",
+            "<li>Smaka av.</li>",
+            "</ol>",
+            "<h2>Nutrition</h2>",
+        ],
+    );
+    assert_lacks(&response, r#"<ol start="2">"#);
+}
+
+#[tokio::test]
+async fn recipe_page_without_optional_fields_leaves_them_out() {
+    let db = database().await;
+    let id = create(&db, &draft("Tom", 1)).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<li>1 serving</li>");
+    for absent in ["Prep", "Cook", "Total", "Source", "recipe-description"] {
+        assert_lacks(&response, absent);
+    }
+    assert_contains(&response, "No ingredients yet.");
+    assert_contains(&response, "No steps yet.");
+    assert_contains(&response, "No ingredients are matched to foods yet.");
+    assert_lacks(&response, "<table");
+}
+
+#[tokio::test]
+async fn recipe_page_shows_nutrition_and_unmatched_note() {
+    let db = database().await;
+    let food = insert_food(&db, "Testmat", [123.0, 4.5, 6.7, 8.9]).await;
+    let mut draft = draft("Gryta", 3);
+    draft.ingredients = vec![
+        ingredient(None, "200 g testmat", Some((food, 200.0))),
+        ingredient(None, "salt", None),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    for row in [
+        "<td>82 kcal</td><td>246 kcal</td>",
+        "<td>3.0 g</td><td>9.0 g</td>",
+        "<td>4.5 g</td><td>13.4 g</td>",
+        "<td>5.9 g</td><td>17.8 g</td>",
+    ] {
+        assert_contains(&response, row);
+    }
+    assert_contains(
+        &response,
+        "1 of 2 ingredients aren't matched to a food, so the totals are incomplete.",
+    );
+    assert_lacks(&response, "No ingredients are matched");
+}
+
+#[tokio::test]
+async fn recipe_page_with_all_ingredients_matched_has_no_note() {
+    let db = database().await;
+    let food = insert_food(&db, "Testmat", [100.0, 1.0, 1.0, 1.0]).await;
+    let mut draft = draft("Gryta", 1);
+    draft.ingredients = vec![ingredient(None, "100 g testmat", Some((food, 100.0)))];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<td>100 kcal</td><td>100 kcal</td>");
+    assert_lacks(&response, "aren't matched");
+}
+
+#[tokio::test]
+async fn recipe_page_with_no_matched_ingredients_says_so() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "No ingredients are matched to foods yet.");
+    assert_lacks(&response, "<table");
+    assert_lacks(&response, "aren't matched");
+}
+
+#[tokio::test]
+async fn archived_recipe_page_is_shown() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<h1>Gammal</h1>");
+}
+
+#[tokio::test]
+async fn unknown_or_malformed_recipe_id_returns_404_page() {
+    let db = database().await;
+
+    for uri in [
+        "/recipes/999",
+        "/recipes/abc",
+        "/recipes/1.5",
+        "/recipes/99999999999999999999",
+    ] {
+        let response = get(app(&db), uri).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
 }

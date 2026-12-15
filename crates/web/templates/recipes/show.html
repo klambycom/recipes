@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}{{ name }} – Recipe app{% endblock %}
+
+{% block content %}
+<div class="recipe">
+  <div class="recipe-header">
+    <h1>{{ name }}</h1>
+    <ul class="recipe-meta">
+      <li>{{ servings }} {% if servings == 1 %}serving{% else %}servings{% endif %}</li>
+      {% for (label, time) in times %}
+      <li>{{ label }} {{ time }}</li>
+      {% endfor %}
+    </ul>
+    {% if let Some(source_url) = source_url %}
+    <p><a href="{{ source_url }}" rel="noopener noreferrer">Source</a></p>
+    {% endif %}
+    <p><a href="/recipes/{{ id }}/edit">Edit</a></p>
+  </div>
+
+  {% if let Some(description) = description %}
+  <p class="recipe-description">{{ description }}</p>
+  {% endif %}
+
+  <section>
+    <h2>Ingredients</h2>
+    {% if ingredients.is_empty() %}
+    <p>No ingredients yet.</p>
+    {% endif %}
+    {% for group in ingredients %}
+    {% if let Some(section) = group.section %}
+    <h3>{{ section }}</h3>
+    {% endif %}
+    <ul>
+      {% for item in group.items %}
+      <li>{{ item }}</li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </section>
+
+  <section>
+    <h2>Steps</h2>
+    {% if steps.is_empty() %}
+    <p>No steps yet.</p>
+    {% endif %}
+    {% for group in steps %}
+    {% if let Some(section) = group.section %}
+    <h3>{{ section }}</h3>
+    {% endif %}
+    <ol start="{{ group.start }}">
+      {% for item in group.items %}
+      <li>{{ item }}</li>
+      {% endfor %}
+    </ol>
+    {% endfor %}
+  </section>
+
+  <section>
+    <h2>Nutrition</h2>
+    {% if let Some(nutrition) = nutrition %}
+    <div class="overflow-auto">
+      <table class="nutrition">
+        <thead>
+          <tr><th scope="col"></th><th scope="col">Per serving</th><th scope="col">Total</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Energy</th><td>{{ nutrition.per_serving.kcal }} kcal</td><td>{{ nutrition.total.kcal }} kcal</td></tr>
+          <tr><th scope="row">Protein</th><td>{{ nutrition.per_serving.protein }} g</td><td>{{ nutrition.total.protein }} g</td></tr>
+          <tr><th scope="row">Carbs</th><td>{{ nutrition.per_serving.carbs }} g</td><td>{{ nutrition.total.carbs }} g</td></tr>
+          <tr><th scope="row">Fat</th><td>{{ nutrition.per_serving.fat }} g</td><td>{{ nutrition.total.fat }} g</td></tr>
+        </tbody>
+      </table>
+    </div>
+    {% if nutrition.unmatched > 0 %}
+    <p class="nutrition-note">{{ nutrition.unmatched }} of {{ nutrition.ingredients }} ingredients aren't matched to a food, so the totals are incomplete.</p>
+    {% endif %}
+    {% else %}
+    <p>No ingredients are matched to foods yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
