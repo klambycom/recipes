@@ -5,6 +5,12 @@
 //! section, a lone `#` ends it, blank lines are ignored, and leading list
 //! markers (`- `, `* `, `• `) are removed. Steps also lose a leading step
 //! number (`1. `, `2) `), because the page numbers them itself.
+//!
+//! The edit form renders stored text into this format without escaping it.
+//! A stored text that looks like the format (`# Sås`, a lone `#`, a step
+//! `1. Mix`), which only import or direct database edits could write, changes
+//! meaning when the edit form is saved: it becomes a heading, or loses its
+//! marker or number. The import must escape or reject such text.
 
 use std::collections::{HashMap, VecDeque};
 
