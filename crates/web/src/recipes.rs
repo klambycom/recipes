@@ -7,9 +7,12 @@ use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use recipe_domain::recipe::{NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition};
+use recipe_domain::recipe::{
+    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition,
+};
 
 use crate::error::AppError;
+use crate::ingredient_match::format_weight;
 use crate::recipe_form::{
     FieldErrors, RecipeForm, format_grams, format_kcal, format_minutes, ingredients_text,
     steps_text,
@@ -19,7 +22,7 @@ use crate::routes::AppState;
 /// Parses the id in a recipe URL. A malformed or out-of-range id is a 404,
 /// not axum's default 400: no recipe lives at that address. So is a
 /// non-canonical form such as `+5` or `007`, so each recipe has one URL.
-fn parse_id(id: &str) -> Result<RecipeId, AppError> {
+pub(crate) fn parse_id(id: &str) -> Result<RecipeId, AppError> {
     match id.parse::<i64>() {
         Ok(parsed) if parsed.to_string() == id => Ok(RecipeId::new(parsed)),
         _ => Err(AppError::NotFound),
@@ -69,34 +72,65 @@ struct Show {
     servings: u32,
     /// Only the times that are set, as label and formatted time.
     times: Vec<(&'static str, String)>,
-    ingredients: Vec<Group>,
-    steps: Vec<Group>,
+    ingredients: Vec<Group<IngredientItem>>,
+    steps: Vec<Group<String>>,
     /// `None` when no ingredient is matched to a food.
     nutrition: Option<Nutrition>,
 }
 
+/// An ingredient line on the recipe page.
+struct IngredientItem {
+    text: String,
+    /// The matched food and weight, see [`food_label`].
+    food: Option<String>,
+}
+
 /// Consecutive ingredients or steps with the same section.
-struct Group {
-    section: Option<String>,
+pub(crate) struct Group<T> {
+    pub(crate) section: Option<String>,
     /// The 1-based number of the group's first item across all groups.
-    start: usize,
+    pub(crate) start: usize,
     /// Whether the group before this one has a section.
-    follows_section: bool,
-    items: Vec<String>,
+    pub(crate) follows_section: bool,
+    pub(crate) items: Vec<T>,
 }
 
-struct Nutrition {
-    per_serving: Totals,
-    total: Totals,
-    unmatched: usize,
-    ingredients: usize,
+/// The nutrition of a recipe with at least one matched ingredient, shown on
+/// the recipe page and in the matching page's summary.
+pub(crate) struct Nutrition {
+    pub(crate) per_serving: Totals,
+    pub(crate) total: Totals,
+    pub(crate) unmatched: usize,
+    pub(crate) ingredients: usize,
 }
 
-struct Totals {
-    kcal: String,
-    protein: String,
-    carbs: String,
-    fat: String,
+impl Nutrition {
+    /// `None` when no ingredient is matched to a food.
+    pub(crate) fn new(recipe: &Recipe) -> Option<Self> {
+        let totals = nutrition(recipe);
+        let ingredients = recipe.ingredients.len();
+        (totals.unmatched < ingredients).then(|| Self {
+            per_serving: totals.per_serving.into(),
+            total: totals.total.into(),
+            unmatched: totals.unmatched,
+            ingredients,
+        })
+    }
+}
+
+pub(crate) struct Totals {
+    pub(crate) kcal: String,
+    pub(crate) protein: String,
+    pub(crate) carbs: String,
+    pub(crate) fat: String,
+}
+
+/// The matched food and its weight, for example "Nötfärs · 500 g", or
+/// `None` if the line isn't matched.
+pub(crate) fn food_label(ingredient: &Ingredient) -> Option<String> {
+    ingredient
+        .food()
+        .map(|(food, grams)| format!("{} · {} g", food.name, format_weight(grams)))
 }
 
 impl From<NutrientTotals> for Totals {
@@ -121,13 +155,12 @@ impl Show {
         .filter_map(|(label, minutes)| Some((label, format_minutes(minutes?))))
         .collect();
 
-        let totals = nutrition(recipe);
-        let ingredients = recipe.ingredients.len();
-        let nutrition = (totals.unmatched < ingredients).then(|| Nutrition {
-            per_serving: totals.per_serving.into(),
-            total: totals.total.into(),
-            unmatched: totals.unmatched,
-            ingredients,
+        let ingredients = recipe.ingredients.iter().map(|ingredient| {
+            let item = IngredientItem {
+                text: ingredient.text().to_owned(),
+                food: food_label(ingredient),
+            };
+            (ingredient.section(), item)
         });
 
         Self {
@@ -137,19 +170,25 @@ impl Show {
             source_url: recipe.source_url.as_ref().map(|u| u.as_str().to_owned()),
             servings: recipe.servings.get(),
             times,
-            ingredients: groups(recipe.ingredients.iter().map(|i| (i.section(), i.text()))),
-            steps: groups(recipe.steps.iter().map(|s| (s.section(), s.text()))),
-            nutrition,
+            ingredients: groups(ingredients),
+            steps: groups(
+                recipe
+                    .steps
+                    .iter()
+                    .map(|s| (s.section(), s.text().to_owned())),
+            ),
+            nutrition: Nutrition::new(recipe),
         }
     }
 }
 
-fn groups<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> Vec<Group> {
-    let mut groups: Vec<Group> = Vec::new();
-    for (number, (section, text)) in lines.enumerate() {
+/// Groups consecutive items with the same section.
+pub(crate) fn groups<'a, T>(lines: impl Iterator<Item = (Option<&'a str>, T)>) -> Vec<Group<T>> {
+    let mut groups: Vec<Group<T>> = Vec::new();
+    for (number, (section, item)) in lines.enumerate() {
         match groups.last_mut() {
             Some(group) if group.section.as_deref() == section => {
-                group.items.push(text.to_owned());
+                group.items.push(item);
             }
             last => {
                 let follows_section = last.is_some_and(|group| group.section.is_some());
@@ -157,7 +196,7 @@ fn groups<'a>(lines: impl Iterator<Item = (Option<&'a str>, &'a str)>) -> Vec<Gr
                     section: section.map(str::to_owned),
                     start: number + 1,
                     follows_section,
-                    items: vec![text.to_owned()],
+                    items: vec![item],
                 });
             }
         }

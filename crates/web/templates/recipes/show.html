@@ -13,7 +13,10 @@
 {% if let Some(source_url) = source_url %}
 <p><a href="{{ source_url }}" rel="noopener noreferrer">Source</a></p>
 {% endif %}
-<p><a href="/recipes/{{ id }}/edit">Edit</a></p>
+<ul class="recipe-actions">
+  <li><a href="/recipes/{{ id }}/edit">Edit</a></li>
+  <li><a href="/recipes/{{ id }}/ingredients">Match ingredients</a></li>
+</ul>
 
 {% if let Some(description) = description %}
 <p class="recipe-description">{{ description }}</p>
@@ -31,7 +34,7 @@
     {% endif %}
     <ul>
       {% for item in group.items %}
-      <li>{{ item }}</li>
+      <li>{{ item.text }}{% if let Some(food) = item.food %}<small class="ingredient-food">{{ food }}</small>{% endif %}</li>
       {% endfor %}
     </ul>
   </div>
@@ -79,5 +82,6 @@
   {% else %}
   <p>No ingredients are matched to foods yet.</p>
   {% endif %}
+  <p><a href="/recipes/{{ id }}/ingredients">Match ingredients</a></p>
 </section>
 {% endblock %}

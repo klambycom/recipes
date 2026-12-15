@@ -1,0 +1,11 @@
+<li class="ingredient-row">
+  <div class="ingredient-line">
+    <span class="ingredient-text">{{ row.text }}</span>
+    {% if let Some(food) = row.food %}
+    <small class="ingredient-food">{{ food }}</small>
+    {% else %}
+    <small class="ingredient-unmatched">Not matched</small>
+    {% endif %}
+  </div>
+  <button type="button" class="secondary outline" hx-get="/recipes/{{ id }}/ingredients/{{ row.position }}/edit" hx-target="closest li" hx-swap="outerHTML">{% if row.food.is_some() %}Change{% else %}Match{% endif %}</button>
+</li>

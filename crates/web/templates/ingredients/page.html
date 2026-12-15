@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Match ingredients – {{ name }} – Recipe app{% endblock %}
+
+{% block content %}
+<h1>Match ingredients</h1>
+<p><a href="/recipes/{{ id }}">Back to {{ name }}</a></p>
+
+{% if rows.is_empty() %}
+<p>This recipe has no ingredients yet. Add them with <a href="/recipes/{{ id }}/edit">Edit</a>.</p>
+{% else %}
+{% include "ingredients/summary.html" %}
+{% for group in rows %}
+<div class="{% if group.section.is_none() && group.follows_section %}recipe-group recipe-group-after-section{% else %}recipe-group{% endif %}">
+  {% if let Some(section) = group.section %}
+  <h2>{{ section }}</h2>
+  {% endif %}
+  <ul class="ingredient-rows">
+    {% for row in group.items %}
+    {% include "ingredients/row.html" %}
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

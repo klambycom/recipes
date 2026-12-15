@@ -754,6 +754,269 @@ async fn unknown_or_malformed_recipe_id_returns_404_page() {
 }
 
 #[tokio::test]
+async fn recipe_page_shows_matched_foods_and_match_links() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "500 g nötfärs", Some((beef, 500.0))),
+        ingredient(Some("Sås"), "2 dl grädde", Some((cream, 12.04))),
+        ingredient(Some("Sås"), "salt", None),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<h2>Ingredients</h2>",
+            r#"<li>500 g nötfärs<small class="ingredient-food">Nötfärs · 500 g</small></li>"#,
+            "<h3>Sås</h3>",
+            r#"<li>2 dl grädde<small class="ingredient-food">Grädde · 12 g</small></li>"#,
+            "<li>salt</li>",
+        ],
+    );
+    let link = format!(r#"<a href="/recipes/{id}/ingredients">Match ingredients</a>"#);
+    assert_in_order(
+        &response,
+        &[
+            &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
+            &link,
+            "<h2>Nutrition</h2>",
+            &link,
+        ],
+    );
+    assert_eq!(response.body.matches(&link).count(), 2);
+}
+
+#[tokio::test]
+async fn ingredients_page_shows_rows_under_sections_with_their_matches() {
+    let db = database().await;
+    let food = insert_food(&db, "Testmat", [123.0, 4.5, 6.7, 8.9]).await;
+    let mut draft = draft("Gryta", 3);
+    draft.ingredients = vec![
+        ingredient(None, "200 g testmat", Some((food, 200.0))),
+        ingredient(Some("Sås"), "1 tsk salt", None),
+        ingredient(Some("Sås"), "1 tsk salt", None),
+        ingredient(None, "<b>peppar</b>", None),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(
+        &response,
+        "<title>Match ingredients – Gryta – Recipe app</title>",
+    );
+    assert_contains(&response, "<h1>Match ingredients</h1>");
+    assert_contains(
+        &response,
+        &format!(r#"<a href="/recipes/{id}">Back to Gryta</a>"#),
+    );
+    assert_in_order(
+        &response,
+        &[
+            r#"<div id="nutrition-summary" class="nutrition-summary">"#,
+            "<p>Per serving: 82 kcal · 3.0 g protein</p>",
+            "3 of 4 ingredients aren't matched to a food, so the totals are incomplete.",
+            "</div>",
+            r#"<div class="recipe-group">"#,
+            r#"<span class="ingredient-text">200 g testmat</span>"#,
+            r#"<small class="ingredient-food">Testmat · 200 g</small>"#,
+            ">Change</button>",
+            r#"<div class="recipe-group">"#,
+            "<h2>Sås</h2>",
+            r#"<span class="ingredient-text">1 tsk salt</span>"#,
+            r#"<small class="ingredient-unmatched">Not matched</small>"#,
+            ">Match</button>",
+            r#"<span class="ingredient-text">1 tsk salt</span>"#,
+            r#"<small class="ingredient-unmatched">Not matched</small>"#,
+            ">Match</button>",
+            r#"<div class="recipe-group recipe-group-after-section">"#,
+            r#"<span class="ingredient-text">&#60;b&#62;peppar&#60;/b&#62;</span>"#,
+            ">Match</button>",
+        ],
+    );
+    assert_lacks(&response, "<b>peppar</b>");
+    assert_eq!(
+        response
+            .body
+            .matches(r#"<li class="ingredient-row">"#)
+            .count(),
+        4
+    );
+}
+
+#[tokio::test]
+async fn ingredients_page_without_matches_says_so() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            r#"<div id="nutrition-summary" class="nutrition-summary">"#,
+            "<p>No ingredients are matched to foods yet.</p>",
+        ],
+    );
+    assert_lacks(&response, "Per serving");
+    assert_lacks(&response, "aren't matched");
+}
+
+#[tokio::test]
+async fn ingredients_page_without_ingredients_links_to_the_edit_form() {
+    let db = database().await;
+    let id = create(&db, &draft("Tom", 1)).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "This recipe has no ingredients yet.");
+    assert_contains(
+        &response,
+        &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
+    );
+    assert_lacks(&response, "nutrition-summary");
+    assert_lacks(&response, "ingredient-row");
+}
+
+#[tokio::test]
+async fn ingredients_page_of_an_archived_recipe_is_shown() {
+    let db = database().await;
+    let mut draft = draft("Gammal", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, r#"<span class="ingredient-text">salt</span>"#);
+}
+
+#[tokio::test]
+async fn ingredient_row_fragment_shows_the_line_at_its_position() {
+    let db = database().await;
+    let food = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk salt", None),
+        ingredient(Some("Sås"), "1 tsk salt", Some((food, 5.0))),
+    ];
+    let id = create(&db, &draft).await;
+
+    for (position, expected, button) in [
+        (
+            0,
+            r#"<small class="ingredient-unmatched">Not matched</small>"#,
+            ">Match</button>",
+        ),
+        (
+            1,
+            r#"<small class="ingredient-food">Salt · 5 g</small>"#,
+            ">Change</button>",
+        ),
+    ] {
+        let uri = format!("/recipes/{id}/ingredients/{position}");
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+        assert_fragment(&response);
+        assert!(
+            response.body.starts_with(r#"<li class="ingredient-row">"#),
+            "{}",
+            response.body
+        );
+        assert_in_order(
+            &response,
+            &[
+                r#"<span class="ingredient-text">1 tsk salt</span>"#,
+                expected,
+                button,
+                "</li>",
+            ],
+        );
+        assert_lacks(&response, "nutrition-summary");
+        assert_lacks(&response, "<h2>");
+    }
+}
+
+#[tokio::test]
+async fn ingredient_row_fragment_without_htmx_returns_the_fragment() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients/0")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_contains(&response, r#"<span class="ingredient-text">salt</span>"#);
+}
+
+#[tokio::test]
+async fn ingredient_row_past_the_end_returns_404() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/1");
+
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_fragment(&response);
+    assert_contains(&response, "<h2>404 Not Found</h2>");
+}
+
+#[tokio::test]
+async fn ingredients_routes_return_404_for_unknown_recipe_or_malformed_position() {
+    let db = database().await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &draft).await;
+    assert_eq!(
+        get(app(&db), &format!("/recipes/{id}/ingredients/0"))
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    for uri in [
+        "/recipes/999/ingredients".to_owned(),
+        "/recipes/abc/ingredients".to_owned(),
+        format!("/recipes/0{id}/ingredients"),
+        "/recipes/999/ingredients/0".to_owned(),
+        format!("/recipes/{id}/ingredients/abc"),
+        format!("/recipes/{id}/ingredients/00"),
+        format!("/recipes/{id}/ingredients/-1"),
+        format!("/recipes/{id}/ingredients/+0"),
+        format!("/recipes/{id}/ingredients/4294967296"),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
+}
+
+#[tokio::test]
 async fn new_recipe_form_is_empty_with_four_servings() {
     let db = database().await;
 
