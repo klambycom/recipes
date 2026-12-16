@@ -13,7 +13,7 @@ use tracing::Level;
 
 use crate::assets;
 use crate::error::{self, AppError};
-use crate::{ingredients, recipes};
+use crate::{foods, ingredients, recipes};
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -49,6 +49,13 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/recipes/{id}/ingredients/{position}/foods",
             get(ingredients::foods),
+        )
+        .route("/foods/{id}", get(foods::show))
+        .route("/foods/{id}/units", post(foods::add_unit))
+        .route("/foods/{id}/units/{unit_id}", post(foods::update_unit))
+        .route(
+            "/foods/{id}/units/{unit_id}/delete",
+            post(foods::delete_unit),
         )
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)

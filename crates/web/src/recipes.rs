@@ -83,8 +83,26 @@ struct Show {
 /// An ingredient line on the recipe page.
 struct IngredientItem {
     text: String,
-    /// The matched food and weight, see [`food_label`].
-    food: Option<String>,
+    /// The matched food, linked to its page, and its weight.
+    food: Option<FoodLink>,
+}
+
+/// A matched food with its weight, shown as "Nötfärs · 500 g" with the
+/// name linked to the food page.
+struct FoodLink {
+    id: i64,
+    name: String,
+    weight: String,
+}
+
+impl FoodLink {
+    fn new(ingredient: &Ingredient) -> Option<Self> {
+        ingredient.food().map(|(food, grams)| Self {
+            id: food.id.get(),
+            name: food.name.clone(),
+            weight: format_weight(grams),
+        })
+    }
 }
 
 /// Consecutive ingredients or steps with the same section.
@@ -160,7 +178,7 @@ impl Show {
         let ingredients = recipe.ingredients.iter().map(|ingredient| {
             let item = IngredientItem {
                 text: ingredient.text().to_owned(),
-                food: food_label(ingredient),
+                food: FoodLink::new(ingredient),
             };
             (ingredient.section(), item)
         });
