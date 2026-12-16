@@ -34,6 +34,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/recipes/{id}", get(recipes::show).post(recipes::update))
         .route("/recipes/{id}/edit", get(recipes::edit))
+        .route("/recipes/{id}/archive", post(recipes::archive))
+        .route("/recipes/{id}/restore", post(recipes::restore))
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",

@@ -93,12 +93,40 @@ ul.recipe-meta li {
 ul.recipe-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0 var(--pico-spacing);
   padding: 0;
 }
 
 ul.recipe-actions li {
   list-style: none;
+}
+
+/* The Archive and Restore buttons are small and have no margins, so they
+   line up with the links or the text beside them. */
+ul.recipe-actions form,
+.archived-notice form,
+.archived-notice p {
+  margin: 0;
+}
+
+ul.recipe-actions button,
+.archived-notice button {
+  padding: calc(var(--pico-spacing) / 4) calc(var(--pico-spacing) / 2);
+}
+
+/* Shown above an archived recipe, with its Restore button beside the text,
+   or below it on narrow phones. */
+.archived-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  margin-bottom: var(--pico-spacing);
+  padding: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
 }
 
 /* The matched food under an ingredient line. */

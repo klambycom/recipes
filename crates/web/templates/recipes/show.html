@@ -3,6 +3,14 @@
 {% block title %}{{ name }} – Recipe app{% endblock %}
 
 {% block content %}
+{% if archived %}
+<div class="archived-notice">
+  <p>This recipe is archived.</p>
+  <form method="post" action="/recipes/{{ id }}/restore">
+    <button>Restore</button>
+  </form>
+</div>
+{% endif %}
 <h1>{{ name }}</h1>
 <ul class="recipe-meta">
   <li>
@@ -23,6 +31,13 @@
 <ul class="recipe-actions">
   <li><a href="/recipes/{{ id }}/edit">Edit</a></li>
   <li><a href="/recipes/{{ id }}/ingredients">Match ingredients</a></li>
+  {% if !archived %}
+  <li>
+    <form method="post" action="/recipes/{{ id }}/archive">
+      <button class="secondary outline">Archive</button>
+    </form>
+  </li>
+  {% endif %}
 </ul>
 
 {% if let Some(description) = description %}
