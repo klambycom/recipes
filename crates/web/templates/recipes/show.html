@@ -32,7 +32,7 @@
 <section>
   <h2>Ingredients</h2>
   {% if let Some(from) = scaled_from %}{% if let Some(factor) = factor %}
-  <p class="scaled-note">Scaled from {{ from }}{% if (*from == 1) != (servings == 1) %} {% if *from == 1 %}serving{% else %}servings{% endif %}{% endif %} to {{ servings }} {% if servings == 1 %}serving{% else %}servings{% endif %} (×{{ factor }}). Grams of matched foods are scaled; the ingredient text shows the original amounts.</p>
+  <p class="scaled-note">Scaled from {{ from }}{% if *from == 1 || servings == 1 %} {% if *from == 1 %}serving{% else %}servings{% endif %}{% endif %} to {{ servings }} {% if servings == 1 %}serving{% else %}servings{% endif %} (×{{ factor }}). Grams of matched foods are scaled; the ingredient text shows the original amounts.</p>
   {% endif %}{% endif %}
   {% if ingredients.is_empty() %}
   <p>No ingredients yet.</p>
