@@ -2909,6 +2909,11 @@ async fn food_page_of_a_removed_food_has_a_note_and_editable_units() {
         units(&db, food).await,
         [("bit".to_owned(), 25.0), ("skiva".to_owned(), 10.0)]
     );
+
+    let uri = format!("/foods/{id}/units/{bit}/delete");
+    let response = post_form(app(&db), &uri, &[]).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(units(&db, food).await, [("skiva".to_owned(), 10.0)]);
 }
 
 #[tokio::test]
