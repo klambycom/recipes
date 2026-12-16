@@ -1365,7 +1365,8 @@ async fn food_results_fragment_without_matches_says_so_only_after_a_search() {
 }
 
 /// Checks that the search response has the results first, and then the
-/// amount fields of line `position`, swapped out of band.
+/// amount fields of line `position`, swapped out of band. The results must
+/// list foods, since the check looks for their `</fieldset>`.
 #[track_caller]
 fn assert_amount_out_of_band(response: &TestResponse, position: u32) {
     assert_in_order(
