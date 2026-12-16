@@ -4,9 +4,9 @@ use std::fmt;
 
 use crate::recipe::Grams;
 
-/// The mass units that every food has. They are not stored, and no food
-/// unit can take their names.
-const BUILT_IN_UNITS: [&str; 3] = ["g", "hg", "kg"];
+/// The mass units that every food has, with their weight in grams. They are
+/// not stored, and no food unit can take their names.
+const BUILT_IN_UNITS: [(&str, f64); 3] = [("g", 1.0), ("hg", 100.0), ("kg", 1000.0)];
 
 /// The longest unit name, in characters.
 const MAX_UNIT_NAME_CHARS: usize = 30;
@@ -57,7 +57,7 @@ impl UnitName {
         }
         if BUILT_IN_UNITS
             .iter()
-            .any(|unit| unit.eq_ignore_ascii_case(name))
+            .any(|(unit, _)| unit.eq_ignore_ascii_case(name))
         {
             return Err(UnitNameError::BuiltIn);
         }
@@ -110,6 +110,50 @@ pub struct FoodUnit {
     pub name: UnitName,
     /// The weight of one unit.
     pub grams: Grams,
+}
+
+/// A unit word resolved to a built-in unit or one of a food's units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum KnownUnit<'a> {
+    /// `g`, `hg` or `kg`.
+    BuiltIn {
+        /// The lowercase name.
+        name: &'static str,
+        /// The weight of one unit in grams.
+        grams: f64,
+    },
+    /// One of the food's units.
+    Food(&'a FoodUnit),
+}
+
+impl KnownUnit<'_> {
+    /// The weight of one unit in grams.
+    #[must_use]
+    pub const fn grams(self) -> f64 {
+        match self {
+            Self::BuiltIn { grams, .. } => grams,
+            Self::Food(unit) => unit.grams.get(),
+        }
+    }
+}
+
+/// Resolves a unit word, such as the one [`crate::quantity::parse_quantity`]
+/// finds, against the built-in units and a food's `units`. The match ignores
+/// case and one trailing `.`; plural forms don't match ("burkar" isn't
+/// "burk").
+#[must_use]
+pub fn resolve_unit<'a>(word: &str, units: &'a [FoodUnit]) -> Option<KnownUnit<'a>> {
+    let word = word.strip_suffix('.').unwrap_or(word);
+    if let Some(&(name, grams)) = BUILT_IN_UNITS
+        .iter()
+        .find(|(unit, _)| unit.eq_ignore_ascii_case(word))
+    {
+        return Some(KnownUnit::BuiltIn { name, grams });
+    }
+    units
+        .iter()
+        .find(|unit| unit.name.same_as(word))
+        .map(KnownUnit::Food)
 }
 
 #[cfg(test)]
@@ -198,6 +242,75 @@ mod tests {
         assert!(burk.same_as("BURK"));
         assert!(!burk.same_as("burkar"));
         assert!(UnitName::new("Ägg").unwrap().same_as("ägg"));
+    }
+
+    fn food_unit(id: i64, name: &str, grams: f64) -> FoodUnit {
+        FoodUnit {
+            id: FoodUnitId::new(id),
+            name: UnitName::new(name).unwrap(),
+            grams: Grams::new(grams).unwrap(),
+        }
+    }
+
+    fn built_in(name: &'static str, grams: f64) -> KnownUnit<'static> {
+        KnownUnit::BuiltIn { name, grams }
+    }
+
+    #[test]
+    fn resolve_unit_finds_built_in_units() {
+        assert_eq!(resolve_unit("g", &[]), Some(built_in("g", 1.0)));
+        assert_eq!(resolve_unit("hg", &[]), Some(built_in("hg", 100.0)));
+        assert_eq!(resolve_unit("kg", &[]), Some(built_in("kg", 1000.0)));
+    }
+
+    #[test]
+    fn resolve_unit_finds_built_in_units_in_any_case_with_a_dot() {
+        assert_eq!(resolve_unit("G", &[]), Some(built_in("g", 1.0)));
+        assert_eq!(resolve_unit("Kg.", &[]), Some(built_in("kg", 1000.0)));
+        assert_eq!(resolve_unit("HG", &[]), Some(built_in("hg", 100.0)));
+    }
+
+    #[test]
+    fn resolve_unit_finds_food_units() {
+        let units = [food_unit(1, "burk", 400.0), food_unit(2, "dl", 60.0)];
+        assert_eq!(
+            resolve_unit("burk", &units),
+            Some(KnownUnit::Food(&units[0]))
+        );
+        assert_eq!(resolve_unit("dl", &units), Some(KnownUnit::Food(&units[1])));
+    }
+
+    #[test]
+    fn resolve_unit_finds_food_units_in_any_case_with_a_dot() {
+        let units = [food_unit(1, "dl", 60.0), food_unit(2, "Ägg", 55.0)];
+        assert_eq!(resolve_unit("Dl", &units), Some(KnownUnit::Food(&units[0])));
+        assert_eq!(
+            resolve_unit("DL.", &units),
+            Some(KnownUnit::Food(&units[0]))
+        );
+        assert_eq!(
+            resolve_unit("ägg", &units),
+            Some(KnownUnit::Food(&units[1]))
+        );
+    }
+
+    #[test]
+    fn resolve_unit_rejects_unknown_words() {
+        let units = [food_unit(1, "burk", 400.0)];
+        for word in ["burkar", "st", "", ".", "burk..", "gram"] {
+            assert_eq!(resolve_unit(word, &units), None, "{word:?}");
+        }
+        assert_eq!(resolve_unit("burk", &[]), None);
+    }
+
+    #[test]
+    fn known_unit_grams() {
+        let units = [food_unit(1, "burk", 400.0)];
+        let weight = |word| resolve_unit(word, &units).map(KnownUnit::grams);
+        assert_eq!(weight("g"), Some(1.0));
+        assert_eq!(weight("hg"), Some(100.0));
+        assert_eq!(weight("kg"), Some(1000.0));
+        assert_eq!(weight("burk"), Some(400.0));
     }
 
     #[test]
