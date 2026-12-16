@@ -252,8 +252,9 @@ pub fn search_words(query: &str) -> Vec<String> {
 ///
 /// In a Swedish compound the last part names the food ("vetemjöl" is a mjöl,
 /// "mjölkchoklad" is a choklad), so group 2 comes before group 3. A word
-/// ends with the search word only if at least 2 characters come before it:
-/// "Råris" ends with "ris", but "Gris" doesn't.
+/// ends with the search word only if at least `MIN_COMPOUND_PREFIX_CHARS`
+/// (2) characters come before it: "Råris" ends with "ris", but "Gris"
+/// doesn't.
 ///
 /// Within a group, shorter Swedish names come first, then alphabetical
 /// order, then lower ids. Words in a name are separated by whitespace or
