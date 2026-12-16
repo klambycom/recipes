@@ -6,7 +6,7 @@ use crate::recipe::Grams;
 
 /// The mass units that every food has, with their weight in grams. They are
 /// not stored, and no food unit can take their names.
-const BUILT_IN_UNITS: [(&str, f64); 3] = [("g", 1.0), ("hg", 100.0), ("kg", 1000.0)];
+pub const BUILT_IN_UNITS: [(&str, f64); 3] = [("g", 1.0), ("hg", 100.0), ("kg", 1000.0)];
 
 /// The longest unit name, in characters.
 const MAX_UNIT_NAME_CHARS: usize = 30;

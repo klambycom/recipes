@@ -10,7 +10,7 @@ use axum::response::{Html, IntoResponse, Response};
 use recipe_domain::food::{Food, FoodId, search_words};
 use recipe_domain::quantity::parse_quantity;
 use recipe_domain::recipe::{Grams, Ingredient, Recipe, RecipeId};
-use recipe_domain::unit::{FoodUnit, KnownUnit, resolve_unit};
+use recipe_domain::unit::{BUILT_IN_UNITS, FoodUnit, KnownUnit, resolve_unit};
 use serde::Deserialize;
 
 use crate::error::AppError;
@@ -22,9 +22,6 @@ use crate::routes::AppState;
 
 /// How many foods a search in the editor shows, besides the stored match.
 const SEARCH_LIMIT: usize = 10;
-
-/// The units every food has, as offered in the editor (ADR 0011).
-const BUILT_IN_UNITS: [&str; 3] = ["g", "hg", "kg"];
 
 /// Parses the position in an ingredient URL, like [`parse_id`]: a malformed
 /// or non-canonical position (`abc`, `-1`, `+1`, `01`) is a 404.
@@ -111,8 +108,8 @@ impl ChosenFood {
     /// `None` for anything else, such as a unit of another food or one
     /// deleted meanwhile.
     fn unit_grams(&self, value: &str) -> Option<f64> {
-        if BUILT_IN_UNITS.contains(&value) {
-            return resolve_unit(value, &[]).map(KnownUnit::grams);
+        if let Some(&(_, grams)) = BUILT_IN_UNITS.iter().find(|(name, _)| *name == value) {
+            return Some(grams);
         }
         let id = value.strip_prefix('u')?.parse::<i64>().ok()?;
         self.units
@@ -154,7 +151,7 @@ impl Amount {
         let units = food.map_or(&[][..], |food| food.units.as_slice());
         let options: Vec<(String, String)> = BUILT_IN_UNITS
             .iter()
-            .map(|&name| (name.to_owned(), name.to_owned()))
+            .map(|&(name, _)| (name.to_owned(), name.to_owned()))
             .chain(
                 units
                     .iter()
