@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% macro unit_fields(key, fields) %}
+<fieldset class="grid">
+  <div>
+    <label for="unit-{{ key }}-name">Name</label>
+    <input id="unit-{{ key }}-name" name="name" type="text" autocomplete="off" value="{{ fields.name }}" required{% if fields.name_error.is_some() %} aria-invalid="true" aria-describedby="unit-{{ key }}-name-error"{% endif %}>
+    {% if let Some(message) = fields.name_error %}
+    <small id="unit-{{ key }}-name-error">{{ message }}</small>
+    {% endif %}
+  </div>
+  <div>
+    <label for="unit-{{ key }}-grams">Grams per unit</label>
+    <input id="unit-{{ key }}-grams" name="grams" type="text" inputmode="decimal" autocomplete="off" value="{{ fields.grams }}" required{% if fields.grams_error.is_some() %} aria-invalid="true" aria-describedby="unit-{{ key }}-grams-error"{% endif %}>
+    {% if let Some(message) = fields.grams_error %}
+    <small id="unit-{{ key }}-grams-error">{{ message }}</small>
+    {% endif %}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{% block title %}{{ name }} – Recipe app{% endblock %}
+
+{% block content %}
+<h1>{{ name }}</h1>
+{% if let Some(name_en) = name_en %}
+<p class="food-name-en" lang="en">{{ name_en }}</p>
+{% endif %}
+{% if removed %}
+<p class="food-removed">Removed from Livsmedelsverket. It isn't offered in search any more, but recipes keep it.</p>
+{% endif %}
+
+<section>
+  <h2>Nutrients per 100 g</h2>
+  <div class="overflow-auto">
+    <table class="nutrition">
+      <tbody>
+        <tr><th scope="row">Energy</th><td>{{ kcal }} kcal</td></tr>
+        <tr><th scope="row">Protein</th><td>{{ protein }} g</td></tr>
+        <tr><th scope="row">Carbs</th><td>{{ carbs }} g</td></tr>
+        <tr><th scope="row">Fat</th><td>{{ fat }} g</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>Units</h2>
+  <p class="form-help">g, hg and kg work for every food.</p>
+  {% if units.is_empty() %}
+  <p>No units yet.</p>
+  {% else %}
+  <ul class="food-units">
+    {% for unit in units %}
+    <li>
+      <form method="post" action="/foods/{{ id }}/units/{{ unit.id }}">
+        {% call unit_fields(unit.id, unit.fields) %}{% endcall %}
+        <div class="form-actions">
+          <button type="submit">Save</button>
+          <button type="submit" class="secondary outline" formaction="/foods/{{ id }}/units/{{ unit.id }}/delete" formnovalidate>Delete</button>
+        </div>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Add unit</h2>
+  <form method="post" action="/foods/{{ id }}/units">
+    {% call unit_fields("new", add) %}{% endcall %}
+    <div class="form-actions">
+      <button type="submit">Add unit</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

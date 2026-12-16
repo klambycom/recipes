@@ -6,6 +6,7 @@
 mod assets;
 pub mod config;
 pub mod error;
+mod foods;
 pub mod ingredient_match;
 mod ingredients;
 pub mod recipe_form;

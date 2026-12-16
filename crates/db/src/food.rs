@@ -1,4 +1,5 @@
-//! Searching foods by name, through the FTS5 trigram index `food_search`.
+//! Reading a food by id, and searching foods by name through the FTS5
+//! trigram index `food_search`.
 
 use recipe_domain::food::{
     Food, FoodId, FoodSource, InvalidNutrients, Nutrients, UnknownFoodSource, rank, search_words,
@@ -57,6 +58,54 @@ pub async fn search_foods(
         .collect::<Result<Vec<_>, Error>>()?;
 
     Ok(rank(foods, &words, limit))
+}
+
+/// A food and whether it is removed from its source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredFood {
+    /// The food with its latest values.
+    pub food: Food,
+    /// Whether the food is missing from its source's latest version, so it
+    /// isn't offered in search any more.
+    pub removed: bool,
+}
+
+/// Reads a food by its id, removed or not. Returns `None` if no food has
+/// the id.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails, and [`Error::InvalidFood`]
+/// if the stored food has an unknown source or invalid nutrients.
+pub async fn get_food(pool: &SqlitePool, id: FoodId) -> Result<Option<StoredFood>, Error> {
+    let food_id = id.get();
+    let Some(row) = sqlx::query!(
+        r#"SELECT id, source, name, name_en, kcal, protein_g, carbs_g, fat_g,
+                  removed_at IS NOT NULL AS "removed!: bool"
+           FROM food WHERE id = ?"#,
+        food_id
+    )
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+
+    let food = FoodRow {
+        id: row.id,
+        source: row.source,
+        name: row.name,
+        name_en: row.name_en,
+        kcal: row.kcal,
+        protein_g: row.protein_g,
+        carbs_g: row.carbs_g,
+        fat_g: row.fat_g,
+    }
+    .into_food()?;
+    Ok(Some(StoredFood {
+        food,
+        removed: row.removed,
+    }))
 }
 
 /// The columns of a stored food.

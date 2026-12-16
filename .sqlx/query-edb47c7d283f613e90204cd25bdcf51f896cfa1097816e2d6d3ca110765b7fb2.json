@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE food_unit SET name = ?, grams = ? WHERE id = ? AND food_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "edb47c7d283f613e90204cd25bdcf51f896cfa1097816e2d6d3ca110765b7fb2"
+}

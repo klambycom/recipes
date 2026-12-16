@@ -418,7 +418,7 @@ async fn check_foods(conn: &mut SqliteConnection, draft: &RecipeDraft) -> Result
 
 /// Returns [`Error::UnknownFood`] if the food doesn't exist. Removed foods
 /// exist.
-async fn check_food(conn: &mut SqliteConnection, food_id: i64) -> Result<(), Error> {
+pub(crate) async fn check_food(conn: &mut SqliteConnection, food_id: i64) -> Result<(), Error> {
     let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM food WHERE id = ?"#, food_id)
         .fetch_optional(&mut *conn)
         .await?;

@@ -147,6 +147,17 @@ ul.ingredient-rows > li.ingredient-editor {
   margin-bottom: var(--pico-spacing);
 }
 
+/* The amount and its unit side by side, even on narrow phones. */
+.ingredient-amount {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--pico-spacing);
+}
+
+.ingredient-units-link {
+  margin-bottom: var(--pico-spacing);
+}
+
 /* Shown over a row when the recipe changed since the page was loaded. */
 .ingredient-changed p {
   margin-bottom: 0;
@@ -164,6 +175,36 @@ ul.ingredient-rows > li.ingredient-editor {
 
 .nutrition-note {
   color: var(--pico-muted-color);
+}
+
+/* The food page: one form per unit, its fields side by side on wider
+   screens and stacked on phones. */
+.food-name-en,
+.food-removed {
+  color: var(--pico-muted-color);
+}
+
+.food-removed {
+  font-style: italic;
+}
+
+ul.food-units {
+  padding: 0;
+}
+
+ul.food-units > li {
+  list-style: none;
+  padding-top: var(--pico-spacing);
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+ul.food-units > li:last-child {
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  margin-bottom: var(--pico-spacing);
+}
+
+ul.food-units .form-actions {
+  margin-bottom: var(--pico-spacing);
 }
 
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
