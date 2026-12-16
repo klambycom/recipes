@@ -90,6 +90,11 @@ fn amount(text: &str) -> Option<(f64, &str)> {
             return Some((whole + fraction, rest));
         }
     }
+    // A lone `.` after the number, as in "1. msk", isn't part of the unit.
+    let rest = rest
+        .strip_prefix('.')
+        .filter(|after| after.starts_with(char::is_whitespace))
+        .unwrap_or(rest);
     Some((whole, rest))
 }
 
@@ -184,6 +189,20 @@ mod tests {
             );
         }
         assert_eq!(parse_quantity("1-1 ½ dl"), Some(quantity(1.0, Some("dl"))));
+    }
+
+    #[test]
+    fn a_dash_without_an_amount_after_it_is_not_a_range() {
+        assert_eq!(parse_quantity("2 - burk"), Some(quantity(2.0, Some("-"))));
+        assert_eq!(parse_quantity("2-pack"), Some(quantity(2.0, Some("-pack"))));
+    }
+
+    #[test]
+    fn skips_a_lone_dot_after_a_whole_number() {
+        assert_eq!(parse_quantity("1. msk"), Some(quantity(1.0, Some("msk"))));
+        assert_eq!(parse_quantity("2. st."), Some(quantity(2.0, Some("st"))));
+        assert_eq!(parse_quantity("1.5 msk"), Some(quantity(1.5, Some("msk"))));
+        assert_eq!(parse_quantity("1.msk"), Some(quantity(1.0, Some(".msk"))));
     }
 
     #[test]

@@ -143,6 +143,8 @@ impl KnownUnit<'_> {
 /// "burk").
 #[must_use]
 pub fn resolve_unit<'a>(word: &str, units: &'a [FoodUnit]) -> Option<KnownUnit<'a>> {
+    // Only one `.`, so "burk.." doesn't match. `parse_quantity` has already
+    // removed one, so the line "2 burk.." still finds "burk"; that's fine.
     let word = word.strip_suffix('.').unwrap_or(word);
     if let Some(&(name, grams)) = BUILT_IN_UNITS
         .iter()
