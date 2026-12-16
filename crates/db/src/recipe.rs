@@ -177,13 +177,46 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
 /// Returns [`Error::InvalidRecipe`] if a stored recipe is invalid, and
 /// [`Error::Query`] if the query fails.
 pub async fn list_recipes(pool: &SqlitePool) -> Result<Vec<RecipeSummary>, Error> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query_as!(
+        SummaryRow,
         "SELECT id, name, servings, prep_minutes, cook_minutes, total_minutes
          FROM recipe WHERE archived_at IS NULL"
     )
     .fetch_all(pool)
     .await?;
+    summaries(rows)
+}
 
+/// Lists the archived recipes, sorted like [`list_recipes`].
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidRecipe`] if a stored recipe is invalid, and
+/// [`Error::Query`] if the query fails.
+pub async fn list_archived_recipes(pool: &SqlitePool) -> Result<Vec<RecipeSummary>, Error> {
+    let rows = sqlx::query_as!(
+        SummaryRow,
+        "SELECT id, name, servings, prep_minutes, cook_minutes, total_minutes
+         FROM recipe WHERE archived_at IS NOT NULL"
+    )
+    .fetch_all(pool)
+    .await?;
+    summaries(rows)
+}
+
+/// A `recipe` row as [`list_recipes`] and [`list_archived_recipes`] read it.
+struct SummaryRow {
+    id: i64,
+    name: String,
+    servings: i64,
+    prep_minutes: Option<i64>,
+    cook_minutes: Option<i64>,
+    total_minutes: Option<i64>,
+}
+
+/// Turns the rows into summaries, sorted by name without case (Rust's
+/// lowercasing), then by id.
+fn summaries(rows: Vec<SummaryRow>) -> Result<Vec<RecipeSummary>, Error> {
     let mut summaries = rows
         .into_iter()
         .map(|row| {

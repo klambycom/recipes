@@ -70,6 +70,22 @@ pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppErro
 }
 
 #[derive(Template)]
+#[template(path = "recipes/archived.html")]
+struct Archived {
+    recipes: Vec<ListRow>,
+}
+
+/// `GET /recipes/archived`: the archived recipes, in
+/// [`recipe_db::list_archived_recipes`] order.
+pub async fn archived(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+    let recipes = recipe_db::list_archived_recipes(&state.db).await?;
+    let page = Archived {
+        recipes: recipes.into_iter().map(ListRow::from).collect(),
+    };
+    Ok(Html(page.render()?))
+}
+
+#[derive(Template)]
 #[template(path = "recipes/show.html")]
 struct Show {
     id: i64,
@@ -88,6 +104,9 @@ struct Show {
     steps: Vec<Group<String>>,
     /// `None` when no ingredient is matched to a food.
     nutrition: Option<Nutrition>,
+    /// Whether the recipe is archived: the page then has a notice with a
+    /// Restore button instead of the Archive button.
+    archived: bool,
 }
 
 /// An ingredient line on the recipe page.
@@ -175,7 +194,7 @@ impl From<NutrientTotals> for Totals {
 }
 
 impl Show {
-    fn new(recipe: &Recipe) -> Self {
+    fn new(recipe: &Recipe, archived: bool) -> Self {
         let times = [
             ("Prep", recipe.times.prep_minutes()),
             ("Cook", recipe.times.cook_minutes()),
@@ -210,17 +229,18 @@ impl Show {
                     .map(|s| (s.section(), s.text().to_owned())),
             ),
             nutrition: Nutrition::new(recipe),
+            archived,
         }
     }
 
     /// The page for the recipe scaled to `servings`, with a note that says
     /// so. See [`scale`].
-    fn scaled(recipe: &Recipe, servings: Servings) -> Self {
+    fn scaled(recipe: &Recipe, servings: Servings, archived: bool) -> Self {
         let from = recipe.servings.get();
         Self {
             scaled_from: Some(from),
             factor: Some(format_factor(from, servings.get())),
-            ..Self::new(&scale(recipe, servings))
+            ..Self::new(&scale(recipe, servings), archived)
         }
     }
 }
@@ -284,8 +304,8 @@ pub(crate) fn groups<'a, T>(lines: impl Iterator<Item = (Option<&'a str>, T)>) -
 }
 
 /// `GET /recipes/{id}`: one recipe with its nutrition. Archived recipes are
-/// shown too. A valid `servings` parameter that differs from the recipe's
-/// own scales the page; an invalid or repeated one is ignored.
+/// shown too, with a notice. A valid `servings` parameter that differs from
+/// the recipe's own scales the page; an invalid or repeated one is ignored.
 pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -299,11 +319,34 @@ pub async fn show(
     let requested = query
         .ok()
         .and_then(|Query(query)| requested_servings(query.servings.as_deref()));
+    let archived = stored.archived_at.is_some();
     let page = match requested {
-        Some(servings) if servings != recipe.servings => Show::scaled(recipe, servings),
-        _ => Show::new(recipe),
+        Some(servings) if servings != recipe.servings => Show::scaled(recipe, servings, archived),
+        _ => Show::new(recipe, archived),
     };
     Ok(Html(page.render()?))
+}
+
+/// `POST /recipes/{id}/archive`: archives the recipe and redirects to its
+/// page. Archiving an archived recipe changes nothing.
+pub async fn archive(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Redirect, AppError> {
+    let id = parse_id(&id)?;
+    recipe_db::archive_recipe(&state.db, id).await?;
+    Ok(Redirect::to(&format!("/recipes/{}", id.get())))
+}
+
+/// `POST /recipes/{id}/restore`: restores the archived recipe and redirects
+/// to its page. Restoring an active recipe changes nothing.
+pub async fn restore(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Redirect, AppError> {
+    let id = parse_id(&id)?;
+    recipe_db::restore_recipe(&state.db, id).await?;
+    Ok(Redirect::to(&format!("/recipes/{}", id.get())))
 }
 
 /// The recipe form page, with a message next to each invalid field.

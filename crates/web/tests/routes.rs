@@ -501,6 +501,72 @@ async fn recipe_list_links_recipes_in_list_order() {
 }
 
 #[tokio::test]
+async fn recipe_list_links_to_archived_recipes() {
+    let db = database().await;
+    let without_recipes = get(app(&db), "/recipes").await;
+    create(&db, &draft("Chili", 4)).await;
+
+    let with_recipes = get(app(&db), "/recipes").await;
+
+    for response in [without_recipes, with_recipes] {
+        assert_eq!(response.status, StatusCode::OK);
+        assert_contains(
+            &response,
+            r#"<a href="/recipes/archived">Archived recipes</a>"#,
+        );
+    }
+}
+
+#[tokio::test]
+async fn archived_list_without_archived_recipes_shows_empty_state() {
+    let db = database().await;
+    create(&db, &draft("Aktiv", 4)).await;
+
+    let response = get(app(&db), "/recipes/archived").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<title>Archived recipes – Recipe app</title>");
+    assert_contains(&response, "<h1>Archived recipes</h1>");
+    assert_contains(&response, r#"<p><a href="/recipes">Recipes</a></p>"#);
+    assert_contains(&response, "No archived recipes.");
+    assert_lacks(&response, "Aktiv");
+}
+
+#[tokio::test]
+async fn archived_list_links_archived_recipes_in_name_order() {
+    let db = database().await;
+    let soup = create(&db, &draft("Ärtsoppa", 4)).await;
+    let mut chili_draft = draft("chili", 6);
+    chili_draft.times = Times::new(None, None, Some(75)).unwrap();
+    let chili = create(&db, &chili_draft).await;
+    let salad = create(&db, &draft("Bönsallad", 1)).await;
+    create(&db, &draft("Aktiv", 2)).await;
+    for id in [soup, chili, salad] {
+        recipe_db::archive_recipe(&db, RecipeId::new(id))
+            .await
+            .unwrap();
+    }
+
+    let response = get(app(&db), "/recipes/archived").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_lacks(&response, "No archived recipes.");
+    assert_lacks(&response, "Aktiv");
+    assert_in_order(
+        &response,
+        &[
+            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
+            "1 serving</small>",
+            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
+            "6 servings · 1 h 15 min</small>",
+            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
+            "4 servings</small>",
+        ],
+    );
+}
+
+#[tokio::test]
 async fn recipe_page_shows_fields_sections_and_steps() {
     let db = database().await;
     let mut draft = draft("Köttbullar", 4);
@@ -728,6 +794,193 @@ async fn archived_recipe_page_is_shown() {
 
     assert_eq!(response.status, StatusCode::OK);
     assert_contains(&response, "<h1>Gammal</h1>");
+}
+
+fn archive_form(id: i64) -> String {
+    format!(r#"<form method="post" action="/recipes/{id}/archive">"#)
+}
+
+fn restore_form(id: i64) -> String {
+    format!(r#"<form method="post" action="/recipes/{id}/restore">"#)
+}
+
+const ARCHIVED_NOTICE: &str = "This recipe is archived.";
+
+#[tokio::test]
+async fn active_recipe_page_has_the_archive_button_and_no_notice() {
+    let db = database().await;
+    let id = create(&db, &draft("Aktiv", 2)).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            r#"<ul class="recipe-actions">"#,
+            &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
+            &format!(r#"<a href="/recipes/{id}/ingredients">Match ingredients</a>"#),
+            &archive_form(id),
+            r#"<button class="secondary outline">Archive</button>"#,
+            "</ul>",
+        ],
+    );
+    assert_lacks(&response, ARCHIVED_NOTICE);
+    assert_lacks(&response, &restore_form(id));
+}
+
+#[tokio::test]
+async fn archived_recipe_page_has_the_notice_with_restore_and_no_archive_button() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    for uri in [
+        format!("/recipes/{id}"),
+        format!("/recipes/{id}?servings=4"),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_in_order(
+            &response,
+            &[
+                ARCHIVED_NOTICE,
+                &restore_form(id),
+                "<button>Restore</button>",
+                "<h1>Gammal</h1>",
+            ],
+        );
+        assert_lacks(&response, &archive_form(id));
+        assert_lacks(&response, ">Archive</button>");
+    }
+}
+
+#[tokio::test]
+async fn archiving_a_recipe_moves_it_to_the_archived_list() {
+    let db = database().await;
+    let id = create(&db, &draft("Chili", 4)).await;
+    let link = format!(r#"<a href="/recipes/{id}">Chili</a>"#);
+
+    let response = post_form(app(&db), &format!("/recipes/{id}/archive"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        header(&response, &header::LOCATION),
+        format!("/recipes/{id}")
+    );
+    let stored = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.archived_at.is_some());
+
+    let list = get(app(&db), "/recipes").await;
+    assert_full_page(&list);
+    assert_lacks(&list, &link);
+    let archived = get(app(&db), "/recipes/archived").await;
+    assert_full_page(&archived);
+    assert_contains(&archived, &link);
+
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, ARCHIVED_NOTICE);
+}
+
+#[tokio::test]
+async fn restoring_a_recipe_moves_it_back_to_the_recipe_list() {
+    let db = database().await;
+    let id = create(&db, &draft("Chili", 4)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    let link = format!(r#"<a href="/recipes/{id}">Chili</a>"#);
+
+    let response = post_form(app(&db), &format!("/recipes/{id}/restore"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        header(&response, &header::LOCATION),
+        format!("/recipes/{id}")
+    );
+    let stored = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.archived_at.is_none());
+
+    let list = get(app(&db), "/recipes").await;
+    assert_full_page(&list);
+    assert_contains(&list, &link);
+    let archived = get(app(&db), "/recipes/archived").await;
+    assert_full_page(&archived);
+    assert_lacks(&archived, &link);
+    assert_contains(&archived, "No archived recipes.");
+
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_lacks(&page, ARCHIVED_NOTICE);
+    assert_contains(&page, &archive_form(id));
+}
+
+#[tokio::test]
+async fn archiving_an_archived_or_restoring_an_active_recipe_redirects() {
+    let db = database().await;
+    let id = create(&db, &draft("Chili", 4)).await;
+    let location = format!("/recipes/{id}");
+
+    let restored = post_form(app(&db), &format!("/recipes/{id}/restore"), &[]).await;
+    assert_eq!(restored.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&restored, &header::LOCATION), location);
+    let stored = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.archived_at.is_none());
+
+    post_form(app(&db), &format!("/recipes/{id}/archive"), &[]).await;
+    let first = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .archived_at;
+    assert!(first.is_some());
+
+    let archived = post_form(app(&db), &format!("/recipes/{id}/archive"), &[]).await;
+    assert_eq!(archived.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&archived, &header::LOCATION), location);
+    let again = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .archived_at;
+    assert_eq!(again, first);
+}
+
+#[tokio::test]
+async fn archiving_or_restoring_an_unknown_or_malformed_recipe_returns_404_page() {
+    let db = database().await;
+    let id = create(&db, &draft("Finns", 2)).await;
+
+    for action in ["archive", "restore"] {
+        for uri in [
+            format!("/recipes/999/{action}"),
+            format!("/recipes/abc/{action}"),
+            format!("/recipes/+{id}/{action}"),
+            format!("/recipes/00{id}/{action}"),
+        ] {
+            let response = post_form(app(&db), &uri, &[]).await;
+
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+            assert_full_page(&response);
+            assert_contains(&response, "<h2>404 Not Found</h2>");
+        }
+    }
+    let stored = recipe_db::get_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.archived_at.is_none());
 }
 
 #[tokio::test]

@@ -27,12 +27,15 @@ pub fn router(state: AppState) -> Router {
         .route("/fragments/db-status", get(db_status))
         .route("/recipes", get(recipes::list).post(recipes::create))
         .route("/recipes/new", get(recipes::new))
+        .route("/recipes/archived", get(recipes::archived))
         .route(
             "/recipes/import",
             get(recipes::import_form).post(recipes::import),
         )
         .route("/recipes/{id}", get(recipes::show).post(recipes::update))
         .route("/recipes/{id}/edit", get(recipes::edit))
+        .route("/recipes/{id}/archive", post(recipes::archive))
+        .route("/recipes/{id}/restore", post(recipes::restore))
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",

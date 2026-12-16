@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Archived recipes – Recipe app{% endblock %}
+
+{% block content %}
+<h1>Archived recipes</h1>
+<p><a href="/recipes">Recipes</a></p>
+
+{% if recipes.is_empty() %}
+<p>No archived recipes.</p>
+{% else %}
+{% include "recipes/rows.html" %}
+{% endif %}
+{% endblock %}
