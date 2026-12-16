@@ -5,8 +5,8 @@
 use jiff::Timestamp;
 use recipe_db::{
     Error, InvalidFood, InvalidRecipe, SqlitePool, StoredRecipe, archive_recipe, create_recipe,
-    get_recipe, list_recipes, normalize_ingredient_text, restore_recipe, set_ingredient_food,
-    update_recipe,
+    get_recipe, list_archived_recipes, list_recipes, normalize_ingredient_text, restore_recipe,
+    set_ingredient_food, update_recipe,
 };
 use recipe_domain::food::{Food, FoodId, FoodSource, Nutrients};
 use recipe_domain::recipe::{
@@ -83,6 +83,15 @@ async fn get(pool: &SqlitePool, id: RecipeId) -> StoredRecipe {
 
 async fn listed(pool: &SqlitePool) -> Vec<(String, i64)> {
     list_recipes(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|summary| (summary.name.as_str().to_owned(), summary.id.get()))
+        .collect()
+}
+
+async fn listed_archived(pool: &SqlitePool) -> Vec<(String, i64)> {
+    list_archived_recipes(pool)
         .await
         .unwrap()
         .into_iter()
@@ -583,6 +592,62 @@ async fn list_sorts_by_name_without_case_then_by_id() {
             ("ärtsoppa".to_owned(), ids[4]),
         ]
     );
+}
+
+#[sqlx::test]
+async fn list_archived_has_only_archived_recipes() {
+    let pool = pool().await;
+    let active = create_recipe(&pool, &draft("Bullar", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    let archived = create_recipe(&pool, &draft("Ärtsoppa", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+
+    assert_eq!(
+        listed_archived(&pool).await,
+        [("Ärtsoppa".to_owned(), archived.get())]
+    );
+    assert_eq!(listed(&pool).await, [("Bullar".to_owned(), active.get())]);
+}
+
+#[sqlx::test]
+async fn list_archived_sorts_by_name_without_case_then_by_id() {
+    let pool = pool().await;
+    let mut ids = Vec::new();
+    for name in ["ärtsoppa", "Ärtsoppa", "äppelkaka", "Bullar", "ärtsoppa"] {
+        let id = create_recipe(&pool, &draft(name, Vec::new(), Vec::new()))
+            .await
+            .unwrap();
+        archive_recipe(&pool, id).await.unwrap();
+        ids.push(id.get());
+    }
+
+    assert_eq!(
+        listed_archived(&pool).await,
+        [
+            ("Bullar".to_owned(), ids[3]),
+            ("äppelkaka".to_owned(), ids[2]),
+            ("ärtsoppa".to_owned(), ids[0]),
+            ("Ärtsoppa".to_owned(), ids[1]),
+            ("ärtsoppa".to_owned(), ids[4]),
+        ]
+    );
+}
+
+#[sqlx::test]
+async fn list_archived_is_empty_when_nothing_is_archived() {
+    let pool = pool().await;
+    assert_eq!(listed_archived(&pool).await, []);
+
+    let id = create_recipe(&pool, &draft("Ärtsoppa", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    archive_recipe(&pool, id).await.unwrap();
+    restore_recipe(&pool, id).await.unwrap();
+
+    assert_eq!(listed_archived(&pool).await, []);
 }
 
 #[sqlx::test]
