@@ -5,7 +5,14 @@
 {% block content %}
 <h1>{{ name }}</h1>
 <ul class="recipe-meta">
-  <li>{{ servings }} {% if servings == 1 %}serving{% else %}servings{% endif %}</li>
+  <li>
+    <form class="servings-form" method="get" action="/recipes/{{ id }}">
+      <input id="servings" name="servings" type="number" min="1" step="1" value="{{ servings }}">
+      <label for="servings">{% if servings == 1 %}serving{% else %}servings{% endif %}</label>
+      <button type="submit">Scale</button>
+      {% if scaled_from.is_some() %}<a href="/recipes/{{ id }}">Reset</a>{% endif %}
+    </form>
+  </li>
   {% for (label, time) in times %}
   <li>{{ label }} {{ time }}</li>
   {% endfor %}
@@ -24,6 +31,9 @@
 
 <section>
   <h2>Ingredients</h2>
+  {% if let Some(from) = scaled_from %}{% if let Some(factor) = factor %}
+  <p class="scaled-note">Scaled from {{ from }}{% if (*from == 1) != (servings == 1) %} {% if *from == 1 %}serving{% else %}servings{% endif %}{% endif %} to {{ servings }} {% if servings == 1 %}serving{% else %}servings{% endif %} (×{{ factor }}). Grams of matched foods are scaled; the ingredient text shows the original amounts.</p>
+  {% endif %}{% endif %}
   {% if ingredients.is_empty() %}
   <p>No ingredients yet.</p>
   {% endif %}
