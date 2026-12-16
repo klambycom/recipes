@@ -2268,6 +2268,61 @@ async fn saving_with_a_unit_stores_amount_times_its_weight() {
 }
 
 #[tokio::test]
+async fn saving_change_unchanged_rounds_the_stored_grams() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk salt", Some((salt, 33.333_33))),
+        ingredient(None, "1 nypa salt", Some((salt, 0.0004))),
+    ];
+    let id = create(&db, &draft).await;
+    let food_id = salt.get().to_string();
+
+    for (position, text, shown) in [(0, "1 tsk salt", "33.33333"), (1, "1 nypa salt", "0.0004")] {
+        let editor = send(
+            app(&db),
+            htmx_request(&format!("/recipes/{id}/ingredients/{position}/edit"), None),
+        )
+        .await;
+        assert_in_order(
+            &editor,
+            &[
+                &format!(
+                    r#"<input id="amount-{position}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{shown}">"#
+                ),
+                r#"<option value="g" selected>g</option>"#,
+            ],
+        );
+
+        let response = send(
+            app(&db),
+            htmx_post(
+                &format!("/recipes/{id}/ingredients/{position}"),
+                &[
+                    ("text", text),
+                    ("food_id", &food_id),
+                    ("amount", shown),
+                    ("unit", "g"),
+                    ("q", "salt"),
+                ],
+            ),
+        )
+        .await;
+
+        if position == 0 {
+            assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+            assert_eq!(stored_match(&db, id, 0).await, Some((salt, 33.333)));
+        } else {
+            // Below 0.0005 g the rounded grams are 0.
+            assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_contains(&response, "Amount must be a number greater than 0.");
+            assert_eq!(stored_match(&db, id, 1).await, Some((salt, 0.0004)));
+        }
+    }
+}
+
+#[tokio::test]
 async fn saving_a_unit_the_food_doesnt_have_shows_the_editor_again() {
     let db = database().await;
     let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;

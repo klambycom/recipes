@@ -361,9 +361,10 @@ pub async fn row(
 
 /// `GET /recipes/{id}/ingredients/{position}/edit`: the editor, with the
 /// query guessed from the line and its results. A matched line starts with
-/// its food checked and its full stored grams in `g`, so saving it unchanged
-/// keeps them. An unmatched line starts with no food, and the amount and
-/// unit prefilled from the line. A position past the end is a 404.
+/// its food checked and its full stored grams in `g`. Saving them unchanged
+/// rounds them to 3 decimals like every save, so `33.33333` is stored as
+/// `33.333`. An unmatched line starts with no food, and the amount and unit
+/// prefilled from the line. A position past the end is a 404.
 pub async fn editor(
     State(state): State<AppState>,
     Path((id, position)): Path<(String, String)>,
