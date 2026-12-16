@@ -2036,33 +2036,6 @@ async fn saving_an_invalid_amount_shows_the_editor_again() {
         assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
     }
 
-    // An invalid amount and an invalid unit: the amount is checked first.
-    let response = send(
-        app(&db),
-        htmx_post(
-            &uri,
-            &[
-                ("text", "2 dl grädde"),
-                ("food_id", &whipping_id),
-                ("amount", "abc"),
-                ("unit", "uabc"),
-                ("q", "grädde"),
-            ],
-        ),
-    )
-    .await;
-    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_in_order(
-        &response,
-        &[
-            r#"value="abc" aria-invalid="true""#,
-            "Amount must be a number greater than 0.",
-            r#"<select id="unit-0" name="unit">"#,
-        ],
-    );
-    assert_lacks(&response, "Choose a unit.");
-    assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
-
     // An amount whose grams overflow is invalid too.
     let response = send(
         app(&db),
@@ -2282,6 +2255,45 @@ async fn saving_a_unit_the_food_doesnt_have_shows_the_editor_again() {
         assert_lacks(&response, "Amount must be");
         assert_eq!(stored_match(&db, id, 0).await, Some((tomatoes, 800.0)));
     }
+}
+
+#[tokio::test]
+async fn saving_an_invalid_amount_and_unit_shows_only_the_amount_message() {
+    let db = database().await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    let whipping = insert_food(&db, "Vispgrädde", [340.0, 2.1, 3.0, 36.0]).await;
+    let mut draft = draft("Sås", 2);
+    draft.ingredients = vec![ingredient(None, "2 dl grädde", Some((cream, 200.0)))];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0");
+    let whipping_id = whipping.get().to_string();
+
+    // The amount is checked before the unit.
+    let response = send(
+        app(&db),
+        htmx_post(
+            &uri,
+            &[
+                ("text", "2 dl grädde"),
+                ("food_id", &whipping_id),
+                ("amount", "abc"),
+                ("unit", "uabc"),
+                ("q", "grädde"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            r#"value="abc" aria-invalid="true""#,
+            "Amount must be a number greater than 0.",
+            r#"<select id="unit-0" name="unit">"#,
+        ],
+    );
+    assert_lacks(&response, "Choose a unit.");
+    assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
 }
 
 #[tokio::test]
