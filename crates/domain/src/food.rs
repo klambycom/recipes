@@ -199,6 +199,10 @@ pub struct Food {
 /// The shortest word, in characters, that a search uses.
 const MIN_SEARCH_WORD_CHARS: usize = 3;
 
+/// The fewest characters, in a word of a food name, that must come before the
+/// first search word for the word to end with it as a compound.
+const MIN_COMPOUND_PREFIX_CHARS: usize = 2;
+
 /// The most distinct words that a search uses.
 const MAX_SEARCH_WORDS: usize = 10;
 
@@ -234,11 +238,22 @@ pub fn search_words(query: &str) -> Vec<String> {
 ///
 /// The groups, best first, compared without case:
 ///
-/// 1. The first word of the Swedish name is the first search word.
-/// 2. The Swedish name starts with the first search word.
-/// 3. A word in the Swedish name starts with the first search word.
-/// 4. The Swedish name contains all the search words.
-/// 5. The rest.
+/// 1. The first word of the Swedish name is the first search word: "Mjölk
+///    fett 3%" for "mjölk".
+/// 2. The first word of the Swedish name ends with the first search word:
+///    "Lättmjölk" for "mjölk".
+/// 3. The Swedish name starts with the first search word: "Mjölkchoklad" for
+///    "mjölk".
+/// 4. A later word of the Swedish name starts or ends with the first search
+///    word: "Choklad mjölkfri" or "Färskost m. filmjölk" for "mjölk".
+/// 5. The Swedish name contains all the search words: "Kokosmjölkdryck" for
+///    "mjölk".
+/// 6. The rest, such as foods that match only in their English name.
+///
+/// In a Swedish compound the last part names the food ("vetemjöl" is a mjöl,
+/// "mjölkchoklad" is a choklad), so group 2 comes before group 3. A word
+/// ends with the search word only if at least 2 characters come before it:
+/// "Råris" ends with "ris", but "Gris" doesn't.
 ///
 /// Within a group, shorter Swedish names come first, then alphabetical
 /// order, then lower ids. Words in a name are separated by whitespace or
@@ -248,7 +263,7 @@ pub fn search_words(query: &str) -> Vec<String> {
 /// in Swedish order: `ä` sorts before `å`, where the Swedish alphabet has
 /// `å ä ö`. It is only the last tie-breaker before the id.
 ///
-/// With no search words every food falls in group 4, so only length, name
+/// With no search words every food falls in group 5, so only length, name
 /// and id decide the order. Callers are expected to pass the non-empty
 /// result of [`search_words`].
 #[must_use]
@@ -273,27 +288,44 @@ pub fn rank(mut foods: Vec<Food>, words: &[String], limit: usize) -> Vec<Food> {
 /// The ranking group of a lowercased name for lowercased search words.
 fn match_group(name: &str, words: &[String]) -> u8 {
     if let Some(first) = words.first() {
-        if let Some(rest) = name.strip_prefix(first.as_str()) {
-            return if rest.chars().next().is_none_or(is_word_separator) {
-                1
-            } else {
-                2
-            };
+        let first = first.as_str();
+        let rest = name.strip_prefix(first);
+        if rest.is_some_and(|rest| rest.chars().next().is_none_or(is_word_separator)) {
+            return 1;
+        }
+        let mut name_words = name.split(is_word_separator);
+        if name_words
+            .next()
+            .is_some_and(|word| ends_compound(word, first))
+        {
+            return 2;
+        }
+        if rest.is_some() {
+            return 3;
+        }
+        if name_words.any(|word| ends_compound(word, first)) {
+            return 4;
         }
         let mut previous = None;
         for (index, c) in name.char_indices() {
-            if previous.is_some_and(is_word_separator) && name[index..].starts_with(first.as_str())
-            {
-                return 3;
+            if previous.is_some_and(is_word_separator) && name[index..].starts_with(first) {
+                return 4;
             }
             previous = Some(c);
         }
     }
     if words.iter().all(|word| name.contains(word.as_str())) {
-        4
-    } else {
         5
+    } else {
+        6
     }
+}
+
+/// Whether `word` ends with `query`, with at least
+/// [`MIN_COMPOUND_PREFIX_CHARS`] characters before it.
+fn ends_compound(word: &str, query: &str) -> bool {
+    word.strip_suffix(query)
+        .is_some_and(|before| before.chars().count() >= MIN_COMPOUND_PREFIX_CHARS)
 }
 
 /// Whether a character separates words in a food name.
@@ -479,44 +511,123 @@ mod tests {
             .collect()
     }
 
+    fn group(name: &str, query: &str) -> u8 {
+        let words: Vec<String> = search_words(query)
+            .iter()
+            .map(|word| word.to_lowercase())
+            .collect();
+        match_group(&name.to_lowercase(), &words)
+    }
+
     #[test]
-    fn rank_orders_the_five_groups() {
+    fn rank_orders_the_six_groups() {
         let foods = vec![
             food(1, "Kakao pulver", Some("Cocoa powder milk")),
-            food(2, "Choklad mjölk", None),
-            food(3, "Choklad mjölkfri", None),
-            food(4, "Lättmjölk", None),
-            food(5, "Mjölkchoklad", None),
-            food(6, "Mjölk fett 3% berikad", None),
+            food(2, "Kokosmjölkdryck", None),
+            food(3, "Färskost m. filmjölk", None),
+            food(4, "Choklad mjölkfri", None),
+            food(5, "Choklad mjölk", None),
+            food(6, "Mjölkchoklad", None),
+            food(7, "Standardmjölk", None),
+            food(8, "Lättmjölk", None),
+            food(9, "Mjölk fett 3% berikad", None),
         ];
-        // "Lättmjölk" and the English-only match have no word starting with
-        // "mjölk", so they fall to groups 4 and 5.
+        // Groups 1, 2, 2, 3, 4, 4, 4, 5 and 6. The group decides before the
+        // length: "Standardmjölk" is longer than "Mjölkchoklad", and
+        // "Färskost m. filmjölk" is longer than "Kokosmjölkdryck".
         assert_eq!(
             ranked_names(foods, "mjölk", 10),
             [
                 "Mjölk fett 3% berikad",
+                "Lättmjölk",
+                "Standardmjölk",
                 "Mjölkchoklad",
                 "Choklad mjölk",
                 "Choklad mjölkfri",
-                "Lättmjölk",
+                "Färskost m. filmjölk",
+                "Kokosmjölkdryck",
                 "Kakao pulver",
             ]
         );
     }
 
     #[test]
+    fn rank_needs_two_characters_before_a_compound_ending() {
+        // "Råris" has exactly 2 characters before "ris"; "Åris" and "Gris"
+        // have 1. "Å" is 2 bytes, so counting bytes would let "Åris" in.
+        assert_eq!(group("Rågmjöl", "mjöl"), 2);
+        assert_eq!(group("Råris", "ris"), 2);
+        assert_eq!(group("Åris", "ris"), 5);
+        assert_eq!(group("Gris bog rå", "ris"), 5);
+        assert_eq!(group("Bröd gris", "ris"), 5);
+
+        let foods = vec![
+            food(1, "Gris bog rå", None),
+            food(2, "Ris", None),
+            food(3, "Havreris kokt", None),
+            food(4, "Gris", None),
+        ];
+        assert_eq!(
+            ranked_names(foods, "ris", 10),
+            ["Ris", "Havreris kokt", "Gris", "Gris bog rå"]
+        );
+    }
+
+    #[test]
+    fn rank_puts_a_first_word_equal_to_the_search_word_before_a_compound() {
+        assert_eq!(group("Mjöl", "mjöl"), 1);
+        assert_eq!(group("Mjölmjöl", "mjöl"), 2);
+        assert_eq!(group("Vetemjöl", "mjöl"), 2);
+    }
+
+    #[test]
+    fn rank_puts_a_later_word_ending_with_the_search_word_with_one_starting_with_it() {
+        assert_eq!(group("Bröd rågmjöl", "mjöl"), 4);
+        assert_eq!(group("Bröd mjölig", "mjöl"), 4);
+        assert_eq!(group("Bröd, vetemjöl", "mjöl"), 4);
+
+        let foods = vec![
+            food(1, "Kaka mjölad", None),
+            food(2, "Kaka rismjöl", None),
+            food(3, "Kakaomjölk", None),
+        ];
+        // Both later-word matches are in group 4, ordered by length; the
+        // contains-only "Kakaomjölk" is in group 5.
+        assert_eq!(
+            ranked_names(foods, "mjöl", 10),
+            ["Kaka mjölad", "Kaka rismjöl", "Kakaomjölk"]
+        );
+    }
+
+    #[test]
+    fn rank_ends_a_compound_first_word_at_punctuation() {
+        assert_eq!(group("Vetemjöl, fullkorn", "mjöl"), 2);
+        assert_eq!(group("Vetemjöl(fullkorn)", "mjöl"), 2);
+        assert_eq!(group("Vetemjöl/rågmjöl", "mjöl"), 2);
+
+        let foods = vec![
+            food(1, "Mjölblandning", None),
+            food(2, "Vetemjöl, fullkorn", None),
+        ];
+        assert_eq!(
+            ranked_names(foods, "mjöl", 10),
+            ["Vetemjöl, fullkorn", "Mjölblandning"]
+        );
+    }
+
+    #[test]
     fn rank_puts_a_word_found_only_in_the_english_name_last() {
         let foods = vec![
-            food(1, "Lättmjölk", Some("Milk low fat vitamin")),
-            food(2, "Lättmjölk vitamin", None),
+            food(1, "Kokosmjölkdryck", Some("Coconut milk drink vitamin")),
+            food(2, "Kokosmjölkdryck vitamin", None),
         ];
-        // Neither Swedish name has a word starting with "mjölk". Food 2 has
+        // Both Swedish names contain "mjölk" only inside a word. Food 2 has
         // both words in its Swedish name; food 1 has "vitamin" only in its
         // English name, so it comes last although its Swedish name is
         // shorter.
         assert_eq!(
             ranked_names(foods, "mjölk vitamin", 10),
-            ["Lättmjölk vitamin", "Lättmjölk"]
+            ["Kokosmjölkdryck vitamin", "Kokosmjölkdryck"]
         );
     }
 
@@ -569,16 +680,16 @@ mod tests {
             food(4, "Vete-fullkorn", None),
             food(5, "Halvfullkorn", None),
         ];
-        // Groups 3 for the first four (ordered by length, then name), group 4
-        // for "Halvfullkorn".
+        // Group 2 for "Halvfullkorn", whose first word ends with "fullkorn";
+        // group 4 for the other four, ordered by length, then name.
         assert_eq!(
             ranked_names(foods, "fullkorn", 10),
             [
+                "Halvfullkorn",
                 "Råg/fullkorn",
                 "Vete-fullkorn",
                 "Bröd, fullkorn",
                 "Gröt (fullkorn)",
-                "Halvfullkorn",
             ]
         );
     }
