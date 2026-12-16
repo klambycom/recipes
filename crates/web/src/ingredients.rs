@@ -187,8 +187,8 @@ impl Amount {
     }
 
     /// The fields prefilled from the line: its amount and unit if the unit
-    /// is `g`, `hg`, `kg` or one of the food's units, otherwise no amount and
-    /// `g`.
+    /// is `g`, `hg`, `kg` or one of the food's units and the amount doesn't
+    /// round to 0, otherwise no amount and `g`.
     fn prefilled(food: Option<&ChosenFood>, text: &str) -> Self {
         let units = food.map_or(&[][..], |food| food.units.as_slice());
         let guess = parse_quantity(text).and_then(|quantity| {
@@ -196,7 +196,9 @@ impl Amount {
                 KnownUnit::BuiltIn { name, .. } => name.to_owned(),
                 KnownUnit::Food(unit) => unit_value(unit),
             };
-            Some((format_amount(quantity.amount), unit))
+            let amount = format_amount(quantity.amount);
+            // Below 0.0005 the amount shows as 0, which a save rejects.
+            (amount != "0").then_some((amount, unit))
         });
         let (value, unit) = guess.unwrap_or_else(|| (String::new(), "g".to_owned()));
         Self::new(food, value, &unit)

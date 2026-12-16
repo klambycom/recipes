@@ -1584,6 +1584,10 @@ async fn amount_fragment_without_a_known_unit_leaves_the_amount_empty() {
         ingredient(None, "2 burkar krossade tomater", None),
         ingredient(None, "krossade tomater", None),
         ingredient(None, "2", None),
+        // Amounts that would show as 0 with 3 decimals.
+        ingredient(None, "1/10000 g krossade tomater", None),
+        ingredient(None, "0,0004 kg krossade tomater", None),
+        ingredient(None, "0,0004 burk krossade tomater", None),
     ];
     let id = create(&db, &draft).await;
     let food_id = tomatoes.get().to_string();
@@ -1595,7 +1599,7 @@ async fn amount_fragment_without_a_known_unit_leaves_the_amount_empty() {
         (burk.as_str(), "burk"),
     ];
 
-    for position in 0..3 {
+    for position in 0..6 {
         let response = send(
             app(&db),
             htmx_request(&amount_uri(id, position, &food_id), None),
