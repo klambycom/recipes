@@ -1111,7 +1111,7 @@ async fn ingredient_editor_prefills_the_guess_and_its_results() {
             r#"<span class="ingredient-text">500 g nötfärs</span>"#,
             r#"<label for="food-search-1">Search foods</label>"#,
             &format!(
-                r##"<input id="food-search-1" type="search" name="q" value="nötfärs" autocomplete="off" hx-get="/recipes/{id}/ingredients/1/foods" hx-trigger="input changed delay:300ms, search" hx-target="#food-results-1" hx-swap="innerHTML">"##
+                r##"<input id="food-search-1" type="search" name="q" value="nötfärs" autocomplete="off" hx-get="/recipes/{id}/ingredients/1/foods" hx-trigger="input changed delay:300ms, search" hx-target="#food-results-1" hx-swap="innerHTML swapEmpty:true">"##
             ),
             &format!(
                 r##"<form hx-post="/recipes/{id}/ingredients/1" hx-target="closest li" hx-swap="outerHTML" hx-include="#food-search-1">"##
@@ -1354,7 +1354,90 @@ async fn food_results_fragment_without_matches_says_so_only_after_a_search() {
     ] {
         let response = send(app(&db), htmx_request(&uri, None)).await;
         assert_eq!(response.status, StatusCode::OK, "{uri}");
-        assert_eq!(response.body.trim(), "", "{uri}");
+        // Only the amount fields, swapped out of band, follow the empty
+        // results.
+        let (results, _) = response
+            .body
+            .split_once(r#"<div id="food-amount-0" hx-swap-oob="true">"#)
+            .unwrap();
+        assert_eq!(results.trim(), "", "{uri}");
+    }
+}
+
+/// Checks that the search response has the results first, and then the
+/// amount fields of line `position`, swapped out of band.
+#[track_caller]
+fn assert_amount_out_of_band(response: &TestResponse, position: u32) {
+    assert_in_order(
+        response,
+        &[
+            "</fieldset>",
+            &format!(r#"<div id="food-amount-{position}" hx-swap-oob="true">"#),
+            r#"<div class="ingredient-amount">"#,
+        ],
+    );
+    assert_eq!(response.body.matches("hx-swap-oob").count(), 1);
+}
+
+#[tokio::test]
+async fn food_results_fragment_on_a_matched_line_resets_the_amount_to_the_stored_food() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    let passata = insert_food(&db, "Passerade tomater", [30.0, 1.4, 5.0, 0.2]).await;
+    let burk = add_unit(&db, tomatoes, "burk", 400.0).await;
+    add_unit(&db, passata, "paket", 500.0).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(
+        None,
+        "2 burk krossade tomater",
+        Some((tomatoes, 800.0)),
+    )];
+    let id = create(&db, &draft).await;
+    let burk = format!("u{burk}");
+    let units = [
+        BUILT_IN[0],
+        BUILT_IN[1],
+        BUILT_IN[2],
+        (burk.as_str(), "burk"),
+    ];
+
+    // A search that finds another food, after the user may have checked it.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, "passerade"), None)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_in_order(
+        &response,
+        &[&food_radio(tomatoes, true), &food_radio(passata, false)],
+    );
+    assert_amount_out_of_band(&response, 0);
+    // The stored food's units, prefilled from the line like the amount
+    // route.
+    assert_amount_fields(&response, 0, "2", &units, &burk, Some(tomatoes));
+    assert_lacks(&response, "paket");
+}
+
+#[tokio::test]
+async fn food_results_fragment_on_an_unmatched_line_resets_the_amount_to_no_food() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    add_unit(&db, tomatoes, "burk", 400.0).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![
+        ingredient(None, "2 burk krossade tomater", None),
+        ingredient(None, "500 g krossade tomater", None),
+    ];
+    let id = create(&db, &draft).await;
+
+    for (position, amount) in [(0, ""), (1, "500")] {
+        let uri = foods_uri(id, position, "tomater");
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_contains(&response, &food_radio(tomatoes, false));
+        assert_amount_out_of_band(&response, position);
+        assert_amount_fields(&response, position, amount, &BUILT_IN, "g", None);
+        assert_lacks(&response, "burk</option>");
     }
 }
 
@@ -2206,8 +2289,7 @@ async fn saving_a_unit_the_food_doesnt_have_shows_the_editor_again() {
         format!("u{deleted}"),
     );
 
-    // A unit of another food: the list still belonged to the stored food
-    // when the user checked another one after a new search.
+    // A unit of another food, posted for example from an old page.
     for unit in [
         burk.as_str(),
         &deleted,

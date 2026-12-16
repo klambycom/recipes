@@ -120,7 +120,8 @@ impl ChosenFood {
 }
 
 /// The editor's amount and unit fields, and the link to the chosen food's
-/// units. They are swapped when another food is chosen.
+/// units. They are swapped when another food is chosen and after a new
+/// search.
 struct Amount {
     /// The chosen food, for the link to its page.
     food_id: Option<i64>,
@@ -269,13 +270,16 @@ impl FoodOption {
     }
 }
 
+/// The response to a new search: the results, and the amount fields for the
+/// food they check, swapped out of band.
 #[derive(Template)]
-#[template(path = "ingredients/results.html")]
-struct ResultsFragment {
+#[template(path = "ingredients/search.html")]
+struct SearchFragment {
     /// The recipe id and position, for the URL of the amount fields.
     id: i64,
     position: u32,
     results: Results,
+    amount: Amount,
 }
 
 #[derive(Deserialize)]
@@ -388,7 +392,10 @@ pub async fn editor(
 }
 
 /// `GET /recipes/{id}/ingredients/{position}/foods?q=…`: the editor's
-/// results for a new query, with the line's stored food kept first. A
+/// results for a new query, with the line's stored food kept first and
+/// checked. The amount fields for that food, or for no food on an unmatched
+/// line, are swapped out of band and prefilled from the line like
+/// [`amount`], so they never belong to a food that is no longer checked. A
 /// position past the end is a 404.
 pub async fn foods(
     State(state): State<AppState>,
@@ -399,10 +406,12 @@ pub async fn foods(
     let recipe = recipe(&state, &id).await?;
     let ingredient = ingredient_at(&recipe, position)?;
     let stored = ingredient.food().map(|(food, _)| food.id);
-    let fragment = ResultsFragment {
+    let chosen = ChosenFood::load(&state, stored).await?;
+    let fragment = SearchFragment {
         id: recipe.id.get(),
         position,
         results: Results::search(&state, &search.q, ingredient, stored).await?,
+        amount: Amount::prefilled(chosen.as_ref(), ingredient.text()),
     };
     Ok(Html(fragment.render()?))
 }
