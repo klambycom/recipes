@@ -7,7 +7,7 @@
 
 Recipe lines give quantities in units without a fixed weight: "2 burk krossade tomater", "3 st ägg", "1 dl vetemjöl". The weight of such a unit depends on the food, so the user wants to define it once per food ("1 burk krossade tomater = 400 g") and use it when matching a line. Livsmedelsverket's data has no such units, and the snapshot sync (ADR 0007) rewrites the `food` table's names and nutrients and marks missing foods as removed.
 
-ADR 0010 stores a matched ingredient as its text plus a food and grams, and expected "a schema change later, when foods get units with weights".
+ADR 0010 stores a matched ingredient as its text plus a food and grams, and expected "a schema change later, when foods get units with weights". The units per food in https://github.com/klambycom/recipes/pull/16 had to decide where units are stored and what a matched line keeps.
 
 ## Decision
 
