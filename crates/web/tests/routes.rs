@@ -1508,6 +1508,8 @@ async fn amount_fragment_prefills_a_unit_of_the_food() {
     draft.ingredients = vec![
         ingredient(None, "2 burk krossade tomater", None),
         ingredient(None, "1,5 Dl. krossade tomater", None),
+        // At most 3 decimals, not 0.3333333333333333.
+        ingredient(None, "1/3 dl krossade tomater", None),
     ];
     let id = create(&db, &draft).await;
     let food_id = tomatoes.get().to_string();
@@ -1520,7 +1522,7 @@ async fn amount_fragment_prefills_a_unit_of_the_food() {
         (dl.as_str(), "dl"),
     ];
 
-    for (position, amount, selected) in [(0, "2", &burk), (1, "1.5", &dl)] {
+    for (position, amount, selected) in [(0, "2", &burk), (1, "1.5", &dl), (2, "0.333", &dl)] {
         let uri = amount_uri(id, position, &food_id);
         let response = send(app(&db), htmx_request(&uri, None)).await;
 

@@ -138,6 +138,13 @@ struct UnitOption {
     selected: bool,
 }
 
+/// An amount read from a line, with at most 3 decimals and no trailing
+/// zeros: "1/3" gives "0.333", "1,5" gives "1.5".
+fn format_amount(amount: f64) -> String {
+    let text = format!("{amount:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 /// How a food unit is chosen in the editor's list.
 fn unit_value(unit: &FoodUnit) -> String {
     format!("u{}", unit.id.get())
@@ -189,7 +196,7 @@ impl Amount {
                 KnownUnit::BuiltIn { name, .. } => name.to_owned(),
                 KnownUnit::Food(unit) => unit_value(unit),
             };
-            Some((quantity.amount.to_string(), unit))
+            Some((format_amount(quantity.amount), unit))
         });
         let (value, unit) = guess.unwrap_or_else(|| (String::new(), "g".to_owned()));
         Self::new(food, value, &unit)
