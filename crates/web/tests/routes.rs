@@ -501,6 +501,72 @@ async fn recipe_list_links_recipes_in_list_order() {
 }
 
 #[tokio::test]
+async fn recipe_list_links_to_archived_recipes() {
+    let db = database().await;
+    let without_recipes = get(app(&db), "/recipes").await;
+    create(&db, &draft("Chili", 4)).await;
+
+    let with_recipes = get(app(&db), "/recipes").await;
+
+    for response in [without_recipes, with_recipes] {
+        assert_eq!(response.status, StatusCode::OK);
+        assert_contains(
+            &response,
+            r#"<a href="/recipes/archived">Archived recipes</a>"#,
+        );
+    }
+}
+
+#[tokio::test]
+async fn archived_list_without_archived_recipes_shows_empty_state() {
+    let db = database().await;
+    create(&db, &draft("Aktiv", 4)).await;
+
+    let response = get(app(&db), "/recipes/archived").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<title>Archived recipes – Recipe app</title>");
+    assert_contains(&response, "<h1>Archived recipes</h1>");
+    assert_contains(&response, r#"<p><a href="/recipes">Recipes</a></p>"#);
+    assert_contains(&response, "No archived recipes.");
+    assert_lacks(&response, "Aktiv");
+}
+
+#[tokio::test]
+async fn archived_list_links_archived_recipes_in_name_order() {
+    let db = database().await;
+    let soup = create(&db, &draft("Ärtsoppa", 4)).await;
+    let mut chili_draft = draft("chili", 6);
+    chili_draft.times = Times::new(None, None, Some(75)).unwrap();
+    let chili = create(&db, &chili_draft).await;
+    let salad = create(&db, &draft("Bönsallad", 1)).await;
+    create(&db, &draft("Aktiv", 2)).await;
+    for id in [soup, chili, salad] {
+        recipe_db::archive_recipe(&db, RecipeId::new(id))
+            .await
+            .unwrap();
+    }
+
+    let response = get(app(&db), "/recipes/archived").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_lacks(&response, "No archived recipes.");
+    assert_lacks(&response, "Aktiv");
+    assert_in_order(
+        &response,
+        &[
+            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
+            "1 serving</small>",
+            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
+            "6 servings · 1 h 15 min</small>",
+            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
+            "4 servings</small>",
+        ],
+    );
+}
+
+#[tokio::test]
 async fn recipe_page_shows_fields_sections_and_steps() {
     let db = database().await;
     let mut draft = draft("Köttbullar", 4);

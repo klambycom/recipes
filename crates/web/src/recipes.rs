@@ -70,6 +70,22 @@ pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppErro
 }
 
 #[derive(Template)]
+#[template(path = "recipes/archived.html")]
+struct Archived {
+    recipes: Vec<ListRow>,
+}
+
+/// `GET /recipes/archived`: the archived recipes, in
+/// [`recipe_db::list_archived_recipes`] order.
+pub async fn archived(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+    let recipes = recipe_db::list_archived_recipes(&state.db).await?;
+    let page = Archived {
+        recipes: recipes.into_iter().map(ListRow::from).collect(),
+    };
+    Ok(Html(page.render()?))
+}
+
+#[derive(Template)]
 #[template(path = "recipes/show.html")]
 struct Show {
     id: i64,
