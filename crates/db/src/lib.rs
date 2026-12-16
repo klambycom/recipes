@@ -1,9 +1,10 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
-//! food snapshot, food search and recipes.
+//! food snapshot, foods and their units, food search and recipes.
 
 mod food;
 mod livsmedelsverket;
 mod recipe;
+mod unit;
 
 use std::fs::{self, OpenOptions};
 use std::io;
@@ -12,10 +13,11 @@ use std::time::Duration;
 
 use recipe_domain::food::FoodId;
 use recipe_domain::recipe::RecipeId;
+use recipe_domain::unit::{FoodUnitId, UnitName};
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
-pub use food::{InvalidFood, search_foods};
+pub use food::{InvalidFood, StoredFood, get_food, search_foods};
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,
@@ -25,6 +27,9 @@ pub use recipe::{
     normalize_ingredient_text, restore_recipe, set_ingredient_food, update_recipe,
 };
 pub use sqlx::SqlitePool;
+pub use unit::{
+    InvalidFoodUnit, add_food_unit, delete_food_unit, list_food_units, update_food_unit,
+};
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -85,6 +90,24 @@ pub enum Error {
         id: RecipeId,
         #[source]
         reason: InvalidRecipe,
+    },
+
+    /// The food has no unit with the id: it doesn't exist, or belongs to
+    /// another food.
+    #[error("unit {} of food {} not found", unit.get(), food.get())]
+    FoodUnitNotFound { food: FoodId, unit: FoodUnitId },
+
+    /// The food already has a unit with the name, compared without case.
+    #[error("food {} already has a unit named {:?}", food.get(), name.as_str())]
+    DuplicateUnitName { food: FoodId, name: UnitName },
+
+    /// A stored food unit can't be read: its name or weight fails the
+    /// domain's validation. This means a corrupt database.
+    #[error("stored food unit {} is invalid", id.get())]
+    InvalidFoodUnit {
+        id: FoodUnitId,
+        #[source]
+        reason: InvalidFoodUnit,
     },
 }
 

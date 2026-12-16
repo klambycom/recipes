@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM food_unit WHERE id = ? AND food_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b6add22e9f3e76d5e087ab0d642401dfc026c443dfb96cf22280ee656b0c3b50"
+}
