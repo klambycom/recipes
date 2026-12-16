@@ -2036,6 +2036,33 @@ async fn saving_an_invalid_amount_shows_the_editor_again() {
         assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
     }
 
+    // An invalid amount and an invalid unit: the amount is checked first.
+    let response = send(
+        app(&db),
+        htmx_post(
+            &uri,
+            &[
+                ("text", "2 dl grädde"),
+                ("food_id", &whipping_id),
+                ("amount", "abc"),
+                ("unit", "uabc"),
+                ("q", "grädde"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            r#"value="abc" aria-invalid="true""#,
+            "Amount must be a number greater than 0.",
+            r#"<select id="unit-0" name="unit">"#,
+        ],
+    );
+    assert_lacks(&response, "Choose a unit.");
+    assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
+
     // An amount whose grams overflow is invalid too.
     let response = send(
         app(&db),
