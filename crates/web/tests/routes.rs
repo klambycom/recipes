@@ -911,8 +911,10 @@ async fn restoring_a_recipe_moves_it_back_to_the_recipe_list() {
     assert!(stored.archived_at.is_none());
 
     let list = get(app(&db), "/recipes").await;
+    assert_full_page(&list);
     assert_contains(&list, &link);
     let archived = get(app(&db), "/recipes/archived").await;
+    assert_full_page(&archived);
     assert_lacks(&archived, &link);
     assert_contains(&archived, "No archived recipes.");
 
