@@ -21,14 +21,19 @@ use crate::recipe_form::{
 };
 use crate::routes::AppState;
 
-/// Parses the id in a recipe URL. A malformed or out-of-range id is a 404,
-/// not axum's default 400: no recipe lives at that address. So is a
-/// non-canonical form such as `+5` or `007`, so each recipe has one URL.
-pub(crate) fn parse_id(id: &str) -> Result<RecipeId, AppError> {
+/// Parses an id in a URL. A malformed or out-of-range id is a 404, not
+/// axum's default 400: nothing lives at that address. So is a non-canonical
+/// form such as `+5` or `007`, so each recipe or food has one URL.
+pub(crate) fn parse_url_id(id: &str) -> Result<i64, AppError> {
     match id.parse::<i64>() {
-        Ok(parsed) if parsed.to_string() == id => Ok(RecipeId::new(parsed)),
+        Ok(parsed) if parsed.to_string() == id => Ok(parsed),
         _ => Err(AppError::NotFound),
     }
+}
+
+/// Parses the id in a recipe URL, see [`parse_url_id`].
+pub(crate) fn parse_id(id: &str) -> Result<RecipeId, AppError> {
+    parse_url_id(id).map(RecipeId::new)
 }
 
 #[derive(Template)]

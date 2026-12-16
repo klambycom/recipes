@@ -17,26 +17,17 @@ use serde::Deserialize;
 use crate::error::AppError;
 use crate::ingredient_match::parse_grams;
 use crate::recipe_form::{format_grams, format_kcal};
+use crate::recipes::parse_url_id;
 use crate::routes::AppState;
 
-/// Parses an id in a food URL, like [`crate::recipes::parse_id`]: a
-/// malformed, out-of-range or non-canonical id (`abc`, `+5`, `007`) is a
-/// 404.
-fn parse_i64(id: &str) -> Result<i64, AppError> {
-    match id.parse::<i64>() {
-        Ok(parsed) if parsed.to_string() == id => Ok(parsed),
-        _ => Err(AppError::NotFound),
-    }
-}
-
-/// Parses the food id in a food URL, see [`parse_i64`].
+/// Parses the food id in a food URL, see [`parse_url_id`].
 pub(crate) fn parse_food_id(id: &str) -> Result<FoodId, AppError> {
-    parse_i64(id).map(FoodId::new)
+    parse_url_id(id).map(FoodId::new)
 }
 
-/// Parses the unit id in a unit URL, see [`parse_i64`].
+/// Parses the unit id in a unit URL, see [`parse_url_id`].
 fn parse_unit_id(id: &str) -> Result<FoodUnitId, AppError> {
-    parse_i64(id).map(FoodUnitId::new)
+    parse_url_id(id).map(FoodUnitId::new)
 }
 
 #[derive(Template)]
