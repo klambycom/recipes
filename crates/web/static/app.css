@@ -50,6 +50,31 @@ ul.recipe-meta li {
   list-style: none;
 }
 
+/* The servings form in the meta list: a narrow input, its label and the
+   button on one line, even on narrow phones. */
+.servings-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pico-spacing) / 2);
+  margin-bottom: var(--pico-spacing);
+}
+
+.servings-form input[type="number"],
+.servings-form label,
+.servings-form button {
+  width: auto;
+  margin-bottom: 0;
+}
+
+.servings-form input[type="number"] {
+  max-width: 5rem;
+}
+
+.scaled-note {
+  color: var(--pico-muted-color);
+}
+
 .recipe-description {
   white-space: pre-line;
 }

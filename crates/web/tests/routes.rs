@@ -535,7 +535,8 @@ async fn recipe_page_shows_fields_sections_and_steps() {
         &response,
         r#"<a href="https://example.com/kottbullar" rel="noopener noreferrer">Source</a>"#,
     );
-    assert_contains(&response, "<li>4 servings</li>");
+    assert_eq!(input_value(&response, "servings"), "4");
+    assert_contains(&response, r#"<label for="servings">servings</label>"#);
     assert_contains(&response, "<li>Prep 20 min</li>");
     assert_contains(&response, "<li>Total 1 h</li>");
     assert_lacks(&response, "<li>Cook ");
@@ -639,7 +640,8 @@ async fn recipe_page_without_optional_fields_leaves_them_out() {
     let response = get(app(&db), &format!("/recipes/{id}")).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_contains(&response, "<li>1 serving</li>");
+    assert_eq!(input_value(&response, "servings"), "1");
+    assert_contains(&response, r#"<label for="servings">serving</label>"#);
     for absent in [
         "<li>Prep ",
         "<li>Cook ",
@@ -797,6 +799,147 @@ async fn recipe_page_shows_matched_foods_and_match_links() {
         ],
     );
     assert_eq!(response.body.matches(&link).count(), 2);
+}
+
+const SCALED_NOTE_END: &str =
+    "Grams of matched foods are scaled; the ingredient text shows the original amounts.</p>";
+
+/// A recipe for 2 with 400 g of a food with 100 kcal, 10 g protein, 20 g
+/// carbs and 5 g fat per 100 g, and an unmatched line. Returns its id and
+/// the food.
+async fn scalable_recipe(db: &SqlitePool) -> (i64, FoodId) {
+    let food = insert_food(db, "Nötfärs", [100.0, 10.0, 20.0, 5.0]).await;
+    let mut draft = draft("Köttbullar", 2);
+    draft.ingredients = vec![
+        ingredient(None, "400 g nötfärs", Some((food, 400.0))),
+        ingredient(None, "1 tsk salt", None),
+    ];
+    (create(db, &draft).await, food)
+}
+
+#[tokio::test]
+async fn recipe_page_scales_grams_and_total_to_the_requested_servings() {
+    let db = database().await;
+    let (id, food) = scalable_recipe(&db).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}?servings=3")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_eq!(input_value(&response, "servings"), "3");
+    assert_contains(&response, r#"<label for="servings">servings</label>"#);
+    assert_contains(
+        &response,
+        &format!(r#"<form class="servings-form" method="get" action="/recipes/{id}">"#),
+    );
+    assert_contains(&response, &format!(r#"<a href="/recipes/{id}">Reset</a>"#));
+    assert_in_order(
+        &response,
+        &[
+            "<h2>Ingredients</h2>",
+            &format!(
+                "<p class=\"scaled-note\">Scaled from 2 to 3 servings (×1,50). {SCALED_NOTE_END}"
+            ),
+            &format!(
+                r#"<li>400 g nötfärs <small class="ingredient-food"><a href="/foods/{}">Nötfärs</a> · 600 g</small></li>"#,
+                food.get()
+            ),
+            "<li>1 tsk salt</li>",
+        ],
+    );
+    for row in [
+        "<td>200 kcal</td><td>600 kcal</td>",
+        "<td>20.0 g</td><td>60.0 g</td>",
+        "<td>40.0 g</td><td>120.0 g</td>",
+        "<td>10.0 g</td><td>30.0 g</td>",
+    ] {
+        assert_contains(&response, row);
+    }
+    // The edit and match links don't keep the scale.
+    assert_contains(
+        &response,
+        &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
+    );
+    assert_lacks(&response, "/edit?servings");
+    assert_lacks(&response, "/ingredients?servings");
+}
+
+#[tokio::test]
+async fn scaled_note_says_serving_for_1() {
+    let db = database().await;
+    let six = create(&db, &draft("Sex", 6)).await;
+    let one = create(&db, &draft("En", 1)).await;
+
+    for (uri, note, label) in [
+        (
+            format!("/recipes/{six}?servings=1"),
+            "Scaled from 6 servings to 1 serving (×0,17).",
+            "serving",
+        ),
+        (
+            format!("/recipes/{one}?servings=4"),
+            "Scaled from 1 serving to 4 servings (×4).",
+            "servings",
+        ),
+        (
+            format!("/recipes/{six}?servings=4"),
+            "Scaled from 6 to 4 servings (×0,67).",
+            "servings",
+        ),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_contains(
+            &response,
+            &format!(r#"<p class="scaled-note">{note} {SCALED_NOTE_END}"#),
+        );
+        assert_contains(
+            &response,
+            &format!(r#"<label for="servings">{label}</label>"#),
+        );
+    }
+}
+
+#[tokio::test]
+async fn recipe_page_with_its_own_or_an_invalid_servings_is_unscaled() {
+    let db = database().await;
+    let (id, food) = scalable_recipe(&db).await;
+
+    for query in [
+        "",
+        "?servings=2",
+        "?servings=0",
+        "?servings=abc",
+        "?servings=1.5",
+        "?servings=1000",
+        "?servings=4&servings=5",
+    ] {
+        let uri = format!("/recipes/{id}{query}");
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(input_value(&response, "servings"), "2", "{uri}");
+        assert_lacks(&response, "scaled-note");
+        assert_lacks(&response, ">Reset</a>");
+        assert_contains(
+            &response,
+            &format!(
+                r#"<a href="/foods/{}">Nötfärs</a> · 400 g</small>"#,
+                food.get()
+            ),
+        );
+        assert_contains(&response, "<td>200 kcal</td><td>400 kcal</td>");
+    }
+}
+
+#[tokio::test]
+async fn unknown_recipe_with_servings_returns_404() {
+    let db = database().await;
+
+    let response = get(app(&db), "/recipes/999?servings=4").await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

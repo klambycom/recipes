@@ -468,6 +468,25 @@ pub fn nutrition(recipe: &Recipe) -> RecipeNutrition {
     }
 }
 
+/// A copy of the recipe for `servings` servings. Each matched ingredient's
+/// grams are multiplied by `servings / recipe.servings`, and everything else,
+/// including the ingredient text, stays the same. If the scaled grams aren't
+/// valid [`Grams`], the line keeps its original grams.
+#[must_use]
+pub fn scale(recipe: &Recipe, servings: Servings) -> Recipe {
+    let factor = f64::from(servings.get()) / f64::from(recipe.servings.get());
+    let mut scaled = recipe.clone();
+    scaled.servings = servings;
+    for ingredient in &mut scaled.ingredients {
+        if let Some((_, grams)) = &mut ingredient.food
+            && let Ok(new_grams) = Grams::new(grams.get() * factor)
+        {
+            *grams = new_grams;
+        }
+    }
+    scaled
+}
+
 /// An invalid value for a recipe, an ingredient or a step.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecipeError {
@@ -881,6 +900,116 @@ mod tests {
         assert_eq!(nutrition.total, NutrientTotals::default());
         assert_eq!(nutrition.per_serving, NutrientTotals::default());
         assert_eq!(nutrition.unmatched, 1);
+    }
+
+    fn servings(servings: u32) -> Servings {
+        Servings::new(servings).unwrap()
+    }
+
+    fn grams_of(recipe: &Recipe) -> Vec<Option<f64>> {
+        recipe
+            .ingredients
+            .iter()
+            .map(|ingredient| ingredient.food().map(|(_, grams)| grams.get()))
+            .collect()
+    }
+
+    #[test]
+    fn scale_multiplies_matched_grams_and_keeps_everything_else() {
+        let original = Recipe {
+            steps: vec![
+                Step::new(Some("Sås"), "Fräs löken.").unwrap(),
+                Step::new(None, "Koka.").unwrap(),
+            ],
+            ..recipe(
+                6,
+                vec![
+                    Ingredient::new(
+                        Some("Sås"),
+                        "500 g nötfärs",
+                        Some((
+                            food_with(1, 200.0, 10.0, 20.0, 5.0),
+                            Grams::new(500.0).unwrap(),
+                        )),
+                    )
+                    .unwrap(),
+                    Ingredient::new(Some("Sås"), "salt efter smak", None).unwrap(),
+                    Ingredient::new(
+                        None,
+                        "1 burk krossade tomater",
+                        Some((food(2), Grams::new(400.0).unwrap())),
+                    )
+                    .unwrap(),
+                ],
+            )
+        };
+        let scaled = scale(&original, servings(4));
+
+        assert_eq!(scaled.servings, servings(4));
+        let grams = grams_of(&scaled);
+        assert!(
+            (grams[0].unwrap() - 500.0 * 4.0 / 6.0).abs() < 1e-9,
+            "{grams:?}"
+        );
+        assert_eq!(grams[1], None);
+        assert!(
+            (grams[2].unwrap() - 400.0 * 4.0 / 6.0).abs() < 1e-9,
+            "{grams:?}"
+        );
+        for (scaled, original) in scaled.ingredients.iter().zip(&original.ingredients) {
+            assert_eq!(scaled.section(), original.section());
+            assert_eq!(scaled.text(), original.text());
+            assert_eq!(
+                scaled.food().map(|(food, _)| food),
+                original.food().map(|(food, _)| food)
+            );
+        }
+        assert_eq!(
+            Recipe {
+                servings: original.servings,
+                ingredients: original.ingredients.clone(),
+                ..scaled
+            },
+            original
+        );
+    }
+
+    #[test]
+    fn scale_to_the_same_servings_returns_an_equal_recipe() {
+        let original = two_food_recipe();
+        assert_eq!(scale(&original, original.servings), original);
+    }
+
+    #[test]
+    fn scale_keeps_per_serving_nutrition_and_scales_the_total() {
+        let original = two_food_recipe();
+        let before = nutrition(&original);
+        let after = nutrition(&scale(&original, servings(6)));
+        let t = before.total;
+        assert_totals(
+            after.total,
+            [
+                t.kcal * 1.5,
+                t.protein_g * 1.5,
+                t.carbs_g * 1.5,
+                t.fat_g * 1.5,
+            ],
+        );
+        let p = before.per_serving;
+        assert_totals(after.per_serving, [p.kcal, p.protein_g, p.carbs_g, p.fat_g]);
+        assert_eq!(after.unmatched, before.unmatched);
+    }
+
+    #[test]
+    fn scale_keeps_the_original_grams_when_the_scaled_grams_are_invalid() {
+        let overflow = scale(&recipe(1, vec![matched(food(1), f64::MAX)]), servings(2));
+        assert_eq!(overflow.servings, servings(2));
+        assert_eq!(grams_of(&overflow), vec![Some(f64::MAX)]);
+
+        let tiny = 5e-324;
+        let underflow = scale(&recipe(4, vec![matched(food(1), tiny)]), servings(1));
+        assert_eq!(underflow.servings, servings(1));
+        assert_eq!(grams_of(&underflow), vec![Some(tiny)]);
     }
 
     #[test]

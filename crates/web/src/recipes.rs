@@ -3,12 +3,12 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::rejection::FormRejection;
-use axum::extract::{Path, State};
+use axum::extract::rejection::{FormRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_domain::recipe::{
-    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeSummary, nutrition,
+    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeSummary, Servings, nutrition, scale,
 };
 use recipe_import::{FetchError, ImportedRecipe, Limits};
 use serde::Deserialize;
@@ -76,7 +76,12 @@ struct Show {
     name: String,
     description: Option<String>,
     source_url: Option<String>,
+    /// The servings shown, scaled or not. It prefills the servings input.
     servings: u32,
+    /// The recipe's own servings, set only when the page is scaled.
+    scaled_from: Option<u32>,
+    /// The scale factor, such as "0,67", set only when the page is scaled.
+    factor: Option<String>,
     /// Only the times that are set, as label and formatted time.
     times: Vec<(&'static str, String)>,
     ingredients: Vec<Group<IngredientItem>>,
@@ -194,6 +199,8 @@ impl Show {
             description: recipe.description.as_ref().map(|d| d.as_str().to_owned()),
             source_url: recipe.source_url.as_ref().map(|u| u.as_str().to_owned()),
             servings: recipe.servings.get(),
+            scaled_from: None,
+            factor: None,
             times,
             ingredients: groups(ingredients),
             steps: groups(
@@ -204,6 +211,53 @@ impl Show {
             ),
             nutrition: Nutrition::new(recipe),
         }
+    }
+
+    /// The page for the recipe scaled to `servings`, with a note that says
+    /// so. See [`scale`].
+    fn scaled(recipe: &Recipe, servings: Servings) -> Self {
+        let from = recipe.servings.get();
+        Self {
+            scaled_from: Some(from),
+            factor: Some(format_factor(from, servings.get())),
+            ..Self::new(&scale(recipe, servings))
+        }
+    }
+}
+
+/// The most servings the show page scales a recipe to.
+const MAX_REQUESTED_SERVINGS: u32 = 999;
+
+/// The query of the show page. `servings` is kept as text, so that an
+/// invalid value is ignored instead of rejected.
+#[derive(Debug, Default, Deserialize)]
+pub struct ShowQuery {
+    servings: Option<String>,
+}
+
+/// The servings asked for in the URL: ASCII digits only, after trimming,
+/// with a value from 1 to [`MAX_REQUESTED_SERVINGS`]. `None` for anything
+/// else.
+fn requested_servings(raw: Option<&str>) -> Option<Servings> {
+    let raw = raw?.trim();
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let servings = raw.parse::<u32>().ok()?;
+    if servings > MAX_REQUESTED_SERVINGS {
+        return None;
+    }
+    Servings::new(servings).ok()
+}
+
+/// The factor `to / from` for the scaled note: a whole number such as "2"
+/// when it divides evenly, and otherwise two decimals with a decimal comma,
+/// such as "0,67".
+fn format_factor(from: u32, to: u32) -> String {
+    if to.is_multiple_of(from) {
+        (to / from).to_string()
+    } else {
+        format!("{:.2}", f64::from(to) / f64::from(from)).replace('.', ",")
     }
 }
 
@@ -230,16 +284,26 @@ pub(crate) fn groups<'a, T>(lines: impl Iterator<Item = (Option<&'a str>, T)>) -
 }
 
 /// `GET /recipes/{id}`: one recipe with its nutrition. Archived recipes are
-/// shown too.
+/// shown too. A valid `servings` parameter that differs from the recipe's
+/// own scales the page; an invalid or repeated one is ignored.
 pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    query: Result<Query<ShowQuery>, QueryRejection>,
 ) -> Result<Html<String>, AppError> {
     let id = parse_id(&id)?;
     let stored = recipe_db::get_recipe(&state.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(Html(Show::new(&stored.recipe).render()?))
+    let recipe = &stored.recipe;
+    let requested = query
+        .ok()
+        .and_then(|Query(query)| requested_servings(query.servings.as_deref()));
+    let page = match requested {
+        Some(servings) if servings != recipe.servings => Show::scaled(recipe, servings),
+        _ => Show::new(recipe),
+    };
+    Ok(Html(page.render()?))
 }
 
 /// The recipe form page, with a message next to each invalid field.
@@ -482,6 +546,38 @@ mod tests {
             ),
         ] {
             assert_eq!(fetch_message(&error), expected, "{error}");
+        }
+    }
+
+    #[test]
+    fn requested_servings_accepts_whole_numbers_from_1_to_999() {
+        for (raw, expected) in [("4", 4), (" 4 ", 4), ("999", 999)] {
+            assert_eq!(
+                requested_servings(Some(raw)).map(Servings::get),
+                Some(expected),
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn requested_servings_rejects_anything_else() {
+        assert_eq!(requested_servings(None), None);
+        for raw in ["", "0", "abc", "1.5", "-1", "+4", "1000", "99999999999"] {
+            assert_eq!(requested_servings(Some(raw)), None, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn format_factor_is_whole_or_has_two_decimals_with_a_comma() {
+        for (from, to, expected) in [
+            (6, 4, "0,67"),
+            (2, 4, "2"),
+            (2, 3, "1,50"),
+            (4, 2, "0,50"),
+            (999, 1, "0,00"),
+        ] {
+            assert_eq!(format_factor(from, to), expected, "{from} → {to}");
         }
     }
 }
