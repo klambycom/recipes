@@ -190,6 +190,23 @@ async fn ranks_the_results() {
 }
 
 #[sqlx::test]
+async fn ranks_a_compound_ending_first() {
+    let pool = pool().await;
+    for name in ["Mjölkchoklad", "Mjölblandning rågsikt", "Vetemjöl"] {
+        insert(&pool, name, None).await;
+    }
+
+    // A first word ending with "mjöl" (group 2) comes before names
+    // starting with it (group 3).
+    assert_eq!(
+        search(&pool, "mjöl").await,
+        ["Vetemjöl", "Mjölkchoklad", "Mjölblandning rågsikt"]
+    );
+
+    pool.close().await;
+}
+
+#[sqlx::test]
 async fn leaves_out_removed_foods() {
     let pool = pool_with_foods().await;
     sqlx::query("UPDATE food SET removed_at = '2026-12-14T00:00:00Z' WHERE name = 'Mjölkchoklad'")
@@ -346,6 +363,32 @@ async fn the_committed_snapshot_ranks_mjolk_first() {
     let first = foods.first().expect("no foods found for \"mjölk\"");
     let first_word = first.name.split_whitespace().next().unwrap();
     assert_eq!(first_word, "Mjölk", "{:?}", names(&foods));
+
+    pool.close().await;
+}
+
+#[sqlx::test]
+async fn the_committed_snapshot_ranks_compound_endings() {
+    let pool = pool().await;
+    sync_livsmedelsverket(&pool, LIVSMEDELSVERKET_SNAPSHOT)
+        .await
+        .unwrap();
+
+    let flours = names(&search_foods(&pool, "mjöl", 10).await.unwrap());
+    assert!(flours.iter().any(|name| name == "Vetemjöl"), "{flours:?}");
+
+    // "Gris" has fewer than 2 characters before "ris", so it isn't a
+    // compound ending.
+    let rice = names(&search_foods(&pool, "ris", 1000).await.unwrap());
+    let havreris = rice
+        .iter()
+        .position(|name| name == "Havreris kokt m. salt")
+        .unwrap_or_else(|| panic!("no \"Havreris kokt m. salt\" in {rice:?}"));
+    let first_gris = rice
+        .iter()
+        .position(|name| name.starts_with("Gris"))
+        .unwrap_or_else(|| panic!("no \"Gris …\" in {rice:?}"));
+    assert!(havreris < first_gris, "{rice:?}");
 
     pool.close().await;
 }
