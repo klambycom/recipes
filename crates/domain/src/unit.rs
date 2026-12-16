@@ -30,14 +30,16 @@ impl FoodUnitId {
 }
 
 /// A food unit's name, such as "burk" or "stor burk": trimmed, inner
-/// whitespace collapsed to single spaces, without a trailing `.`, 1 to 30
-/// characters, and not `g`, `hg` or `kg` in any case.
+/// whitespace collapsed to single spaces, without trailing `.`, 1 to 30
+/// characters, and not `g`, `hg` or `kg` in any case. Normalizing a valid
+/// name again gives the same name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitName(String);
 
 impl UnitName {
-    /// Normalizes and validates the name. One trailing `.` is removed, so
-    /// "msk." gives "msk".
+    /// Normalizes and validates the name. Trailing `.` and whitespace are
+    /// removed until none is left, so "msk." gives "msk" and "st.." gives
+    /// "st".
     ///
     /// # Errors
     ///
@@ -46,7 +48,7 @@ impl UnitName {
     /// are, and [`UnitNameError::BuiltIn`] for `g`, `hg` or `kg`.
     pub fn new(name: &str) -> Result<Self, UnitNameError> {
         let collapsed = name.split_whitespace().collect::<Vec<_>>().join(" ");
-        let name = collapsed.strip_suffix('.').unwrap_or(&collapsed).trim_end();
+        let name = collapsed.trim_end_matches(['.', ' ']);
         if name.is_empty() {
             return Err(UnitNameError::Empty);
         }
@@ -135,18 +137,35 @@ mod tests {
     }
 
     #[test]
-    fn unit_name_removes_one_trailing_dot() {
+    fn unit_name_removes_trailing_dots_and_whitespace() {
         assert_eq!(name("msk."), Ok("msk".to_owned()));
         assert_eq!(name(" msk. "), Ok("msk".to_owned()));
         assert_eq!(name("msk ."), Ok("msk".to_owned()));
-        assert_eq!(name("st.."), Ok("st.".to_owned()));
+        assert_eq!(name("st.."), Ok("st".to_owned()));
+        assert_eq!(name("a . ."), Ok("a".to_owned()));
+        assert_eq!(name("st. . "), Ok("st".to_owned()));
         assert_eq!(name("ca. st"), Ok("ca. st".to_owned()));
     }
 
     #[test]
     fn unit_name_rejects_empty_names() {
-        for text in ["", "   ", "\t\n", ".", " . "] {
+        for text in ["", "   ", "\t\n", ".", " . ", "..", ". . ."] {
             assert_eq!(name(text), Err(UnitNameError::Empty), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn unit_name_normalized_twice_is_the_same() {
+        for text in [
+            "st..",
+            "a . .",
+            " msk. ",
+            "  stor \t  burk.\n",
+            "ca. st",
+            "1/2 dl.",
+        ] {
+            let once = UnitName::new(text).unwrap();
+            assert_eq!(UnitName::new(once.as_str()), Ok(once.clone()), "{text:?}");
         }
     }
 

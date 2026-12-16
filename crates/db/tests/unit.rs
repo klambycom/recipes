@@ -131,6 +131,30 @@ async fn adding_a_duplicate_name_without_case_fails() {
 }
 
 #[sqlx::test]
+async fn a_cleaned_name_reads_back_unchanged() {
+    let pool = pool().await;
+    let food = insert_food(&pool, "Ägg").await;
+    add(&pool, food, "st..", 55.0).await;
+    add(&pool, food, "a . .", 10.0).await;
+
+    assert_eq!(
+        units(&pool, food).await,
+        owned(&[("a", 10.0), ("st", 55.0)])
+    );
+    for cleaned in ["st", "a"] {
+        let err = add_food_unit(&pool, food, &name(cleaned), grams(1.0))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, Error::DuplicateUnitName { .. }),
+            "{cleaned}: {err:?}"
+        );
+    }
+
+    pool.close().await;
+}
+
+#[sqlx::test]
 async fn the_same_name_on_another_food_is_allowed() {
     let pool = pool().await;
     let tomatoes = insert_food(&pool, "Krossade tomater").await;
