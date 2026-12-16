@@ -194,7 +194,7 @@ impl From<NutrientTotals> for Totals {
 }
 
 impl Show {
-    fn new(recipe: &Recipe) -> Self {
+    fn new(recipe: &Recipe, archived: bool) -> Self {
         let times = [
             ("Prep", recipe.times.prep_minutes()),
             ("Cook", recipe.times.cook_minutes()),
@@ -229,18 +229,18 @@ impl Show {
                     .map(|s| (s.section(), s.text().to_owned())),
             ),
             nutrition: Nutrition::new(recipe),
-            archived: false,
+            archived,
         }
     }
 
     /// The page for the recipe scaled to `servings`, with a note that says
     /// so. See [`scale`].
-    fn scaled(recipe: &Recipe, servings: Servings) -> Self {
+    fn scaled(recipe: &Recipe, servings: Servings, archived: bool) -> Self {
         let from = recipe.servings.get();
         Self {
             scaled_from: Some(from),
             factor: Some(format_factor(from, servings.get())),
-            ..Self::new(&scale(recipe, servings))
+            ..Self::new(&scale(recipe, servings), archived)
         }
     }
 }
@@ -319,11 +319,11 @@ pub async fn show(
     let requested = query
         .ok()
         .and_then(|Query(query)| requested_servings(query.servings.as_deref()));
-    let mut page = match requested {
-        Some(servings) if servings != recipe.servings => Show::scaled(recipe, servings),
-        _ => Show::new(recipe),
+    let archived = stored.archived_at.is_some();
+    let page = match requested {
+        Some(servings) if servings != recipe.servings => Show::scaled(recipe, servings, archived),
+        _ => Show::new(recipe, archived),
     };
-    page.archived = stored.archived_at.is_some();
     Ok(Html(page.render()?))
 }
 
