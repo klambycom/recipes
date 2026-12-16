@@ -8,10 +8,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use recipe_domain::food::{Food, FoodId, search_words};
-use recipe_domain::recipe::{Ingredient, Recipe, RecipeId};
+use recipe_domain::quantity::parse_quantity;
+use recipe_domain::recipe::{Grams, Ingredient, Recipe, RecipeId};
+use recipe_domain::unit::{FoodUnit, KnownUnit, resolve_unit};
 use serde::Deserialize;
 
 use crate::error::AppError;
+use crate::foods::parse_food_id;
 use crate::ingredient_match::{parse_grams, search_guess};
 use crate::recipe_form::{format_grams, format_kcal};
 use crate::recipes::{Group, Nutrition, food_label, groups, parse_id};
@@ -19,6 +22,9 @@ use crate::routes::AppState;
 
 /// How many foods a search in the editor shows, besides the stored match.
 const SEARCH_LIMIT: usize = 10;
+
+/// The units every food has, as offered in the editor (ADR 0011).
+const BUILT_IN_UNITS: [&str; 3] = ["g", "hg", "kg"];
 
 /// Parses the position in an ingredient URL, like [`parse_id`]: a malformed
 /// or non-canonical position (`abc`, `-1`, `+1`, `01`) is a 404.
@@ -65,7 +71,7 @@ struct RowFragment {
 }
 
 /// The editor for one line: the food search, the found foods to choose from,
-/// and the grams.
+/// and the amount and unit.
 #[derive(Template)]
 #[template(path = "ingredients/editor.html")]
 struct Editor {
@@ -75,10 +81,129 @@ struct Editor {
     text: String,
     q: String,
     results: Results,
-    grams: String,
+    amount: Amount,
     matched: bool,
     food_error: Option<&'static str>,
-    grams_error: Option<&'static str>,
+}
+
+/// A known food with its units, chosen in the editor.
+struct ChosenFood {
+    id: FoodId,
+    units: Vec<FoodUnit>,
+}
+
+impl ChosenFood {
+    /// The food `id` with its units, or `None` for no food or an unknown
+    /// food. Removed foods count, since a line can still be matched to one.
+    async fn load(state: &AppState, id: Option<FoodId>) -> Result<Option<Self>, AppError> {
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        if recipe_db::get_food(&state.db, id).await?.is_none() {
+            return Ok(None);
+        }
+        let units = recipe_db::list_food_units(&state.db, id).await?;
+        Ok(Some(Self { id, units }))
+    }
+
+    /// The weight in grams of the unit chosen as `value` in the editor: a
+    /// built-in unit by name, or one of this food's units as `u<id>`.
+    /// `None` for anything else, such as a unit of another food or one
+    /// deleted meanwhile.
+    fn unit_grams(&self, value: &str) -> Option<f64> {
+        if BUILT_IN_UNITS.contains(&value) {
+            return resolve_unit(value, &[]).map(KnownUnit::grams);
+        }
+        let id = value.strip_prefix('u')?.parse::<i64>().ok()?;
+        self.units
+            .iter()
+            .find(|unit| unit.id.get() == id)
+            .map(|unit| unit.grams.get())
+    }
+}
+
+/// The editor's amount and unit fields, and the link to the chosen food's
+/// units. They are swapped when another food is chosen.
+struct Amount {
+    /// The chosen food, for the link to its page.
+    food_id: Option<i64>,
+    value: String,
+    units: Vec<UnitOption>,
+    value_error: Option<&'static str>,
+    unit_error: Option<&'static str>,
+}
+
+/// A unit in the editor's list. Its value is the name of a built-in unit,
+/// or `u<id>` for a food unit.
+struct UnitOption {
+    value: String,
+    name: String,
+    selected: bool,
+}
+
+/// How a food unit is chosen in the editor's list.
+fn unit_value(unit: &FoodUnit) -> String {
+    format!("u{}", unit.id.get())
+}
+
+impl Amount {
+    /// The fields with `g`, `hg`, `kg` and the units of `food`, the amount
+    /// `value`, and the unit `selected` selected, or `g` if the list doesn't
+    /// have it.
+    fn new(food: Option<&ChosenFood>, value: String, selected: &str) -> Self {
+        let units = food.map_or(&[][..], |food| food.units.as_slice());
+        let options: Vec<(String, String)> = BUILT_IN_UNITS
+            .iter()
+            .map(|&name| (name.to_owned(), name.to_owned()))
+            .chain(
+                units
+                    .iter()
+                    .map(|unit| (unit_value(unit), unit.name.as_str().to_owned())),
+            )
+            .collect();
+        let selected = if options.iter().any(|(value, _)| value == selected) {
+            selected
+        } else {
+            "g"
+        };
+        Self {
+            food_id: food.map(|food| food.id.get()),
+            value,
+            units: options
+                .into_iter()
+                .map(|(value, name)| UnitOption {
+                    selected: value == selected,
+                    value,
+                    name,
+                })
+                .collect(),
+            value_error: None,
+            unit_error: None,
+        }
+    }
+
+    /// The fields prefilled from the line: its amount and unit if the unit
+    /// is `g`, `hg`, `kg` or one of the food's units, otherwise no amount and
+    /// `g`.
+    fn prefilled(food: Option<&ChosenFood>, text: &str) -> Self {
+        let units = food.map_or(&[][..], |food| food.units.as_slice());
+        let guess = parse_quantity(text).and_then(|quantity| {
+            let unit = match resolve_unit(quantity.unit.as_deref()?, units)? {
+                KnownUnit::BuiltIn { name, .. } => name.to_owned(),
+                KnownUnit::Food(unit) => unit_value(unit),
+            };
+            Some((quantity.amount.to_string(), unit))
+        });
+        let (value, unit) = guess.unwrap_or_else(|| (String::new(), "g".to_owned()));
+        Self::new(food, value, &unit)
+    }
+}
+
+#[derive(Template)]
+#[template(path = "ingredients/amount.html")]
+struct AmountFragment {
+    position: u32,
+    amount: Amount,
 }
 
 /// The foods to choose from in the editor.
@@ -141,6 +266,9 @@ impl FoodOption {
 #[derive(Template)]
 #[template(path = "ingredients/results.html")]
 struct ResultsFragment {
+    /// The recipe id and position, for the URL of the amount fields.
+    id: i64,
+    position: u32,
     results: Results,
 }
 
@@ -148,6 +276,12 @@ struct ResultsFragment {
 pub struct Search {
     #[serde(default)]
     q: String,
+}
+
+#[derive(Deserialize)]
+pub struct AmountQuery {
+    #[serde(default)]
+    food_id: String,
 }
 
 async fn recipe(state: &AppState, id: &str) -> Result<Recipe, AppError> {
@@ -217,8 +351,9 @@ pub async fn row(
 
 /// `GET /recipes/{id}/ingredients/{position}/edit`: the editor, with the
 /// query guessed from the line and its results. A matched line starts with
-/// its food checked and its full stored grams, so saving it unchanged keeps
-/// them. A position past the end is a 404.
+/// its food checked and its full stored grams in `g`, so saving it unchanged
+/// keeps them. An unmatched line starts with no food, and the amount and
+/// unit prefilled from the line. A position past the end is a 404.
 pub async fn editor(
     State(state): State<AppState>,
     Path((id, position)): Path<(String, String)>,
@@ -228,6 +363,11 @@ pub async fn editor(
     let ingredient = ingredient_at(&recipe, position)?;
     let q = search_guess(ingredient.text());
     let stored = ingredient.food();
+    let chosen = ChosenFood::load(&state, stored.map(|(food, _)| food.id)).await?;
+    let amount = match stored {
+        Some((_, grams)) => Amount::new(chosen.as_ref(), grams.get().to_string(), "g"),
+        None => Amount::prefilled(None, ingredient.text()),
+    };
     let editor = Editor {
         id: recipe.id.get(),
         position,
@@ -235,9 +375,8 @@ pub async fn editor(
         results: Results::search(&state, &q, ingredient, stored.map(|(food, _)| food.id)).await?,
         q,
         matched: stored.is_some(),
-        grams: stored.map_or_default(|(_, grams)| grams.get().to_string()),
+        amount,
         food_error: None,
-        grams_error: None,
     };
     Ok(Html(editor.render()?))
 }
@@ -255,7 +394,31 @@ pub async fn foods(
     let ingredient = ingredient_at(&recipe, position)?;
     let stored = ingredient.food().map(|(food, _)| food.id);
     let fragment = ResultsFragment {
+        id: recipe.id.get(),
+        position,
         results: Results::search(&state, &search.q, ingredient, stored).await?,
+    };
+    Ok(Html(fragment.render()?))
+}
+
+/// `GET /recipes/{id}/ingredients/{position}/amount?food_id=…`: the
+/// editor's amount and unit fields for the chosen food, prefilled from the
+/// line, and the link to the food's units. A missing, malformed or unknown
+/// food gives only `g`, `hg` and `kg` and no link. A position past the end
+/// is a 404.
+pub async fn amount(
+    State(state): State<AppState>,
+    Path((id, position)): Path<(String, String)>,
+    Query(query): Query<AmountQuery>,
+) -> Result<Html<String>, AppError> {
+    let position = parse_position(&position)?;
+    let recipe = recipe(&state, &id).await?;
+    let ingredient = ingredient_at(&recipe, position)?;
+    let food = parse_food_id(&query.food_id).ok();
+    let chosen = ChosenFood::load(&state, food).await?;
+    let fragment = AmountFragment {
+        position,
+        amount: Amount::prefilled(chosen.as_ref(), ingredient.text()),
     };
     Ok(Html(fragment.render()?))
 }
@@ -269,7 +432,9 @@ pub struct SaveForm {
     #[serde(default)]
     food_id: String,
     #[serde(default)]
-    grams: String,
+    amount: String,
+    #[serde(default)]
+    unit: String,
     #[serde(default)]
     q: String,
 }
@@ -283,7 +448,38 @@ pub struct RemoveForm {
 }
 
 const CHOOSE_A_FOOD: &str = "Choose a food.";
-const INVALID_GRAMS: &str = "Grams must be a number greater than 0.";
+const INVALID_AMOUNT: &str = "Amount must be a number greater than 0.";
+const CHOOSE_A_UNIT: &str = "Choose a unit.";
+
+/// The first field of a save that is invalid.
+#[derive(Clone, Copy)]
+enum Invalid {
+    Food,
+    Amount,
+    Unit,
+}
+
+/// `amount` × `weight` rounded to 3 decimals, so 0,07 hg gives 7 and not
+/// 7.000000000000001. A product too large to round is kept as it is.
+fn grams(amount: Grams, weight: f64) -> Option<Grams> {
+    let product = amount.get() * weight;
+    let rounded = (product * 1000.0).round() / 1000.0;
+    let grams = if rounded.is_finite() {
+        rounded
+    } else {
+        product
+    };
+    Grams::new(grams).ok()
+}
+
+/// The grams of the typed amount in the chosen unit of `food`, or the first
+/// invalid field: the amount, then the unit, then the amount again if the
+/// grams aren't finite and greater than 0.
+fn checked_grams(form: &SaveForm, food: &ChosenFood) -> Result<Grams, Invalid> {
+    let amount = parse_grams(&form.amount).ok_or(Invalid::Amount)?;
+    let weight = food.unit_grams(&form.unit).ok_or(Invalid::Unit)?;
+    grams(amount, weight).ok_or(Invalid::Amount)
+}
 
 /// The row after a save or a remove, and the summary swapped out of band.
 #[derive(Template)]
@@ -320,42 +516,50 @@ async fn saved(state: &AppState, id: RecipeId, position: u32) -> Result<Response
     Ok(Html(fragment.render()?).into_response())
 }
 
-/// The editor again with 422, the query, its results and the typed grams.
+/// The editor again with 422 and the message for the invalid `field`: the
+/// query and its results with the chosen food checked, and the typed amount
+/// and unit in the list of the chosen food's units.
 async fn invalid(
     state: &AppState,
     recipe: &Recipe,
     position: u32,
     ingredient: &Ingredient,
     form: SaveForm,
-    food: Option<FoodId>,
-    errors: (Option<&'static str>, Option<&'static str>),
+    food: Option<&ChosenFood>,
+    field: Invalid,
 ) -> Result<Response, AppError> {
-    let (food_error, grams_error) = errors;
-    let mut results = Results::search(state, &form.q, ingredient, food).await?;
+    let checked = food.map(|food| food.id);
+    let mut results = Results::search(state, &form.q, ingredient, checked).await?;
+    let food_error = matches!(field, Invalid::Food).then_some(CHOOSE_A_FOOD);
     if food_error.is_some() {
         results.described_by = Some(format!("food-error-{position}"));
     }
+    let mut amount = Amount::new(food, form.amount, &form.unit);
+    amount.value_error = matches!(field, Invalid::Amount).then_some(INVALID_AMOUNT);
+    amount.unit_error = matches!(field, Invalid::Unit).then_some(CHOOSE_A_UNIT);
     let editor = Editor {
         id: recipe.id.get(),
         position,
         text: ingredient.text().to_owned(),
         results,
         q: form.q,
-        grams: form.grams,
+        amount,
         matched: ingredient.food().is_some(),
         food_error,
-        grams_error,
     };
     Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(editor.render()?)).into_response())
 }
 
 /// `POST /recipes/{id}/ingredients/{position}`: matches the line to the
-/// chosen food and grams, and returns its row and the new summary.
+/// chosen food with grams = amount × the unit's weight, and returns its row
+/// and the new summary.
 ///
 /// The checks come in this order: a malformed id or position, or an unknown
 /// recipe, is a 404. A line that is gone or has another text is a 409, so a
-/// stale page never matches the wrong line. No food, an unknown food or
-/// invalid grams give the editor again with 422.
+/// stale page never matches the wrong line. Then the first invalid field
+/// gives the editor again with 422: no food or an unknown food, then an
+/// invalid amount, then a unit that isn't `g`, `hg`, `kg` or one of the
+/// food's units, then an amount whose grams aren't finite and greater than 0.
 pub async fn save(
     State(state): State<AppState>,
     Path((id, position)): Path<(String, String)>,
@@ -372,13 +576,32 @@ pub async fn save(
     };
 
     let food = form.food_id.parse().ok().map(FoodId::new);
-    let grams = parse_grams(&form.grams);
-    let (Some(food), Some(grams)) = (food, grams) else {
-        let errors = (
-            food.is_none().then_some(CHOOSE_A_FOOD),
-            grams.is_none().then_some(INVALID_GRAMS),
-        );
-        return invalid(&state, &recipe, position, ingredient, form, food, errors).await;
+    let Some(chosen) = ChosenFood::load(&state, food).await? else {
+        return invalid(
+            &state,
+            &recipe,
+            position,
+            ingredient,
+            form,
+            None,
+            Invalid::Food,
+        )
+        .await;
+    };
+    let grams = match checked_grams(&form, &chosen) {
+        Ok(grams) => grams,
+        Err(field) => {
+            return invalid(
+                &state,
+                &recipe,
+                position,
+                ingredient,
+                form,
+                Some(&chosen),
+                field,
+            )
+            .await;
+        }
     };
 
     match recipe_db::set_ingredient_food(
@@ -386,22 +609,21 @@ pub async fn save(
         recipe.id,
         position,
         &form.text,
-        Some((food, grams)),
+        Some((chosen.id, grams)),
     )
     .await
     {
         Ok(()) => saved(&state, recipe.id, position).await,
         Err(recipe_db::Error::IngredientChanged { .. }) => changed(recipe.id),
         Err(recipe_db::Error::UnknownFood(_)) => {
-            let errors = (Some(CHOOSE_A_FOOD), None);
             invalid(
                 &state,
                 &recipe,
                 position,
                 ingredient,
                 form,
-                Some(food),
-                errors,
+                None,
+                Invalid::Food,
             )
             .await
         }

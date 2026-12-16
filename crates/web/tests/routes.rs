@@ -12,7 +12,7 @@ use recipe_domain::recipe::{
     Description, Grams, IngredientDraft, RecipeDraft, RecipeId, RecipeName, Servings, SourceUrl,
     Step, Times,
 };
-use recipe_domain::unit::UnitName;
+use recipe_domain::unit::{FoodUnitId, UnitName};
 use recipe_web::{AppState, VERSION, router};
 use tower::ServiceExt;
 
@@ -1032,13 +1032,10 @@ async fn ingredients_routes_return_404_for_unknown_recipe_or_malformed_position(
     }
 }
 
-/// The radio button of a food in the editor's results.
+/// The radio button of a food in the editor's results, after its `hx-get`.
 fn food_radio(food: FoodId, checked: bool) -> String {
     let checked = if checked { " checked" } else { "" };
-    format!(
-        r#"<input type="radio" name="food_id" value="{}"{checked}>"#,
-        food.get()
-    )
+    format!(r#"name="food_id" value="{}"{checked}>"#, food.get())
 }
 
 /// The URI of a line's results fragment for the query `q`.
@@ -1126,7 +1123,12 @@ async fn ingredient_editor_prefills_the_guess_and_its_results() {
             " Nötfärs <small>200 kcal · 20.0 g protein per 100 g</small></label>",
             &food_radio(organic, false),
             " Nötfärs ekologisk <small>210 kcal · 19.5 g protein per 100 g</small></label>",
-            r#"<input id="grams-1" name="grams" type="text" inputmode="decimal" autocomplete="off" value="">"#,
+            r#"<input id="amount-1" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500">"#,
+            r#"<select id="unit-1" name="unit">"#,
+            r#"<option value="g" selected>g</option>"#,
+            r#"<option value="hg">hg</option>"#,
+            r#"<option value="kg">kg</option>"#,
+            "</select>",
             r#"<button type="submit">Save</button>"#,
             &format!(
                 r#"<button type="button" class="secondary outline" hx-get="/recipes/{id}/ingredients/1" hx-target="closest li" hx-swap="outerHTML">Cancel</button>"#
@@ -1139,6 +1141,7 @@ async fn ingredient_editor_prefills_the_guess_and_its_results() {
     assert_lacks(&response, "Grädde");
     assert_lacks(&response, " checked");
     assert_lacks(&response, "Remove match");
+    assert_lacks(&response, "Units for this food");
 }
 
 #[tokio::test]
@@ -1154,6 +1157,8 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
         ingredient(None, "1 dl grädde", Some((cream, 100.0))),
     ];
     let id = create(&db, &draft).await;
+    // The line's unit isn't guessed: the stored grams are shown in `g`.
+    let dl = add_unit(&db, cream, "dl", 100.0).await;
 
     for (position, grams) in [(0, "12.04"), (1, "100")] {
         let uri = format!("/recipes/{id}/ingredients/{position}/edit");
@@ -1167,7 +1172,16 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
                 " Grädde <small>300 kcal · 2.0 g protein per 100 g</small></label>",
                 &food_radio(whipping, false),
                 &format!(
-                    r#"name="grams" type="text" inputmode="decimal" autocomplete="off" value="{grams}">"#
+                    r#"name="amount" type="text" inputmode="decimal" autocomplete="off" value="{grams}">"#
+                ),
+                r#"<option value="g" selected>g</option>"#,
+                r#"<option value="hg">hg</option>"#,
+                r#"<option value="kg">kg</option>"#,
+                &format!(r#"<option value="u{dl}">dl</option>"#),
+                "</select>",
+                &format!(
+                    r#"<a href="/foods/{}">Units for this food</a>"#,
+                    cream.get()
                 ),
                 &format!(
                     r#"<button type="button" class="secondary" hx-post="/recipes/{id}/ingredients/{position}/remove" hx-target="closest li" hx-swap="outerHTML">Remove match</button>"#
@@ -1204,7 +1218,7 @@ async fn ingredient_editor_with_an_empty_guess_has_no_results() {
         r#"<input id="food-search-0" type="search" name="q" value="" "#,
     );
     assert_lacks(&response, r#"type="radio""#);
-    assert_lacks(&response, "<fieldset>");
+    assert_lacks(&response, "<fieldset");
     assert_lacks(&response, "No foods found.");
 }
 
@@ -1265,7 +1279,7 @@ async fn food_results_fragment_shows_the_foods_for_a_query() {
     assert_in_order(
         &response,
         &[
-            "<fieldset>",
+            r##"<fieldset hx-target:inherited="#food-amount-0">"##,
             "<legend>Food</legend>",
             &food_radio(cream, false),
             " Grädde <small>300 kcal · 2.0 g protein per 100 g</small></label>",
@@ -1329,7 +1343,7 @@ async fn food_results_fragment_without_matches_says_so_only_after_a_search() {
         &response,
         r#"<p class="food-results-empty">No foods found.</p>"#,
     );
-    assert_lacks(&response, "<fieldset>");
+    assert_lacks(&response, "<fieldset");
 
     // No search runs when every word is shorter than 3 characters.
     for uri in [
@@ -1374,6 +1388,273 @@ async fn editor_and_results_past_the_end_return_404() {
     for uri in [
         format!("/recipes/{id}/ingredients/1/edit"),
         foods_uri(id, 1, "salt"),
+    ] {
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_fragment(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
+}
+
+#[tokio::test]
+async fn food_radios_get_the_amount_fields_for_their_food() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let flakes = insert_food(&db, "Flingsalt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![
+        ingredient(None, "1 tsk peppar", None),
+        ingredient(None, "1 tsk salt", Some((salt, 5.0))),
+    ];
+    let id = create(&db, &draft).await;
+    let radio = |food: FoodId, checked: &str| {
+        let food = food.get();
+        format!(
+            r#"<input type="radio" hx-get="/recipes/{id}/ingredients/1/amount?food_id={food}" name="food_id" value="{food}"{checked}>"#
+        )
+    };
+
+    for uri in [
+        format!("/recipes/{id}/ingredients/1/edit"),
+        foods_uri(id, 1, "salt"),
+    ] {
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_in_order(
+            &response,
+            &[
+                r##"<fieldset hx-target:inherited="#food-amount-1">"##,
+                &radio(salt, " checked"),
+                &radio(flakes, ""),
+                "</fieldset>",
+            ],
+        );
+    }
+
+    // The editor has the element the radios target.
+    let editor = send(
+        app(&db),
+        htmx_request(&format!("/recipes/{id}/ingredients/1/edit"), None),
+    )
+    .await;
+    assert_in_order(
+        &editor,
+        &[
+            "</fieldset>",
+            r#"<div id="food-amount-1">"#,
+            r#"<div class="ingredient-amount">"#,
+            r#"<button type="submit">Save</button>"#,
+        ],
+    );
+}
+
+/// The URI of a line's amount fragment for the food `food_id`.
+fn amount_uri(id: i64, position: u32, food_id: &str) -> String {
+    format!("/recipes/{id}/ingredients/{position}/amount?food_id={food_id}")
+}
+
+/// Checks the amount fragment's amount, its unit list, which unit is
+/// selected, and the link to the food page.
+#[track_caller]
+fn assert_amount_fields(
+    response: &TestResponse,
+    position: u32,
+    amount: &str,
+    units: &[(&str, &str)],
+    selected: &str,
+    food: Option<FoodId>,
+) {
+    let mut needles = vec![format!(
+        r#"<input id="amount-{position}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{amount}">"#
+    )];
+    needles.push(format!(r#"<select id="unit-{position}" name="unit">"#));
+    for (value, name) in units {
+        let attribute = if *value == selected { " selected" } else { "" };
+        needles.push(format!(
+            r#"<option value="{value}"{attribute}>{name}</option>"#
+        ));
+    }
+    needles.push("</select>".to_owned());
+    if let Some(food) = food {
+        needles.push(format!(
+            r#"<a href="/foods/{}">Units for this food</a>"#,
+            food.get()
+        ));
+    } else {
+        assert_lacks(response, "Units for this food");
+    }
+    let needles: Vec<&str> = needles.iter().map(String::as_str).collect();
+    assert_in_order(response, &needles);
+    assert_eq!(
+        response.body.matches("<option").count(),
+        units.len(),
+        "{}",
+        response.body
+    );
+    assert_eq!(response.body.matches(" selected").count(), 1);
+}
+
+const BUILT_IN: [(&str, &str); 3] = [("g", "g"), ("hg", "hg"), ("kg", "kg")];
+
+#[tokio::test]
+async fn amount_fragment_prefills_a_unit_of_the_food() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    let burk = add_unit(&db, tomatoes, "burk", 400.0).await;
+    let dl = add_unit(&db, tomatoes, "dl", 102.5).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![
+        ingredient(None, "2 burk krossade tomater", None),
+        ingredient(None, "1,5 Dl. krossade tomater", None),
+    ];
+    let id = create(&db, &draft).await;
+    let food_id = tomatoes.get().to_string();
+    let (burk, dl) = (format!("u{burk}"), format!("u{dl}"));
+    let units = [
+        BUILT_IN[0],
+        BUILT_IN[1],
+        BUILT_IN[2],
+        (burk.as_str(), "burk"),
+        (dl.as_str(), "dl"),
+    ];
+
+    for (position, amount, selected) in [(0, "2", &burk), (1, "1.5", &dl)] {
+        let uri = amount_uri(id, position, &food_id);
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+        assert_fragment(&response);
+        assert!(
+            response
+                .body
+                .starts_with(r#"<div class="ingredient-amount">"#),
+            "{}",
+            response.body
+        );
+        assert_amount_fields(
+            &response,
+            position,
+            amount,
+            &units,
+            selected,
+            Some(tomatoes),
+        );
+        assert_lacks(&response, "<form");
+        assert_lacks(&response, "<li");
+    }
+}
+
+#[tokio::test]
+async fn amount_fragment_prefills_built_in_units_for_any_food() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "500 g nötfärs", None),
+        ingredient(None, "ca 1,5 KG nötfärs", None),
+        ingredient(None, "½ hg nötfärs", None),
+    ];
+    let id = create(&db, &draft).await;
+    let food_id = beef.get().to_string();
+
+    for (position, amount, selected) in [(0, "500", "g"), (1, "1.5", "kg"), (2, "0.5", "hg")] {
+        let response = send(
+            app(&db),
+            htmx_request(&amount_uri(id, position, &food_id), None),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_amount_fields(&response, position, amount, &BUILT_IN, selected, Some(beef));
+    }
+}
+
+#[tokio::test]
+async fn amount_fragment_without_a_known_unit_leaves_the_amount_empty() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    let burk = add_unit(&db, tomatoes, "burk", 400.0).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![
+        ingredient(None, "2 burkar krossade tomater", None),
+        ingredient(None, "krossade tomater", None),
+        ingredient(None, "2", None),
+    ];
+    let id = create(&db, &draft).await;
+    let food_id = tomatoes.get().to_string();
+    let burk = format!("u{burk}");
+    let units = [
+        BUILT_IN[0],
+        BUILT_IN[1],
+        BUILT_IN[2],
+        (burk.as_str(), "burk"),
+    ];
+
+    for position in 0..3 {
+        let response = send(
+            app(&db),
+            htmx_request(&amount_uri(id, position, &food_id), None),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_amount_fields(&response, position, "", &units, "g", Some(tomatoes));
+    }
+}
+
+#[tokio::test]
+async fn amount_fragment_without_a_known_food_has_only_built_in_units() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    add_unit(&db, tomatoes, "burk", 400.0).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![
+        ingredient(None, "2 burk krossade tomater", None),
+        ingredient(None, "500 g krossade tomater", None),
+    ];
+    let id = create(&db, &draft).await;
+    let unknown = (tomatoes.get() + 1).to_string();
+    let padded = format!("0{}", tomatoes.get());
+
+    for query in ["", "?food_id=", "?food_id=abc", "?food_id=-1"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain([format!("?food_id={unknown}"), format!("?food_id={padded}")])
+    {
+        for (position, amount, selected) in [(0, "", "g"), (1, "500", "g")] {
+            let uri = format!("/recipes/{id}/ingredients/{position}/amount{query}");
+            let response = send(app(&db), htmx_request(&uri, None)).await;
+
+            assert_eq!(response.status, StatusCode::OK, "{uri}");
+            assert_amount_fields(&response, position, amount, &BUILT_IN, selected, None);
+        }
+    }
+
+    // Without htmx, the fragment is returned too.
+    let response = get(app(&db), &amount_uri(id, 1, "")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_amount_fields(&response, 1, "500", &BUILT_IN, "g", None);
+}
+
+#[tokio::test]
+async fn amount_fragment_returns_404_for_unknown_recipe_or_position() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", None)];
+    let id = create(&db, &draft).await;
+    let food_id = salt.get().to_string();
+
+    for uri in [
+        amount_uri(999, 0, &food_id),
+        amount_uri(id, 1, &food_id),
+        format!("/recipes/0{id}/ingredients/0/amount?food_id={food_id}"),
+        format!("/recipes/{id}/ingredients/abc/amount?food_id={food_id}"),
+        format!("/recipes/{id}/ingredients/01/amount?food_id={food_id}"),
     ] {
         let response = send(app(&db), htmx_request(&uri, None)).await;
 
@@ -1446,7 +1727,8 @@ async fn saving_a_match_returns_the_row_and_the_summary() {
             &[
                 ("text", "500 g nötfärs"),
                 ("food_id", &beef_id),
-                ("grams", "500"),
+                ("amount", "500"),
+                ("unit", "g"),
                 ("q", "nötfärs"),
             ],
         ),
@@ -1509,7 +1791,8 @@ async fn saving_changes_only_the_line_at_its_position() {
             &[
                 ("text", " 1 tsk salt\r\n"),
                 ("food_id", &flakes_id),
-                ("grams", " 4,5 "),
+                ("amount", " 4,5 "),
+                ("unit", "g"),
                 ("q", "salt"),
             ],
         ),
@@ -1545,7 +1828,8 @@ async fn removing_a_match_returns_the_unmatched_row_and_the_summary() {
     let fields = [
         ("text", "1 tsk salt"),
         ("food_id", salt_id.as_str()),
-        ("grams", "5"),
+        ("amount", "5"),
+        ("unit", "g"),
     ];
 
     let response = send(app(&db), htmx_post(&uri, &fields)).await;
@@ -1609,7 +1893,8 @@ async fn editor_buttons_post_to_save_and_remove() {
             &[
                 ("text", "1 tsk salt"),
                 ("food_id", &salt_id),
-                ("grams", "6"),
+                ("amount", "6"),
+                ("unit", "g"),
             ],
         ),
     )
@@ -1635,19 +1920,22 @@ async fn saving_without_a_food_shows_the_editor_again() {
     for fields in [
         vec![
             ("text", "500 g nötfärs"),
-            ("grams", "500,5"),
+            ("amount", "500,5"),
+            ("unit", "g"),
             ("q", "nötfärs"),
         ],
         vec![
             ("text", "500 g nötfärs"),
             ("food_id", ""),
-            ("grams", "500,5"),
+            ("amount", "500,5"),
+            ("unit", "g"),
             ("q", "nötfärs"),
         ],
         vec![
             ("text", "500 g nötfärs"),
             ("food_id", "abc"),
-            ("grams", "500,5"),
+            ("amount", "500,5"),
+            ("unit", "g"),
             ("q", "nötfärs"),
         ],
     ] {
@@ -1672,22 +1960,26 @@ async fn saving_without_a_food_shows_the_editor_again() {
             &[
                 r#"<input id="food-search-0" type="search" name="q" value="nötfärs" "#,
                 r#"<input type="hidden" name="text" value="500 g nötfärs">"#,
-                r#"<fieldset aria-describedby="food-error-0">"#,
+                r##"<fieldset hx-target:inherited="#food-amount-0" aria-describedby="food-error-0">"##,
                 &food_radio(beef, false),
                 &food_radio(organic, false),
                 "</fieldset>",
                 r#"<small id="food-error-0" class="form-errors food-error">Choose a food.</small>"#,
-                r#"<input id="grams-0" name="grams" type="text" inputmode="decimal" autocomplete="off" value="500,5">"#,
+                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500,5">"#,
+                r#"<select id="unit-0" name="unit">"#,
+                r#"<option value="g" selected>g</option>"#,
+                "</select>",
             ],
         );
         assert_lacks(&response, " checked");
-        assert_lacks(&response, "Grams must be");
+        assert_lacks(&response, "Amount must be");
+        assert_lacks(&response, "Units for this food");
         assert_eq!(stored_match(&db, id, 0).await, None);
     }
 }
 
 #[tokio::test]
-async fn saving_invalid_grams_shows_the_editor_again() {
+async fn saving_an_invalid_amount_shows_the_editor_again() {
     let db = database().await;
     let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
     let whipping = insert_food(&db, "Vispgrädde", [340.0, 2.1, 3.0, 36.0]).await;
@@ -1697,7 +1989,10 @@ async fn saving_invalid_grams_shows_the_editor_again() {
     let uri = format!("/recipes/{id}/ingredients/0");
     let whipping_id = whipping.get().to_string();
 
-    for grams in ["", "0", "-1", "abc", "NaN", "inf"] {
+    let dl = add_unit(&db, whipping, "dl", 100.0).await;
+    let dl_value = format!("u{dl}");
+
+    for amount in ["", "0", "-1", "abc", "NaN", "inf", "0,000001"] {
         let response = send(
             app(&db),
             htmx_post(
@@ -1705,50 +2000,93 @@ async fn saving_invalid_grams_shows_the_editor_again() {
                 &[
                     ("text", "2 dl grädde"),
                     ("food_id", &whipping_id),
-                    ("grams", grams),
+                    ("amount", amount),
+                    ("unit", &dl_value),
                     ("q", "grädde"),
                 ],
             ),
         )
         .await;
 
-        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{grams}");
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{amount}"
+        );
         // The stored food stays first, and the posted food stays checked.
         assert_in_order(
             &response,
             &[
                 r#"name="q" value="grädde" "#,
-                "<fieldset>",
+                r##"<fieldset hx-target:inherited="#food-amount-0">"##,
                 &food_radio(cream, false),
                 &food_radio(whipping, true),
                 &format!(
-                    r#"<input id="grams-0" name="grams" type="text" inputmode="decimal" autocomplete="off" value="{grams}" aria-invalid="true" aria-describedby="grams-error-0">"#
+                    r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{amount}" aria-invalid="true" aria-describedby="amount-error-0">"#
                 ),
-                r#"<small id="grams-error-0">Grams must be a number greater than 0.</small>"#,
+                r#"<small id="amount-error-0">Amount must be a number greater than 0.</small>"#,
+                r#"<select id="unit-0" name="unit">"#,
+                &format!(r#"<option value="{dl_value}" selected>dl</option>"#),
+                &format!(r#"<a href="/foods/{whipping_id}">Units for this food</a>"#),
                 ">Remove match</button>",
             ],
         );
         assert_lacks(&response, "Choose a food.");
+        assert_lacks(&response, "Choose a unit.");
         assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
     }
 
-    // No food and invalid grams show both messages.
+    // An amount whose grams overflow is invalid too.
     let response = send(
         app(&db),
-        htmx_post(&uri, &[("text", "2 dl grädde"), ("grams", "x"), ("q", "")]),
+        htmx_post(
+            &uri,
+            &[
+                ("text", "2 dl grädde"),
+                ("food_id", &whipping_id),
+                ("amount", "1e306"),
+                ("unit", "kg"),
+                ("q", "grädde"),
+            ],
+        ),
     )
     .await;
     assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_in_order(
         &response,
         &[
-            r#"<fieldset aria-describedby="food-error-0">"#,
-            &food_radio(cream, false),
-            "Choose a food.",
-            r#"value="x" aria-invalid="true""#,
-            "Grams must be a number greater than 0.",
+            r#"value="1e306" aria-invalid="true""#,
+            "Amount must be a number greater than 0.",
+            r#"<option value="kg" selected>kg</option>"#,
         ],
     );
+    assert_eq!(stored_match(&db, id, 0).await, Some((cream, 200.0)));
+
+    // No food and an invalid amount: the first check wins.
+    let response = send(
+        app(&db),
+        htmx_post(
+            &uri,
+            &[
+                ("text", "2 dl grädde"),
+                ("amount", "x"),
+                ("unit", "g"),
+                ("q", ""),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            r##"<fieldset hx-target:inherited="#food-amount-0" aria-describedby="food-error-0">"##,
+            &food_radio(cream, false),
+            "Choose a food.",
+            r#"autocomplete="off" value="x">"#,
+        ],
+    );
+    assert_lacks(&response, "Amount must be");
 }
 
 #[tokio::test]
@@ -1767,7 +2105,8 @@ async fn saving_an_unknown_food_shows_the_editor_again() {
             &[
                 ("text", "500 g nötfärs"),
                 ("food_id", &unknown),
-                ("grams", "500"),
+                ("amount", "500"),
+                ("unit", "g"),
                 ("q", "nötfärs"),
             ],
         ),
@@ -1781,13 +2120,182 @@ async fn saving_an_unknown_food_shows_the_editor_again() {
         &[
             r#"<li class="ingredient-editor">"#,
             r#"name="q" value="nötfärs" "#,
-            r#"<fieldset aria-describedby="food-error-0">"#,
+            r##"<fieldset hx-target:inherited="#food-amount-0" aria-describedby="food-error-0">"##,
             &food_radio(beef, false),
             "Choose a food.",
             r#"autocomplete="off" value="500">"#,
         ],
     );
     assert_lacks(&response, " checked");
+    assert_eq!(stored_match(&db, id, 0).await, None);
+}
+
+#[tokio::test]
+async fn saving_with_a_unit_stores_amount_times_its_weight() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    let burk = add_unit(&db, tomatoes, "burk", 400.0).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(None, "2 burk krossade tomater", None)];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0");
+    let food_id = tomatoes.get().to_string();
+    let burk = format!("u{burk}");
+
+    for (amount, unit, grams, shown) in [
+        ("2", burk.as_str(), 800.0, "800"),
+        ("1,5", burk.as_str(), 600.0, "600"),
+        ("0.5", "kg", 500.0, "500"),
+        // Rounded to 3 decimals: 0.07 × 100 is 7.000000000000001.
+        ("0,07", "hg", 7.0, "7"),
+        ("12,5", "g", 12.5, "12.5"),
+    ] {
+        let response = send(
+            app(&db),
+            htmx_post(
+                &uri,
+                &[
+                    ("text", "2 burk krossade tomater"),
+                    ("food_id", &food_id),
+                    ("amount", amount),
+                    ("unit", unit),
+                    ("q", "krossade tomater"),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::OK, "{amount} {unit}");
+        assert_contains(
+            &response,
+            &format!(r#"<small class="ingredient-food">Krossade tomater · {shown} g</small>"#),
+        );
+        assert_eq!(
+            stored_match(&db, id, 0).await,
+            Some((tomatoes, grams)),
+            "{amount} {unit}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn saving_a_unit_the_food_doesnt_have_shows_the_editor_again() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    let passata = insert_food(&db, "Passerade tomater", [30.0, 1.4, 5.0, 0.2]).await;
+    let burk = add_unit(&db, tomatoes, "burk", 400.0).await;
+    let paket = add_unit(&db, passata, "paket", 500.0).await;
+    let deleted = add_unit(&db, passata, "dl", 100.0).await;
+    recipe_db::delete_food_unit(&db, passata, FoodUnitId::new(deleted))
+        .await
+        .unwrap();
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(None, "2 burk tomater", Some((tomatoes, 800.0)))];
+    let id = create(&db, &draft).await;
+    let uri = format!("/recipes/{id}/ingredients/0");
+    let passata_id = passata.get().to_string();
+    let (burk, paket, deleted) = (
+        format!("u{burk}"),
+        format!("u{paket}"),
+        format!("u{deleted}"),
+    );
+
+    // A unit of another food: the list still belonged to the stored food
+    // when the user checked another one after a new search.
+    for unit in [
+        burk.as_str(),
+        &deleted,
+        "",
+        "u",
+        "uabc",
+        "burk",
+        "G",
+        "gram",
+    ] {
+        let response = send(
+            app(&db),
+            htmx_post(
+                &uri,
+                &[
+                    ("text", "2 burk tomater"),
+                    ("food_id", &passata_id),
+                    ("amount", "2"),
+                    ("unit", unit),
+                    ("q", "tomater"),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{unit:?}"
+        );
+        assert_fragment(&response);
+        // The editor comes back with the checked food's units.
+        assert_in_order(
+            &response,
+            &[
+                &food_radio(tomatoes, false),
+                &food_radio(passata, true),
+                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="2">"#,
+                r#"<select id="unit-0" name="unit" aria-invalid="true" aria-describedby="unit-error-0">"#,
+                r#"<option value="g" selected>g</option>"#,
+                r#"<option value="hg">hg</option>"#,
+                r#"<option value="kg">kg</option>"#,
+                &format!(r#"<option value="{paket}">paket</option>"#),
+                "</select>",
+                r#"<small id="unit-error-0">Choose a unit.</small>"#,
+                &format!(r#"<a href="/foods/{passata_id}">Units for this food</a>"#),
+            ],
+        );
+        assert_lacks(&response, ">burk</option>");
+        assert_lacks(&response, "Choose a food.");
+        assert_lacks(&response, "Amount must be");
+        assert_eq!(stored_match(&db, id, 0).await, Some((tomatoes, 800.0)));
+    }
+}
+
+#[tokio::test]
+async fn saving_an_unknown_food_with_a_food_unit_asks_for_a_food() {
+    let db = database().await;
+    let tomatoes = insert_food(&db, "Krossade tomater", [24.0, 1.2, 3.5, 0.24]).await;
+    let burk = add_unit(&db, tomatoes, "burk", 400.0).await;
+    let mut draft = draft("Sås", 4);
+    draft.ingredients = vec![ingredient(None, "2 burk krossade tomater", None)];
+    let id = create(&db, &draft).await;
+    let unknown = (tomatoes.get() + 1).to_string();
+    let burk = format!("u{burk}");
+
+    let response = send(
+        app(&db),
+        htmx_post(
+            &format!("/recipes/{id}/ingredients/0"),
+            &[
+                ("text", "2 burk krossade tomater"),
+                ("food_id", &unknown),
+                ("amount", "abc"),
+                ("unit", &burk),
+                ("q", "krossade tomater"),
+            ],
+        ),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            &food_radio(tomatoes, false),
+            "Choose a food.",
+            r#"autocomplete="off" value="abc">"#,
+            r#"<option value="g" selected>g</option>"#,
+        ],
+    );
+    assert_lacks(&response, "Choose a unit.");
+    assert_lacks(&response, "Amount must be");
+    assert_lacks(&response, "Units for this food");
     assert_eq!(stored_match(&db, id, 0).await, None);
 }
 
@@ -1808,12 +2316,19 @@ async fn saving_or_removing_a_changed_line_returns_409() {
             vec![
                 ("text", "2 tsk salt"),
                 ("food_id", &salt_id),
-                ("grams", "6"),
+                ("amount", "6"),
+                ("unit", "g"),
             ],
         ),
         // A stale line wins over invalid fields.
-        (&save, vec![("text", "2 tsk salt"), ("grams", "abc")]),
-        (&save, vec![("food_id", &salt_id), ("grams", "6")]),
+        (
+            &save,
+            vec![("text", "2 tsk salt"), ("amount", "abc"), ("unit", "g")],
+        ),
+        (
+            &save,
+            vec![("food_id", &salt_id), ("amount", "6"), ("unit", "g")],
+        ),
         (&remove, vec![("text", "2 tsk salt")]),
         (&remove, vec![]),
     ] {
@@ -1843,7 +2358,8 @@ async fn saving_or_removing_past_the_end_returns_409() {
             vec![
                 ("text", "1 tsk salt"),
                 ("food_id", &salt_id),
-                ("grams", "6"),
+                ("amount", "6"),
+                ("unit", "g"),
             ],
         ),
         (
@@ -1869,7 +2385,8 @@ async fn saving_or_removing_returns_404_for_unknown_recipe_or_malformed_position
     let fields = [
         ("text", "1 tsk salt"),
         ("food_id", &salt_id),
-        ("grams", "5"),
+        ("amount", "5"),
+        ("unit", "g"),
     ];
 
     for uri in [

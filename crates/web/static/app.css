@@ -147,6 +147,17 @@ ul.ingredient-rows > li.ingredient-editor {
   margin-bottom: var(--pico-spacing);
 }
 
+/* The amount and its unit side by side, even on narrow phones. */
+.ingredient-amount {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--pico-spacing);
+}
+
+.ingredient-units-link {
+  margin-bottom: var(--pico-spacing);
+}
+
 /* Shown over a row when the recipe changed since the page was loaded. */
 .ingredient-changed p {
   margin-bottom: 0;

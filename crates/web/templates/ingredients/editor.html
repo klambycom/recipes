@@ -12,11 +12,9 @@
     {% if let Some(message) = food_error %}
     <small id="food-error-{{ position }}" class="form-errors food-error">{{ message }}</small>
     {% endif %}
-    <label for="grams-{{ position }}">Grams</label>
-    <input id="grams-{{ position }}" name="grams" type="text" inputmode="decimal" autocomplete="off" value="{{ grams }}"{% if grams_error.is_some() %} aria-invalid="true" aria-describedby="grams-error-{{ position }}"{% endif %}>
-    {% if let Some(message) = grams_error %}
-    <small id="grams-error-{{ position }}">{{ message }}</small>
-    {% endif %}
+    <div id="food-amount-{{ position }}">
+      {% include "ingredients/amount.html" %}
+    </div>
     <div class="form-actions">
       <button type="submit">Save</button>
       {% if matched %}

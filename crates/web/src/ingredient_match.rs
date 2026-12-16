@@ -36,9 +36,9 @@ fn is_unit(word: &str) -> bool {
     word == "ca" || UNITS.contains(&word.as_str())
 }
 
-/// Parses the grams field. Accepts `,` or `.` as the decimal point and
-/// surrounding spaces. Gives `None` unless the value is finite and greater
-/// than 0.
+/// Parses a weight in grams, or the amount in the matching editor. Accepts
+/// `,` or `.` as the decimal point and surrounding spaces. Gives `None`
+/// unless the value is finite and greater than 0.
 #[must_use]
 pub fn parse_grams(text: &str) -> Option<Grams> {
     let grams = text.trim().replacen(',', ".", 1).parse::<f64>().ok()?;
