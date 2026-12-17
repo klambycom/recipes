@@ -82,7 +82,7 @@ pub async fn serve(Path(path): Path<String>, headers: HeaderMap) -> Response {
 /// Whether an `If-None-Match` header matches `etag`. The header can be a
 /// comma-separated list or `*`, and uses weak comparison: a `W/` prefix is
 /// ignored on both sides.
-fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
     let etag = etag.trim_start_matches("W/");
     headers
         .get_all(header::IF_NONE_MATCH)

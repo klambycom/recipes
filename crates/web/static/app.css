@@ -104,6 +104,31 @@ nav {
   grid-area: steps;
 }
 
+/* With an image, the image comes first on phones. It is shown at 4:3, so a
+   portrait photo is cropped in the middle. */
+.recipe-layout.has-image {
+  grid-template-areas:
+    "image"
+    "head"
+    "ingredients"
+    "steps";
+}
+
+.recipe-image {
+  grid-area: image;
+  margin: 0 0 var(--pico-spacing);
+}
+
+.recipe-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
+}
+
 /* The name, with room for the actions menu beside it. */
 .recipe-head h1 {
   margin: 0 3rem calc(var(--pico-spacing) / 2) 0;
@@ -578,6 +603,16 @@ article.recipe-nutrition .nutrition-note {
 
   .recipe-steps {
     grid-area: right;
+  }
+
+  /* With an image, the image and the ingredients card fill the left
+     column, and the head is at the top of the right column, above the
+     steps. The head's row is only as tall as the head. */
+  .recipe-layout.has-image {
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "left head"
+      "left right";
   }
 
   .recipe-ingredients {

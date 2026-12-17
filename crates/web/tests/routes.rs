@@ -1090,6 +1090,7 @@ async fn active_recipe_page_has_the_archive_button_and_no_notice() {
             RECIPE_MENU_BUTTON,
             &format!(r#"<li><a href="/recipes/{id}/edit">Edit</a></li>"#),
             &format!(r#"<li><a href="/recipes/{id}/ingredients">Match ingredients</a></li>"#),
+            &image_menu_item(id, "Add image"),
             &archive_form(id),
             r#"<button class="menu-item">Archive</button>"#,
             "</ul>",
@@ -1191,12 +1192,281 @@ async fn archived_recipe_page_has_the_notice_with_restore_and_no_archive_button(
                 RECIPE_MENU_BUTTON,
                 &format!(r#"<li><a href="/recipes/{id}/edit">Edit</a></li>"#),
                 &format!(r#"<li><a href="/recipes/{id}/ingredients">Match ingredients</a></li>"#),
+                &image_menu_item(id, "Add image"),
                 "</ul>",
                 "</details>",
             ],
         );
         assert_lacks(&response, &archive_form(id));
         assert_lacks(&response, ">Archive</button>");
+    }
+}
+
+fn image_menu_item(id: i64, label: &str) -> String {
+    format!(r#"<li><a href="/recipes/{id}/image/edit">{label}</a></li>"#)
+}
+
+/// A recipe's image URL with the given hash.
+fn image_src(id: i64, hash: &str) -> String {
+    format!("/recipes/{id}/image?v={hash}")
+}
+
+fn image_figure(id: i64, hash: &str, width: u32, height: u32) -> String {
+    format!(
+        r#"<figure class="recipe-image">
+      <img src="{}" alt="" width="{width}" height="{height}">
+    </figure>"#,
+        image_src(id, hash)
+    )
+}
+
+const IMAGE_LAYOUT: &str = r#"<div class="recipe-layout has-image">"#;
+const PLAIN_LAYOUT: &str = r#"<div class="recipe-layout">"#;
+
+/// Bytes that stand in for a JPEG; the image route serves whatever is
+/// stored. Not valid UTF-8, like a real JPEG.
+const JPEG: &[u8] = b"\xFF\xD8\xFF\xE0 not really a jpeg \xFF\xD9";
+const HASH: &str = "0123456789abcdef";
+
+async fn set_image(db: &SqlitePool, id: i64, jpeg: &[u8], size: (u32, u32), hash: &str) {
+    recipe_db::set_recipe_image(db, RecipeId::new(id), jpeg, size.0, size.1, hash)
+        .await
+        .unwrap();
+}
+
+struct BytesResponse {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Vec<u8>,
+}
+
+impl BytesResponse {
+    #[track_caller]
+    fn header(&self, name: &header::HeaderName) -> &str {
+        self.headers
+            .get(name)
+            .unwrap_or_else(|| panic!("missing {name} header"))
+            .to_str()
+            .unwrap()
+    }
+}
+
+/// Sends the request and keeps the body as bytes, for responses that
+/// aren't text.
+async fn send_bytes(app: Router, request: Request<Body>) -> BytesResponse {
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    BytesResponse {
+        status,
+        headers,
+        body: body.to_vec(),
+    }
+}
+
+async fn get_image(app: Router, uri: &str, if_none_match: Option<&str>) -> BytesResponse {
+    let mut request = Request::get(uri);
+    if let Some(etag) = if_none_match {
+        request = request.header(header::IF_NONE_MATCH, etag);
+    }
+    send_bytes(app, request.body(Body::empty()).unwrap()).await
+}
+
+const IMMUTABLE: &str = "private, max-age=31536000, immutable";
+
+#[tokio::test]
+async fn recipe_page_with_an_image_uses_the_image_layout() {
+    let db = database().await;
+    let mut draft = draft("Pasta", 4);
+    draft.ingredients = vec![ingredient(None, "400 g pasta", None)];
+    let id = create(&db, &draft).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    for uri in [
+        format!("/recipes/{id}"),
+        format!("/recipes/{id}?servings=2"),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_in_order(
+            &response,
+            &[
+                IMAGE_LAYOUT,
+                // The head stays first, so screen readers and the Tab key
+                // reach the name and the menu before the image.
+                r#"<header class="recipe-head">"#,
+                "<h1>Pasta</h1>",
+                &image_menu_item(id, "Change image"),
+                "</header>",
+                r#"<div class="recipe-col recipe-col-left">"#,
+                &image_figure(id, HASH, 1200, 900),
+                r#"<section id="recipe-ingredients" class="recipe-ingredients">"#,
+                r#"<section class="recipe-steps">"#,
+            ],
+        );
+        assert_lacks(&response, PLAIN_LAYOUT);
+        assert_lacks(&response, "Add image");
+        assert_eq!(response.body.matches("<img ").count(), 1, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn recipe_page_without_an_image_uses_the_plain_layout() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, PLAIN_LAYOUT);
+    assert_contains(&response, &image_menu_item(id, "Add image"));
+    for absent in [
+        "has-image",
+        "recipe-image",
+        "<img ",
+        "/image?v=",
+        "Change image",
+    ] {
+        assert_lacks(&response, absent);
+    }
+}
+
+#[tokio::test]
+async fn archived_recipe_page_shows_its_image_and_change_image() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    set_image(&db, id, JPEG, (800, 600), HASH).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            ARCHIVED_NOTICE,
+            IMAGE_LAYOUT,
+            &image_menu_item(id, "Change image"),
+            &image_figure(id, HASH, 800, 600),
+        ],
+    );
+    let image = get_image(app(&db), &image_src(id, HASH), None).await;
+    assert_eq!(image.status, StatusCode::OK);
+    assert_eq!(image.body, JPEG);
+}
+
+#[tokio::test]
+async fn recipe_page_follows_a_new_or_removed_image() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+    let replaced = "fedcba9876543210";
+    set_image(&db, id, b"\xFF\xD8 other", (900, 1200), replaced).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&response, &image_figure(id, replaced, 900, 1200));
+    assert_lacks(&response, &image_src(id, HASH));
+
+    recipe_db::remove_recipe_image(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&response, PLAIN_LAYOUT);
+    assert_contains(&response, &image_menu_item(id, "Add image"));
+    assert_lacks(&response, "<img ");
+    let image = get_image(app(&db), &image_src(id, replaced), None).await;
+    assert_eq!(image.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn image_with_the_current_hash_is_cached_for_a_year() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    let response = get_image(app(&db), &image_src(id, HASH), None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CONTENT_TYPE), "image/jpeg");
+    assert_eq!(response.header(&header::CACHE_CONTROL), IMMUTABLE);
+    assert_eq!(response.header(&header::ETAG), format!("\"{HASH}\""));
+    assert_eq!(response.body, JPEG);
+}
+
+#[tokio::test]
+async fn image_without_or_with_another_hash_is_revalidated() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    for uri in [
+        format!("/recipes/{id}/image"),
+        image_src(id, "fedcba9876543210"),
+        image_src(id, ""),
+        image_src(id, "0123456789ABCDEF"),
+        format!("/recipes/{id}/image?v={HASH}&v={HASH}"),
+        format!("/recipes/{id}/image?w={HASH}"),
+    ] {
+        let response = get_image(app(&db), &uri, None).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(response.header(&header::CONTENT_TYPE), "image/jpeg");
+        assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache", "{uri}");
+        assert_eq!(response.header(&header::ETAG), format!("\"{HASH}\""));
+        assert_eq!(response.body, JPEG, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn image_matching_if_none_match_is_not_modified() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+    let etag = format!("\"{HASH}\"");
+
+    for (uri, cache_control) in [
+        (image_src(id, HASH), IMMUTABLE),
+        (format!("/recipes/{id}/image"), "no-cache"),
+    ] {
+        for if_none_match in [etag.clone(), format!("W/{etag}"), format!("\"x\", {etag}")] {
+            let response = get_image(app(&db), &uri, Some(&if_none_match)).await;
+
+            assert_eq!(response.status, StatusCode::NOT_MODIFIED, "{if_none_match}");
+            assert_eq!(response.header(&header::ETAG), etag);
+            assert_eq!(response.header(&header::CACHE_CONTROL), cache_control);
+            assert_eq!(response.body, b"");
+        }
+    }
+
+    let response = get_image(app(&db), &image_src(id, HASH), Some("\"fedcba9876543210\"")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, JPEG);
+}
+
+#[tokio::test]
+async fn image_of_a_missing_recipe_or_image_is_404() {
+    let db = database().await;
+    let without = create(&db, &draft("Utan bild", 4)).await;
+    let with = create(&db, &draft("Med bild", 4)).await;
+    set_image(&db, with, JPEG, (1200, 900), HASH).await;
+
+    for uri in [
+        format!("/recipes/{without}/image"),
+        image_src(without, HASH),
+        image_src(999, HASH),
+        format!("/recipes/0{with}/image"),
+        format!("/recipes/+{with}/image"),
+        "/recipes/abc/image".to_owned(),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
     }
 }
 

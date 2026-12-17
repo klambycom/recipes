@@ -7,6 +7,7 @@ use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
+use recipe_db::ImageInfo;
 use recipe_domain::recipe::{
     Ingredient, NutrientTotals, Recipe, RecipeId, RecipeSummary, Servings, nutrition, scale,
 };
@@ -14,6 +15,7 @@ use recipe_import::{FetchError, ImportedRecipe, Limits};
 use serde::Deserialize;
 
 use crate::error::{self, AppError};
+use crate::images::image_url;
 use crate::ingredient_match::format_weight;
 use crate::recipe_form::{
     FieldErrors, RecipeForm, form_from_import, format_grams, format_kcal, format_minutes,
@@ -110,6 +112,26 @@ struct Show {
     /// Whether the recipe is archived: the page then has a notice with a
     /// Restore button, and the menu has no Archive item.
     archived: bool,
+    /// The recipe's image: the page then uses the image layout, and the
+    /// menu says "Change image" instead of "Add image".
+    image: Option<ImageView>,
+}
+
+/// The image on the recipe page.
+struct ImageView {
+    src: String,
+    width: u32,
+    height: u32,
+}
+
+impl ImageView {
+    fn new(id: RecipeId, image: &ImageInfo) -> Self {
+        Self {
+            src: image_url(id.get(), &image.hash),
+            width: image.width,
+            height: image.height,
+        }
+    }
 }
 
 /// An ingredient line on the recipe page.
@@ -200,7 +222,7 @@ impl From<NutrientTotals> for Totals {
 }
 
 impl Show {
-    fn new(recipe: &Recipe, archived: bool) -> Self {
+    fn new(recipe: &Recipe, archived: bool, image: Option<&ImageInfo>) -> Self {
         let times = [
             ("Prep", recipe.times.prep_minutes()),
             ("Cook", recipe.times.cook_minutes()),
@@ -242,15 +264,21 @@ impl Show {
             ),
             nutrition: Nutrition::new(recipe),
             archived,
+            image: image.map(|image| ImageView::new(recipe.id, image)),
         }
     }
 
     /// The page for the recipe scaled to `servings`, with a note that says
     /// so. See [`scale`].
-    fn scaled(recipe: &Recipe, servings: Servings, archived: bool) -> Self {
+    fn scaled(
+        recipe: &Recipe,
+        servings: Servings,
+        archived: bool,
+        image: Option<&ImageInfo>,
+    ) -> Self {
         Self {
             scaled_from: Some(recipe.servings.get()),
-            ..Self::new(&scale(recipe, servings), archived)
+            ..Self::new(&scale(recipe, servings), archived, image)
         }
     }
 
@@ -346,9 +374,12 @@ pub async fn show(
         .ok()
         .and_then(|Query(query)| requested_servings(query.servings.as_deref()));
     let archived = stored.archived_at.is_some();
+    let image = stored.image.as_ref();
     let page = match requested {
-        Some(servings) if servings != recipe.servings => Show::scaled(recipe, servings, archived),
-        _ => Show::new(recipe, archived),
+        Some(servings) if servings != recipe.servings => {
+            Show::scaled(recipe, servings, archived, image)
+        }
+        _ => Show::new(recipe, archived, image),
     };
     Ok(Html(page.render()?))
 }
