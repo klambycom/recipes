@@ -31,8 +31,10 @@ pub const MAX_SIDE: u32 = 1200;
 /// The JPEG quality of the stored image.
 pub const QUALITY: u8 = 80;
 
-/// The longest side the decoder accepts. A guard against decompression bombs
-/// next to [`MAX_PIXELS`]; any wider image is over the pixel limit in practice.
+/// The longest side the decoder accepts, a guard against decompression bombs
+/// next to [`MAX_PIXELS`]. A longer image is rejected as having too many
+/// pixels even when it is under [`MAX_PIXELS`], such as a 25 000 × 1 000
+/// panorama.
 const MAX_DECODE_SIDE: u32 = 20_000;
 
 /// The most memory the decoder may allocate: a [`MAX_PIXELS`] image with four

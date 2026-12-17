@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
-use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
+use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::{
     DynamicImage, GrayImage, ImageDecoder, ImageEncoder, ImageFormat, Luma, Rgb, RgbImage, Rgba,
@@ -200,19 +200,21 @@ fn drops_an_icc_profile_for_another_colour_space() {
 
 #[test]
 fn rejects_an_image_over_40_megapixels() {
-    // 8000 × 6000 = 48 MP. A PNG with only an IHDR chunk isn't enough: the
-    // PNG decoder reads up to the first IDAT chunk before it reports the size.
-    let image = DynamicImage::ImageLuma8(GrayImage::from_pixel(8000, 6000, Luma([128])));
-    let mut bytes = Vec::new();
-    image
-        .write_with_encoder(PngEncoder::new_with_quality(
-            &mut bytes,
-            CompressionType::Fast,
-            PngFilterType::NoFilter,
-        ))
-        .unwrap();
-
+    // A PNG claiming 10 000 × 5 000 (50 MP), with only the start of its pixel
+    // data: the size check runs before the pixels are decoded. The PNG decoder
+    // reads up to the first IDAT chunk before it reports the size.
+    let bytes = png_header(10_000, 5_000);
     assert!(matches!(process(&bytes), Err(ImageError::TooManyPixels)));
+}
+
+#[test]
+fn rejects_an_image_over_the_decoder_limits() {
+    // 25 000 × 1 is far under 40 MP but wider than the decoder accepts.
+    let image = DynamicImage::ImageLuma8(GrayImage::from_pixel(25_000, 1, Luma([128])));
+    assert!(matches!(
+        process(&png(&image)),
+        Err(ImageError::TooManyPixels)
+    ));
 }
 
 #[test]
@@ -237,4 +239,42 @@ fn rejects_a_jpeg_cut_off_in_its_headers() {
         process(&bytes[..20]),
         Err(ImageError::Unsupported)
     ));
+}
+
+/// A PNG signature, an 8-bit greyscale IHDR chunk and an IDAT chunk with the
+/// start of a zlib stream, enough for the decoder to report the size.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 0, 0, 0, 0]);
+
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    png_chunk(&mut bytes, *b"IHDR", &ihdr);
+    png_chunk(&mut bytes, *b"IDAT", &[0x78, 0x01]);
+    bytes
+}
+
+fn png_chunk(bytes: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    bytes.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+    let start = bytes.len();
+    bytes.extend_from_slice(&kind);
+    bytes.extend_from_slice(data);
+    let crc = crc32(&bytes[start..]);
+    bytes.extend_from_slice(&crc.to_be_bytes());
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }
