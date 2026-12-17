@@ -3,7 +3,8 @@
 //! [`process`] is pure: it takes the uploaded bytes and returns a new JPEG,
 //! with no IO. It accepts JPEG, PNG and WebP, detected from the bytes, and:
 //!
-//! - rejects images over [`MAX_PIXELS`], before decoding the pixels;
+//! - rejects images over [`MAX_PIXELS`], or over [`MAX_DECODED_BYTES`] once
+//!   decoded (16-bit images over 20 MP), before decoding the pixels;
 //! - applies the EXIF orientation, so phone photos come out upright;
 //! - flattens transparency onto white;
 //! - shrinks the image so its long side is at most [`MAX_SIDE`] pixels, with
@@ -37,9 +38,22 @@ pub const QUALITY: u8 = 80;
 /// panorama.
 const MAX_DECODE_SIDE: u32 = 20_000;
 
-/// The most memory the decoder may allocate: a [`MAX_PIXELS`] image with four
-/// 16-bit channels, plus some room for the decoder itself.
-const MAX_ALLOC: u64 = MAX_PIXELS * 8 + 64 * 1024 * 1024;
+/// The largest decoded image, in bytes: [`MAX_PIXELS`] with four 8-bit
+/// channels. An image with 16-bit channels is accepted only up to half as
+/// many pixels, so one upload stays at about 280 MB at most (a 40 MP RGBA
+/// image plus its flattened RGB copy).
+pub const MAX_DECODED_BYTES: u64 = MAX_PIXELS * 4;
+
+/// The most memory the decoder may allocate: a decoded image at
+/// [`MAX_DECODED_BYTES`], plus some room for the decoder's own buffers. In
+/// `image` 0.25, `DynamicImage::from_decoder` doesn't charge the decoded
+/// image against this limit (only `ImageReader::decode` does), so the check
+/// of `total_bytes` in [`process`] is what caps it; this limit still bounds
+/// what the decoders allocate themselves, such as the PNG decoder's row
+/// buffers and metadata chunks. The flattened copy is made after decoding,
+/// outside the limits, so a [`MAX_PIXELS`] 8-bit RGBA image and its copy
+/// still fit.
+const MAX_ALLOC: u64 = MAX_DECODED_BYTES + 64 * 1024 * 1024;
 
 /// A processed image, ready to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +68,8 @@ pub enum ImageError {
     /// Not a JPEG, PNG or WebP image, or one that can't be decoded.
     #[error("the image is not a JPEG, PNG or WebP image that can be decoded")]
     Unsupported,
-    /// Over [`MAX_PIXELS`], or over the decoder's limits.
+    /// Over [`MAX_PIXELS`], over [`MAX_DECODED_BYTES`] once decoded, or over
+    /// the decoder's limits.
     #[error("the image has too many pixels")]
     TooManyPixels,
     /// Encoding the JPEG failed. Not expected to happen: it writes to memory.
@@ -68,7 +83,7 @@ pub enum ImageError {
 ///
 /// [`ImageError::Unsupported`] for anything that isn't a decodable JPEG, PNG
 /// or WebP image, [`ImageError::TooManyPixels`] for an image over
-/// [`MAX_PIXELS`], and [`ImageError::Encode`] if encoding fails.
+/// [`MAX_PIXELS`] or [`MAX_DECODED_BYTES`], and [`ImageError::Encode`] if encoding fails.
 pub fn process(bytes: &[u8]) -> Result<Jpeg, ImageError> {
     let decoded = decode(bytes)?;
     let image = shrink(flatten(decoded.image));
@@ -106,6 +121,9 @@ fn decode(bytes: &[u8]) -> Result<Decoded, ImageError> {
         .map_err(|error| decode_error(&error))?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(ImageError::TooManyPixels);
+    }
+    if decoder.total_bytes() > MAX_DECODED_BYTES {
         return Err(ImageError::TooManyPixels);
     }
 

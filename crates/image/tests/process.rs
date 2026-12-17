@@ -203,8 +203,36 @@ fn rejects_an_image_over_40_megapixels() {
     // A PNG claiming 10 000 × 5 000 (50 MP), with only the start of its pixel
     // data: the size check runs before the pixels are decoded. The PNG decoder
     // reads up to the first IDAT chunk before it reports the size.
-    let bytes = png_header(10_000, 5_000);
+    let bytes = png_header(10_000, 5_000, 8, GREY);
     assert!(matches!(process(&bytes), Err(ImageError::TooManyPixels)));
+}
+
+#[test]
+fn rejects_a_16_bit_image_over_the_decoded_size() {
+    // 6 000 × 4 000 is 24 MP, under the pixel limit, but with four 16-bit
+    // channels it decodes to 192 MB, over the 160 MB cap.
+    let bytes = png_header(6_000, 4_000, 16, RGBA);
+    assert!(matches!(process(&bytes), Err(ImageError::TooManyPixels)));
+}
+
+#[test]
+fn passes_the_size_checks_at_the_decoded_size() {
+    // 5 000 × 4 000 with four 16-bit channels is exactly 160 MB: it passes
+    // the size checks and only fails because the pixel data is cut off.
+    let bytes = png_header(5_000, 4_000, 16, RGBA);
+    assert!(matches!(process(&bytes), Err(ImageError::Unsupported)));
+}
+
+#[test]
+fn accepts_a_16_bit_image_under_the_decoded_size() {
+    let image = DynamicImage::ImageRgba16(image::ImageBuffer::from_fn(30, 20, |x, y| {
+        let x = u16::try_from(x).unwrap();
+        let y = u16::try_from(y).unwrap();
+        Rgba([x * 2000, y * 3000, 40_000, u16::MAX])
+    }));
+    let jpeg = process(&png(&image)).unwrap();
+    assert_eq!((jpeg.width, jpeg.height), (30, 20));
+    decode(&jpeg);
 }
 
 #[test]
@@ -241,13 +269,16 @@ fn rejects_a_jpeg_cut_off_in_its_headers() {
     ));
 }
 
-/// A PNG signature, an 8-bit greyscale IHDR chunk and an IDAT chunk with the
-/// start of a zlib stream, enough for the decoder to report the size.
-fn png_header(width: u32, height: u32) -> Vec<u8> {
+const GREY: u8 = 0;
+const RGBA: u8 = 6;
+
+/// A PNG signature, an IHDR chunk and an IDAT chunk with the start of a zlib
+/// stream, enough for the decoder to report the size.
+fn png_header(width: u32, height: u32, bit_depth: u8, colour_type: u8) -> Vec<u8> {
     let mut ihdr = Vec::new();
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 0, 0, 0, 0]);
+    ihdr.extend_from_slice(&[bit_depth, colour_type, 0, 0, 0]);
 
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     png_chunk(&mut bytes, *b"IHDR", &ihdr);
