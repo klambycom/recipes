@@ -594,17 +594,25 @@ async fn recipe_page_shows_fields_sections_and_steps() {
     assert_contains(&response, "<h1>Köttbullar</h1>");
     assert_contains(
         &response,
-        r#"<p class="recipe-description">Klassiskt.
+        r#"<p class="recipe-lede">Klassiskt.
 &#60;b&#62;Gott&#60;/b&#62;</p>"#,
     );
+    assert_lacks(&response, "<b>Gott</b>");
     assert_contains(
         &response,
-        r#"<a href="https://example.com/kottbullar" rel="noopener noreferrer">Source</a>"#,
+        r#"<li><a href="https://example.com/kottbullar" rel="noopener noreferrer">Source ↗</a></li>"#,
     );
     assert_eq!(input_value(&response, "servings"), "4");
     assert_contains(&response, r#"<label for="servings">servings</label>"#);
-    assert_contains(&response, "<li>Prep 20 min</li>");
-    assert_contains(&response, "<li>Total 1 h</li>");
+    assert_in_order(
+        &response,
+        &[
+            r#"<ul class="recipe-facts">"#,
+            "<li>Prep <strong>20 min</strong></li>",
+            "<li>Total <strong>1 h</strong></li>",
+            "</ul>",
+        ],
+    );
     assert_lacks(&response, "<li>Cook ");
     assert_contains(
         &response,
@@ -614,25 +622,42 @@ async fn recipe_page_shows_fields_sections_and_steps() {
     assert_in_order(
         &response,
         &[
+            r#"<section class="recipe-ingredients">"#,
             "<h2>Ingredients</h2>",
             "<li>1 tsk salt</li>",
             "<h3>Sås</h3>",
             "<li>2 dl grädde</li>",
             "<li>1 msk soja</li>",
+            "</section>",
+            r#"<header class="recipe-head">"#,
+            "<h1>Köttbullar</h1>",
+            "</header>",
+            r#"<section class="recipe-steps">"#,
             "<h2>Steps</h2>",
-            r#"<ol start="1">"#,
-            "<li>Blanda färsen.</li>",
-            "<li>Rulla bullar.</li>",
+            r#"<ol class="recipe-step-list">"#,
+            &step_item(1, "Blanda färsen."),
+            &step_item(2, "Rulla bullar."),
             "</ol>",
             "<h3>Sås</h3>",
-            r#"<ol start="3">"#,
-            "<li>Koka upp grädden.</li>",
-            "<li>Smaka av.</li>",
+            r#"<ol class="recipe-step-list">"#,
+            &step_item(3, "Koka upp grädden."),
+            &step_item(4, "Smaka av."),
             "</ol>",
+            r#"<article id="recipe-nutrition" class="recipe-nutrition">"#,
             "<h2>Nutrition</h2>",
+            "</article>",
+            "</section>",
         ],
     );
-    assert_lacks(&response, r#"<ol start="2">"#);
+    assert_eq!(response.body.matches(r#"class="step-check""#).count(), 4);
+}
+
+/// A step on the recipe page: its numbered ring, which marks it done, and
+/// its text.
+fn step_item(number: usize, text: &str) -> String {
+    format!(
+        r#"<li><label class="step-check"><input type="checkbox" aria-label="Step {number} done"><span aria-hidden="true">{number}</span></label><p>{text}</p></li>"#
+    )
 }
 
 #[tokio::test]
@@ -676,20 +701,17 @@ async fn recipe_page_sets_lines_without_a_section_after_a_section_apart() {
             "</div>",
             "<h2>Steps</h2>",
             group,
-            r#"<ol start="1">"#,
-            "<li>Blanda färsen.</li>",
+            &step_item(1, "Blanda färsen."),
             "</ol>",
             "</div>",
             group,
             "<h3>Sås</h3>",
-            r#"<ol start="2">"#,
-            "<li>Koka upp grädden.</li>",
-            "<li>Smaka av.</li>",
+            &step_item(2, "Koka upp grädden."),
+            &step_item(3, "Smaka av."),
             "</ol>",
             "</div>",
             after_section,
-            r#"<ol start="4">"#,
-            "<li>Servera.</li>",
+            &step_item(4, "Servera."),
             "</ol>",
             "</div>",
             "<h2>Nutrition</h2>",
@@ -709,18 +731,91 @@ async fn recipe_page_without_optional_fields_leaves_them_out() {
     assert_eq!(input_value(&response, "servings"), "1");
     assert_contains(&response, r#"<label for="servings">serving</label>"#);
     for absent in [
-        "<li>Prep ",
-        "<li>Cook ",
-        "<li>Total ",
-        ">Source</a>",
-        "recipe-description",
+        "recipe-facts",
+        "Prep <strong>",
+        "Cook <strong>",
+        "Total <strong>",
+        "per serving</li>",
+        ">Source ↗</a>",
+        "recipe-lede",
+        "recipe-step-list",
+        "step-check",
     ] {
         assert_lacks(&response, absent);
     }
-    assert_contains(&response, "No ingredients yet.");
-    assert_contains(&response, "No steps yet.");
-    assert_contains(&response, "No ingredients are matched to foods yet.");
+    assert_in_order(
+        &response,
+        &[
+            "<h2>Ingredients</h2>",
+            "<p>No ingredients yet.</p>",
+            "<h2>Steps</h2>",
+            "<p>No steps yet.</p>",
+            r#"<article id="recipe-nutrition" class="recipe-nutrition">"#,
+            &format!(
+                r#"<p class="nutrition-note">No ingredients are matched to foods yet. <a href="/recipes/{id}/ingredients">Match ingredients</a></p>"#
+            ),
+            "</article>",
+        ],
+    );
     assert_lacks(&response, "<table");
+}
+
+#[tokio::test]
+async fn recipe_page_facts_row_shows_times_and_values_per_serving() {
+    let db = database().await;
+    let food = insert_food(&db, "Testmat", [123.0, 4.5, 6.7, 8.9]).await;
+    let mut both = draft("Båda", 3);
+    both.times = Times::new(Some(15), Some(45), Some(60)).unwrap();
+    both.ingredients = vec![ingredient(None, "200 g testmat", Some((food, 200.0)))];
+    let both = create(&db, &both).await;
+    let mut times_only = draft("Tider", 3);
+    times_only.times = Times::new(None, Some(30), None).unwrap();
+    times_only.ingredients = vec![ingredient(None, "salt", None)];
+    let times_only = create(&db, &times_only).await;
+    let mut nutrition_only = draft("Näring", 3);
+    nutrition_only.ingredients = vec![
+        ingredient(None, "200 g testmat", Some((food, 200.0))),
+        ingredient(None, "salt", None),
+    ];
+    let nutrition_only = create(&db, &nutrition_only).await;
+    let per_serving = r#"<li class="per-serving"><strong>82 kcal</strong> · <strong>3.0 g</strong> protein per serving</li>"#;
+
+    let response = get(app(&db), &format!("/recipes/{both}")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<h1>Båda</h1>",
+            r#"<ul class="recipe-facts">"#,
+            "<li>Prep <strong>15 min</strong></li>",
+            "<li>Cook <strong>45 min</strong></li>",
+            "<li>Total <strong>1 h</strong></li>",
+            per_serving,
+            "</ul>",
+            "</header>",
+        ],
+    );
+
+    let response = get(app(&db), &format!("/recipes/{times_only}")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            r#"<ul class="recipe-facts">"#,
+            "<li>Cook <strong>30 min</strong></li>",
+            "</ul>",
+        ],
+    );
+    assert_lacks(&response, "per serving</li>");
+
+    // No marker for incomplete totals: the nutrition card explains them.
+    let response = get(app(&db), &format!("/recipes/{nutrition_only}")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[r#"<ul class="recipe-facts">"#, per_serving, "</ul>"],
+    );
+    assert_lacks(&response, "Prep <strong>");
 }
 
 #[tokio::test]
@@ -745,9 +840,18 @@ async fn recipe_page_shows_nutrition_and_unmatched_note() {
     ] {
         assert_contains(&response, row);
     }
-    assert_contains(
+    assert_in_order(
         &response,
-        "1 of 2 ingredients aren't matched to a food, so the totals are incomplete.",
+        &[
+            r#"<article id="recipe-nutrition" class="recipe-nutrition">"#,
+            "<h2>Nutrition</h2>",
+            r#"<table class="nutrition">"#,
+            "</table>",
+            &format!(
+                r#"<p class="nutrition-note">1 of 2 ingredients aren't matched to a food, so the totals are incomplete. <a href="/recipes/{id}/ingredients">Match ingredients</a></p>"#
+            ),
+            "</article>",
+        ],
     );
     assert_lacks(&response, "No ingredients are matched");
 }
@@ -765,6 +869,7 @@ async fn recipe_page_with_all_ingredients_matched_has_no_note() {
     assert_eq!(response.status, StatusCode::OK);
     assert_contains(&response, "<td>100 kcal</td><td>100 kcal</td>");
     assert_lacks(&response, "aren't matched");
+    assert_lacks(&response, "nutrition-note");
 }
 
 #[tokio::test]
@@ -817,17 +922,24 @@ async fn active_recipe_page_has_the_archive_button_and_no_notice() {
     assert_in_order(
         &response,
         &[
-            r#"<ul class="recipe-actions">"#,
-            &format!(r#"<a href="/recipes/{id}/edit">Edit</a>"#),
-            &format!(r#"<a href="/recipes/{id}/ingredients">Match ingredients</a>"#),
+            "<h1>Aktiv</h1>",
+            RECIPE_MENU,
+            &format!(r#"<li><a href="/recipes/{id}/edit">Edit</a></li>"#),
+            &format!(r#"<li><a href="/recipes/{id}/ingredients">Match ingredients</a></li>"#),
             &archive_form(id),
-            r#"<button class="secondary outline">Archive</button>"#,
+            r#"<button class="menu-item">Archive</button>"#,
             "</ul>",
+            "</details>",
         ],
     );
+    // No source URL, no Source item.
+    assert_lacks(&response, "Source ↗");
     assert_lacks(&response, ARCHIVED_NOTICE);
     assert_lacks(&response, &restore_form(id));
 }
+
+const RECIPE_MENU: &str = r#"<details class="dropdown recipe-menu">
+        <summary role="button" class="secondary outline" aria-label="Recipe actions">⋯</summary>"#;
 
 #[tokio::test]
 async fn archived_recipe_page_has_the_notice_with_restore_and_no_archive_button() {
@@ -850,7 +962,13 @@ async fn archived_recipe_page_has_the_notice_with_restore_and_no_archive_button(
                 ARCHIVED_NOTICE,
                 &restore_form(id),
                 "<button>Restore</button>",
+                r#"<div class="recipe-layout">"#,
                 "<h1>Gammal</h1>",
+                RECIPE_MENU,
+                &format!(r#"<li><a href="/recipes/{id}/edit">Edit</a></li>"#),
+                &format!(r#"<li><a href="/recipes/{id}/ingredients">Match ingredients</a></li>"#),
+                "</ul>",
+                "</details>",
             ],
         );
         assert_lacks(&response, &archive_form(id));

@@ -38,20 +38,8 @@ nav {
   color: var(--pico-muted-color);
 }
 
-ul.recipe-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--pico-spacing);
-  padding: 0;
-  color: var(--pico-muted-color);
-}
-
-ul.recipe-meta li {
-  list-style: none;
-}
-
-/* The servings form in the meta list: a narrow input, its label and the
-   button on one line, even on narrow phones. */
+/* The servings form in the ingredients card: a narrow input, its label and
+   the button on one line, even on narrow phones. */
 .servings-form {
   display: flex;
   flex-wrap: wrap;
@@ -75,10 +63,6 @@ ul.recipe-meta li {
   color: var(--pico-muted-color);
 }
 
-.recipe-description {
-  white-space: pre-line;
-}
-
 /* Each section of ingredients or steps is its own block. Lines without a
    section after a section get a divider, so they don't read as part of it. */
 .recipe-group + .recipe-group {
@@ -90,27 +74,13 @@ ul.recipe-meta li {
   padding-top: var(--pico-spacing);
 }
 
-ul.recipe-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--pico-spacing);
-  padding: 0;
-}
-
-ul.recipe-actions li {
-  list-style: none;
-}
-
-/* The Archive and Restore buttons are small and have no margins, so they
-   line up with the links or the text beside them. */
-ul.recipe-actions form,
+/* The Restore button is small and has no margins, so it lines up with the
+   text beside it. */
 .archived-notice form,
 .archived-notice p {
   margin: 0;
 }
 
-ul.recipe-actions button,
 .archived-notice button {
   padding: calc(var(--pico-spacing) / 4) calc(var(--pico-spacing) / 2);
 }
@@ -127,6 +97,324 @@ ul.recipe-actions button,
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
   background: var(--pico-card-sectioning-background-color);
+}
+
+/* The recipe page. Phones: the name, description and facts, then the
+   ingredients card, the steps and the nutrition card. Desktop (1024 px and
+   up): the name spans both columns; below it the ingredients card on the
+   left and the steps on the right. */
+.recipe-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "head"
+    "ingredients"
+    "steps";
+}
+
+.recipe-col {
+  display: contents;
+}
+
+.recipe-head {
+  grid-area: head;
+  position: relative;
+}
+
+.recipe-ingredients {
+  grid-area: ingredients;
+}
+
+.recipe-steps {
+  grid-area: steps;
+}
+
+/* The name, with room for the actions menu beside it. */
+.recipe-head h1 {
+  margin: 0 3rem calc(var(--pico-spacing) / 2) 0;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.recipe-lede {
+  margin-bottom: var(--pico-spacing);
+  font-size: 1.15rem;
+  white-space: pre-line;
+}
+
+/* Times and per-serving values in one row, with dividers. */
+ul.recipe-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--pico-spacing) / 4) 0;
+  margin: 0 0 calc(var(--pico-spacing) * 1.5);
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+ul.recipe-facts li {
+  list-style: none;
+  margin: 0;
+  padding: 0 calc(var(--pico-spacing) * 0.75);
+  border-left: 1px solid var(--pico-muted-border-color);
+}
+
+ul.recipe-facts li:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+/* On phones the per-serving values get a line of their own. */
+ul.recipe-facts li.per-serving {
+  flex-basis: 100%;
+  padding-left: 0;
+  border-left: 0;
+}
+
+ul.recipe-facts strong {
+  color: var(--pico-color);
+  font-weight: 600;
+}
+
+/* The ⋯ menu at the top right of the head. Pico's dropdown rules need
+   `details.dropdown` in the selectors to be overridden. */
+details.dropdown.recipe-menu {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+}
+
+details.dropdown.recipe-menu > summary[role="button"] {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-top: 0.25rem;
+  padding: 0;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 50%;
+  background: none;
+  color: var(--pico-muted-color);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+details.dropdown.recipe-menu > summary[role="button"]:hover,
+details.dropdown.recipe-menu[open] > summary[role="button"] {
+  border-color: var(--pico-muted-color);
+  color: var(--pico-color);
+}
+
+details.dropdown.recipe-menu > summary[role="button"]::after {
+  display: none;
+}
+
+details.dropdown.recipe-menu > summary + ul {
+  left: auto;
+  right: 0;
+  width: auto;
+}
+
+details.dropdown.recipe-menu form {
+  margin: 0;
+}
+
+details.dropdown.recipe-menu button.menu-item {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pico-del-color);
+  font: inherit;
+  text-align: left;
+}
+
+/* The ingredients card. */
+.recipe-ingredients {
+  padding: var(--pico-spacing);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
+}
+
+.recipe-ingredients h2,
+.recipe-steps h2 {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+  font-size: 1.35rem;
+}
+
+.recipe-layout h3 {
+  margin: var(--pico-spacing) 0 calc(var(--pico-spacing) / 2);
+  padding-bottom: calc(var(--pico-spacing) / 3);
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  font-size: 1rem;
+}
+
+.recipe-ingredients ul {
+  margin: 0;
+  padding: 0;
+}
+
+.recipe-ingredients li {
+  list-style: none;
+  margin: 0;
+  padding: calc(var(--pico-spacing) / 4) 0;
+}
+
+.recipe-ingredients .ingredient-food {
+  font-size: 0.8rem;
+}
+
+/* Each step's number is a checkbox: ticking the ring marks the step done,
+   with a ✓ in a filled ring and muted text. A dotted line joins the rings
+   of a section. It works without a script, and resets on reload. */
+ol.recipe-step-list {
+  margin: 0;
+  padding: 0;
+}
+
+ol.recipe-step-list li {
+  position: relative;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: calc(var(--pico-spacing) * 0.75);
+  margin: 0;
+  padding: calc(var(--pico-spacing) * 0.9) 0;
+}
+
+ol.recipe-step-list li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: calc(1rem - 1px);
+  top: calc(var(--pico-spacing) * 0.9 + 2.25rem);
+  bottom: calc(var(--pico-spacing) * -0.9 + 0.25rem);
+  border-left: 3px dotted var(--pico-muted-color);
+  opacity: 0.45;
+}
+
+ol.recipe-step-list p {
+  margin: 0.2rem 0 0;
+  transition: color 0.2s;
+}
+
+ol.recipe-step-list li:has(input:checked) p {
+  color: var(--pico-muted-color);
+}
+
+.step-check {
+  position: relative;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+.step-check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.step-check span {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid var(--pico-muted-border-color);
+  border-radius: 50%;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--pico-muted-color);
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.step-check:hover span {
+  border-color: var(--pico-primary);
+}
+
+.step-check input:focus-visible + span {
+  outline: 2px solid var(--pico-primary-focus);
+  outline-offset: 2px;
+}
+
+.step-check input:checked + span {
+  border-color: var(--pico-primary-background);
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+  font-size: 0;
+}
+
+.step-check input:checked + span::before {
+  content: "✓";
+  font-size: 1rem;
+}
+
+/* Nutrition as a card under the steps. */
+article.recipe-nutrition {
+  margin-top: calc(var(--pico-spacing) * 2);
+}
+
+article.recipe-nutrition h2 {
+  font-size: 1.25rem;
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+article.recipe-nutrition table {
+  --pico-background-color: transparent;
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+article.recipe-nutrition .nutrition-note {
+  margin: 0;
+  font-size: 0.9em;
+}
+
+@media (min-width: 1024px) {
+  .recipe-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-areas:
+      "head head"
+      "left right";
+    gap: 0 calc(var(--pico-spacing) * 2.5);
+    align-items: start;
+  }
+
+  /* The left column stretches to the bottom, so the card can stick. */
+  .recipe-col-left {
+    display: block;
+    grid-area: left;
+    align-self: stretch;
+  }
+
+  .recipe-steps {
+    grid-area: right;
+  }
+
+  .recipe-ingredients {
+    position: sticky;
+    top: var(--pico-spacing);
+  }
+
+  ul.recipe-facts li.per-serving {
+    flex-basis: auto;
+  }
+
+  ul.recipe-facts li.per-serving:not(:first-child) {
+    padding-left: calc(var(--pico-spacing) * 0.75);
+    border-left: 1px solid var(--pico-muted-border-color);
+  }
+
+  .recipe-head h1 {
+    font-size: 2.5rem;
+  }
 }
 
 /* The matched food under an ingredient line. */

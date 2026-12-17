@@ -105,7 +105,7 @@ struct Show {
     /// `None` when no ingredient is matched to a food.
     nutrition: Option<Nutrition>,
     /// Whether the recipe is archived: the page then has a notice with a
-    /// Restore button instead of the Archive button.
+    /// Restore button, and the menu has no Archive item.
     archived: bool,
 }
 
@@ -242,6 +242,12 @@ impl Show {
             factor: Some(format_factor(from, servings.get())),
             ..Self::new(&scale(recipe, servings), archived)
         }
+    }
+
+    /// Whether the facts row under the name has anything to show: a time,
+    /// or the per-serving values when an ingredient is matched.
+    fn has_facts(&self) -> bool {
+        !self.times.is_empty() || self.nutrition.is_some()
     }
 }
 
