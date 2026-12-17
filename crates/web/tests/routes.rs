@@ -622,6 +622,11 @@ async fn recipe_page_shows_fields_sections_and_steps() {
     assert_in_order(
         &response,
         &[
+            // The head comes first, so screen readers and the Tab key reach
+            // the name and the menu before the ingredients.
+            r#"<header class="recipe-head">"#,
+            "<h1>Köttbullar</h1>",
+            "</header>",
             r#"<section class="recipe-ingredients">"#,
             "<h2>Ingredients</h2>",
             "<li>1 tsk salt</li>",
@@ -629,9 +634,6 @@ async fn recipe_page_shows_fields_sections_and_steps() {
             "<li>2 dl grädde</li>",
             "<li>1 msk soja</li>",
             "</section>",
-            r#"<header class="recipe-head">"#,
-            "<h1>Köttbullar</h1>",
-            "</header>",
             r#"<section class="recipe-steps">"#,
             "<h2>Steps</h2>",
             r#"<ol class="recipe-step-list">"#,
@@ -924,6 +926,7 @@ async fn active_recipe_page_has_the_archive_button_and_no_notice() {
         &[
             "<h1>Aktiv</h1>",
             RECIPE_MENU,
+            RECIPE_MENU_BUTTON,
             &format!(r#"<li><a href="/recipes/{id}/edit">Edit</a></li>"#),
             &format!(r#"<li><a href="/recipes/{id}/ingredients">Match ingredients</a></li>"#),
             &archive_form(id),
@@ -938,8 +941,10 @@ async fn active_recipe_page_has_the_archive_button_and_no_notice() {
     assert_lacks(&response, &restore_form(id));
 }
 
-const RECIPE_MENU: &str = r#"<details class="dropdown recipe-menu">
-        <summary role="button" class="secondary outline" aria-label="Recipe actions">⋯</summary>"#;
+const RECIPE_MENU: &str = r#"<details class="dropdown recipe-menu">"#;
+
+const RECIPE_MENU_BUTTON: &str =
+    r#"<summary role="button" class="secondary outline" aria-label="Recipe actions">⋯</summary>"#;
 
 #[tokio::test]
 async fn archived_recipe_page_has_the_notice_with_restore_and_no_archive_button() {
@@ -965,6 +970,7 @@ async fn archived_recipe_page_has_the_notice_with_restore_and_no_archive_button(
                 r#"<div class="recipe-layout">"#,
                 "<h1>Gammal</h1>",
                 RECIPE_MENU,
+                RECIPE_MENU_BUTTON,
                 &format!(r#"<li><a href="/recipes/{id}/edit">Edit</a></li>"#),
                 &format!(r#"<li><a href="/recipes/{id}/ingredients">Match ingredients</a></li>"#),
                 "</ul>",
