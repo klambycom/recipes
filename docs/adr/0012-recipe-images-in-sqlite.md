@@ -5,7 +5,7 @@
 
 ## Context
 
-Each recipe gets one optional photo, uploaded from a phone or a computer. The `recipe-image` crate turns an upload into one JPEG, at most 1200 px on the long side, of about 150–250 KB. With a few hundred recipes, all images together stay well under 100 MB. The app runs as one container with its SQLite database in one file on a volume (ADR 0003), and recipes are never deleted (ADR 0010). The images had to be stored somewhere, and the choice decides what the volume holds and how an image's bytes stay in step with its row.
+Each recipe gets one optional photo, uploaded from a phone or a computer. The `recipe-image` crate turns an upload into one JPEG, at most 1200 px on the long side, of about 150–250 KB. With a few hundred recipes, all images together stay well under 100 MB. The app runs as one container with its SQLite database in one file on a volume (ADR 0003), and recipes are never deleted (ADR 0010). The recipe images in https://github.com/klambycom/recipes/pull/21 had to decide where the images are stored, and the choice decides what the volume holds and how an image's bytes stay in step with its row.
 
 ## Decision
 
