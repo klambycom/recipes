@@ -16,6 +16,7 @@ askama.workspace = true
 axum.workspace = true
 recipe-db.workspace = true
 recipe-domain.workspace = true
+recipe-image.workspace = true
 recipe-import.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -26,6 +27,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
+image.workspace = true
 serde_json.workspace = true
 serde_urlencoded.workspace = true
 sqlx.workspace = true

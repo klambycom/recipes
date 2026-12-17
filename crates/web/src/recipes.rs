@@ -117,15 +117,15 @@ struct Show {
     image: Option<ImageView>,
 }
 
-/// The image on the recipe page.
-struct ImageView {
-    src: String,
-    width: u32,
-    height: u32,
+/// The image on the recipe page and the image page.
+pub(crate) struct ImageView {
+    pub(crate) src: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 impl ImageView {
-    fn new(id: RecipeId, image: &ImageInfo) -> Self {
+    pub(crate) fn new(id: RecipeId, image: &ImageInfo) -> Self {
         Self {
             src: image_url(id.get(), &image.hash),
             width: image.width,

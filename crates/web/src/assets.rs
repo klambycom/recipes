@@ -34,8 +34,9 @@ static ASSETS: [Asset; 4] = [
     asset!("recipe.js", "text/javascript; charset=utf-8"),
 ];
 
-/// 64-bit FNV-1a, evaluated at compile time for the `ETag`s.
-const fn fnv1a(bytes: &[u8]) -> u64 {
+/// 64-bit FNV-1a, evaluated at compile time for the `ETag`s, and at run time
+/// for the hash of a recipe image.
+pub(crate) const fn fnv1a(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut i = 0;
     while i < bytes.len() {

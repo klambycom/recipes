@@ -1489,6 +1489,479 @@ async fn image_of_a_missing_recipe_or_image_is_404() {
     }
 }
 
+const BOUNDARY: &str = "----recipe-app-test-boundary";
+
+/// One part of a `multipart/form-data` body: the field name, the file name
+/// (`None` for a plain field) and the content.
+type Part<'a> = (&'a str, Option<&'a str>, &'a [u8]);
+
+/// Builds a `multipart/form-data` body by hand, like a browser sends it.
+fn multipart_body(parts: &[Part<'_>]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, file_name, content) in parts {
+        body.extend_from_slice(format!("--{BOUNDARY}\r\n").as_bytes());
+        match file_name {
+            Some(file_name) => body.extend_from_slice(
+                format!(
+                    "Content-Disposition: form-data; name=\"{name}\"; filename=\"{file_name}\"\r\n\
+                     Content-Type: application/octet-stream\r\n\r\n"
+                )
+                .as_bytes(),
+            ),
+            None => body.extend_from_slice(
+                format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+            ),
+        }
+        body.extend_from_slice(content);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+async fn post_multipart(app: Router, uri: &str, parts: &[Part<'_>]) -> TestResponse {
+    let request = Request::post(uri)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .body(Body::from(multipart_body(parts)))
+        .unwrap();
+    send(app, request).await
+}
+
+/// Uploads the bytes as the image of recipe `id`, as `photo.jpg`.
+async fn upload_image(db: &SqlitePool, id: i64, bytes: &[u8]) -> TestResponse {
+    post_multipart(
+        app(db),
+        &format!("/recipes/{id}/image"),
+        &[("image", Some("photo.jpg"), bytes)],
+    )
+    .await
+}
+
+/// A one-colour JPEG made in the test.
+fn test_jpeg(width: u32, height: u32, colour: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(width, height, image::Rgb(colour));
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+        .encode_image(&image)
+        .unwrap();
+    bytes
+}
+
+/// The hash in the image URL on the recipe page, checked to be 16 lowercase
+/// hex digits.
+#[track_caller]
+fn shown_hash(response: &TestResponse, id: i64) -> String {
+    let prefix = format!(r#"<img src="/recipes/{id}/image?v="#);
+    let Some(at) = response.body.find(&prefix) else {
+        panic!("missing {prefix:?} in:\n{}", response.body);
+    };
+    let rest = &response.body[at + prefix.len()..];
+    let hash = &rest[..rest.find('"').unwrap()];
+    assert_eq!(hash.len(), 16, "{hash}");
+    assert!(
+        hash.bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+        "{hash}"
+    );
+    hash.to_owned()
+}
+
+#[track_caller]
+fn assert_redirects_to_recipe(response: &TestResponse, id: i64) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+    assert_eq!(
+        header(response, &header::LOCATION),
+        format!("/recipes/{id}")
+    );
+}
+
+#[tokio::test]
+async fn uploading_an_image_shows_it_on_the_recipe_page() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+
+    let response = upload_image(&db, id, &test_jpeg(40, 30, [200, 40, 40])).await;
+    assert_redirects_to_recipe(&response, id);
+
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, IMAGE_LAYOUT);
+    assert_contains(&page, &image_menu_item(id, "Change image"));
+    let first = shown_hash(&page, id);
+    assert_contains(&page, &image_figure(id, &first, 40, 30));
+    let image = get_image(app(&db), &image_src(id, &first), None).await;
+    assert_eq!(image.status, StatusCode::OK);
+    assert_eq!(image.header(&header::CACHE_CONTROL), IMMUTABLE);
+    assert!(image.body.starts_with(&[0xFF, 0xD8]));
+
+    // A different image replaces it, with a new URL.
+    let response = upload_image(&db, id, &test_jpeg(30, 40, [40, 40, 200])).await;
+    assert_redirects_to_recipe(&response, id);
+
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    let second = shown_hash(&page, id);
+    assert_ne!(second, first);
+    assert_contains(&page, &image_figure(id, &second, 30, 40));
+}
+
+#[tokio::test]
+async fn uploading_after_removing_gives_a_new_image_url() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+
+    upload_image(&db, id, &test_jpeg(40, 30, [200, 40, 40])).await;
+    let first = shown_hash(&get(app(&db), &format!("/recipes/{id}")).await, id);
+    let response = post_form(app(&db), &format!("/recipes/{id}/image/remove"), &[]).await;
+    assert_redirects_to_recipe(&response, id);
+    upload_image(&db, id, &test_jpeg(40, 30, [40, 200, 40])).await;
+    let second = shown_hash(&get(app(&db), &format!("/recipes/{id}")).await, id);
+
+    assert_ne!(second, first);
+}
+
+#[tokio::test]
+async fn removing_the_image_brings_back_the_plain_layout() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    upload_image(&db, id, &test_jpeg(40, 30, [200, 40, 40])).await;
+    let hash = shown_hash(&get(app(&db), &format!("/recipes/{id}")).await, id);
+
+    let response = post_form(app(&db), &format!("/recipes/{id}/image/remove"), &[]).await;
+
+    assert_redirects_to_recipe(&response, id);
+    let image = get_image(app(&db), &image_src(id, &hash), None).await;
+    assert_eq!(image.status, StatusCode::NOT_FOUND);
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, PLAIN_LAYOUT);
+    assert_contains(&page, &image_menu_item(id, "Add image"));
+    assert_lacks(&page, "<img ");
+
+    // Removing again, without an image, changes nothing.
+    let response = post_form(app(&db), &format!("/recipes/{id}/image/remove"), &[]).await;
+    assert_redirects_to_recipe(&response, id);
+}
+
+#[tokio::test]
+async fn image_routes_of_a_missing_recipe_are_404() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let jpeg = test_jpeg(40, 30, [200, 40, 40]);
+
+    for path in [
+        "999".to_owned(),
+        format!("0{id}"),
+        format!("+{id}"),
+        "abc".to_owned(),
+    ] {
+        let uri = format!("/recipes/{path}/image");
+        let responses = [
+            get(app(&db), &format!("{uri}/edit")).await,
+            post_multipart(app(&db), &uri, &[("image", Some("photo.jpg"), &jpeg)]).await,
+            // Not multipart: still 404, not the multipart rejection.
+            post_form(app(&db), &uri, &[("image", "photo.jpg")]).await,
+            send(app(&db), Request::post(&uri).body(Body::empty()).unwrap()).await,
+            post_form(app(&db), &format!("{uri}/remove"), &[]).await,
+        ];
+        for response in responses {
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+            assert_full_page(&response);
+        }
+    }
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, PLAIN_LAYOUT);
+}
+
+#[tokio::test]
+async fn uploading_without_multipart_is_400() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let uri = format!("/recipes/{id}/image");
+
+    for response in [
+        post_form(app(&db), &uri, &[("image", "photo.jpg")]).await,
+        send(app(&db), Request::post(&uri).body(Body::empty()).unwrap()).await,
+    ] {
+        assert_eq!(
+            response.status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            response.body
+        );
+    }
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, PLAIN_LAYOUT);
+}
+
+const IMAGE_FIELD: &str = r#"<input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" required>"#;
+const INVALID_IMAGE_FIELD: &str = r#"<input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" required aria-invalid="true" aria-describedby="image-error">"#;
+
+fn image_error(message: &str) -> String {
+    format!(r#"<small id="image-error" role="alert">{message}</small>"#)
+}
+
+fn upload_form(id: i64) -> String {
+    format!(r#"<form method="post" action="/recipes/{id}/image" enctype="multipart/form-data">"#)
+}
+
+fn remove_image_form(id: i64) -> String {
+    format!(r#"<form method="post" action="/recipes/{id}/image/remove">"#)
+}
+
+/// A PNG that claims to be `width` × `height` pixels: a signature, an 8-bit
+/// greyscale IHDR chunk and an IDAT chunk with only a zlib header. The `png`
+/// decoder reads up to the first IDAT before it reports the size.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 0, 0, 0, 0]);
+    png_chunk(&mut bytes, *b"IHDR", &ihdr);
+    png_chunk(&mut bytes, *b"IDAT", &[0x78, 0x01]);
+    bytes
+}
+
+fn png_chunk(bytes: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    bytes.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+    let start = bytes.len();
+    bytes.extend_from_slice(&kind);
+    bytes.extend_from_slice(data);
+    let crc = crc32(&bytes[start..]);
+    bytes.extend_from_slice(&crc.to_be_bytes());
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[tokio::test]
+async fn invalid_uploads_show_the_image_page_with_a_message() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let uri = format!("/recipes/{id}/image");
+    let gif = b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".as_slice();
+    let too_many_pixels = png_header(10_000, 5_000);
+
+    let cases: [(&[Part<'_>], &str); 7] = [
+        (&[], "Choose an image."),
+        (&[("note", None, b"hello")], "Choose an image."),
+        // A browser sends an empty part when no file is chosen.
+        (&[("image", Some(""), b"")], "Choose an image."),
+        (
+            &[("image", Some("photo.gif"), gif)],
+            "Use a JPEG, PNG or WebP image.",
+        ),
+        (
+            &[("image", Some("photo.png"), b"not an image at all")],
+            "Use a JPEG, PNG or WebP image.",
+        ),
+        (
+            &[("image", Some("photo.jpg"), b"\xFF\xD8\xFF\xE0\x00\x10JF")],
+            "Use a JPEG, PNG or WebP image.",
+        ),
+        (
+            &[("image", Some("huge.png"), &too_many_pixels)],
+            "The image has too many pixels.",
+        ),
+    ];
+    for (parts, message) in cases {
+        let response = post_multipart(app(&db), &uri, parts).await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{message}"
+        );
+        assert_full_page(&response);
+        assert_in_order(
+            &response,
+            &[&upload_form(id), INVALID_IMAGE_FIELD, &image_error(message)],
+        );
+    }
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, PLAIN_LAYOUT);
+}
+
+#[tokio::test]
+async fn upload_over_15_mb_is_413_with_a_message() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let jpeg = test_jpeg(40, 30, [200, 40, 40]);
+    upload_image(&db, id, &jpeg).await;
+    let hash = shown_hash(&get(app(&db), &format!("/recipes/{id}")).await, id);
+    let padding = vec![b'x'; 15 * 1024 * 1024];
+
+    let cases: [&[Part<'_>]; 2] = [
+        &[("image", Some("photo.jpg"), &padding)],
+        // Over the limit in a field after the image.
+        &[
+            ("image", Some("photo.jpg"), &jpeg),
+            ("note", None, &padding),
+        ],
+    ];
+    for parts in cases {
+        let response = post_multipart(app(&db), &format!("/recipes/{id}/image"), parts).await;
+
+        assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_full_page(&response);
+        assert_in_order(
+            &response,
+            &[
+                &upload_form(id),
+                INVALID_IMAGE_FIELD,
+                &image_error("The image is too large. Use one under 15 MB."),
+            ],
+        );
+    }
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_eq!(shown_hash(&page, id), hash);
+}
+
+#[tokio::test]
+async fn upload_route_accepts_a_body_over_the_default_limit() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let padding = vec![b'x'; 3 * 1024 * 1024];
+    let jpeg = test_jpeg(40, 30, [200, 40, 40]);
+
+    let response = post_multipart(
+        app(&db),
+        &format!("/recipes/{id}/image"),
+        &[
+            ("note", None, &padding),
+            ("image", Some("photo.jpg"), &jpeg),
+        ],
+    )
+    .await;
+
+    assert_redirects_to_recipe(&response, id);
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, IMAGE_LAYOUT);
+}
+
+#[tokio::test]
+async fn other_routes_keep_the_default_body_limit() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let description = "x".repeat(3 * 1024 * 1024);
+
+    let response = post_form(
+        app(&db),
+        &format!("/recipes/{id}"),
+        &[
+            ("name", "Pasta"),
+            ("servings", "4"),
+            ("description", &description),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn archived_recipes_can_upload_an_image() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = upload_image(&db, id, &test_jpeg(40, 30, [200, 40, 40])).await;
+
+    assert_redirects_to_recipe(&response, id);
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_in_order(&page, &[ARCHIVED_NOTICE, IMAGE_LAYOUT]);
+    shown_hash(&page, id);
+}
+
+#[tokio::test]
+async fn image_page_without_an_image_has_no_remove_button() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/image/edit")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_in_order(
+        &response,
+        &[
+            "<title>Image – Pasta – Recipe app</title>",
+            "<h1>Add image</h1>",
+            &upload_form(id),
+            IMAGE_FIELD,
+            r#"<button type="submit">Upload</button>"#,
+            &format!(
+                r#"<a href="/recipes/{id}" role="button" class="secondary outline">Cancel</a>"#
+            ),
+        ],
+    );
+    for absent in [
+        "<img ",
+        &remove_image_form(id),
+        "Remove image",
+        "aria-invalid",
+    ] {
+        assert_lacks(&response, absent);
+    }
+}
+
+#[tokio::test]
+async fn image_page_with_an_image_shows_it_and_a_remove_button() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/image/edit")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<h1>Change image</h1>",
+            &format!(
+                r#"<img src="{}" alt="The current image" width="1200" height="900">"#,
+                image_src(id, HASH)
+            ),
+            &upload_form(id),
+            IMAGE_FIELD,
+            &remove_image_form(id),
+            r#"<button type="submit" class="secondary">Remove image</button>"#,
+        ],
+    );
+
+    // A failed upload shows the page again with the current image.
+    let response = post_multipart(
+        app(&db),
+        &format!("/recipes/{id}/image"),
+        &[("image", Some("photo.jpg"), b"not an image")],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            &image_src(id, HASH),
+            INVALID_IMAGE_FIELD,
+            &remove_image_form(id),
+        ],
+    );
+}
+
 #[tokio::test]
 async fn archiving_a_recipe_moves_it_to_the_archived_list() {
     let db = database().await;

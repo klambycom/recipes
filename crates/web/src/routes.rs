@@ -2,7 +2,8 @@
 
 use askama::Template;
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::handler::Handler;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::Html;
@@ -36,7 +37,13 @@ pub fn router(state: AppState) -> Router {
         .route("/recipes/{id}/edit", get(recipes::edit))
         .route("/recipes/{id}/archive", post(recipes::archive))
         .route("/recipes/{id}/restore", post(recipes::restore))
-        .route("/recipes/{id}/image", get(images::serve))
+        .route(
+            "/recipes/{id}/image",
+            get(images::serve)
+                .post(images::upload.layer(DefaultBodyLimit::max(images::UPLOAD_LIMIT))),
+        )
+        .route("/recipes/{id}/image/edit", get(images::edit))
+        .route("/recipes/{id}/image/remove", post(images::remove))
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",
