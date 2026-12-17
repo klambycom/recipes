@@ -742,8 +742,10 @@ fn servings_link(
         Some(servings) => format!(
             r#"<a id="{element_id}" href="/recipes/{id}?servings={servings}" hx-get="/recipes/{id}?servings={servings}" role="button" class="secondary outline" aria-label="{label}">{text}</a>"#
         ),
+        // Focusable but not a Tab stop, so htmx can keep the focus on it
+        // after the swap that disabled it.
         None => format!(
-            r#"<a id="{element_id}" role="button" class="secondary outline" aria-label="{label}" aria-disabled="true">{text}</a>"#
+            r#"<a id="{element_id}" role="button" class="secondary outline" aria-label="{label}" aria-disabled="true" tabindex="-1">{text}</a>"#
         ),
     }
 }
@@ -1411,6 +1413,16 @@ async fn servings_changer_stops_at_1_and_999() {
         // The ids stay, so htmx keeps the focus on − and + after a swap.
         assert_contains(&response, r#"id="servings-fewer""#);
         assert_contains(&response, r#"id="servings-more""#);
+        // A disabled end can take that focus, but isn't a Tab stop.
+        let disabled = usize::from(fewer.is_none()) + usize::from(more.is_none());
+        assert_eq!(
+            response
+                .body
+                .matches(r#"aria-disabled="true" tabindex="-1""#)
+                .count(),
+            disabled,
+            "{uri}"
+        );
     }
 }
 

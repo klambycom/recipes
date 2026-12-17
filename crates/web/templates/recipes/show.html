@@ -58,13 +58,13 @@
           {% if let Some(fewer) = targets.fewer %}
           <a id="servings-fewer" href="/recipes/{{ id }}?servings={{ fewer }}" hx-get="/recipes/{{ id }}?servings={{ fewer }}" role="button" class="secondary outline" aria-label="Fewer servings">−</a>
           {% else %}
-          <a id="servings-fewer" role="button" class="secondary outline" aria-label="Fewer servings" aria-disabled="true">−</a>
+          <a id="servings-fewer" role="button" class="secondary outline" aria-label="Fewer servings" aria-disabled="true" tabindex="-1">−</a>
           {% endif %}
           <output aria-live="polite">{{ servings }}</output>
           {% if let Some(more) = targets.more %}
           <a id="servings-more" href="/recipes/{{ id }}?servings={{ more }}" hx-get="/recipes/{{ id }}?servings={{ more }}" role="button" class="secondary outline" aria-label="More servings">+</a>
           {% else %}
-          <a id="servings-more" role="button" class="secondary outline" aria-label="More servings" aria-disabled="true">+</a>
+          <a id="servings-more" role="button" class="secondary outline" aria-label="More servings" aria-disabled="true" tabindex="-1">+</a>
           {% endif %}
           <span>{% if servings == 1 %}serving{% else %}servings{% endif %}</span>
         </div>
