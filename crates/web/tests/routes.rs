@@ -267,6 +267,23 @@ async fn static_asset_has_content_type_and_etag() {
 }
 
 #[tokio::test]
+async fn recipe_script_is_served_as_javascript() {
+    let db = database().await;
+
+    let response = get(app(&db), "/static/recipe.js").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        header(&response, &header::CONTENT_TYPE),
+        "text/javascript; charset=utf-8"
+    );
+    assert!(
+        response.body == include_str!("../static/recipe.js"),
+        "body differs from static/recipe.js"
+    );
+}
+
+#[tokio::test]
 async fn unknown_static_asset_returns_404() {
     let db = database().await;
 
@@ -891,7 +908,10 @@ async fn recipe_page_without_optional_fields_leaves_them_out() {
             "<h2>Ingredients <small>(0)</small></h2>",
             r#"<div class="servings-stepper">"#,
             "<p>No ingredients yet.</p>",
+            r#"<div class="steps-head">"#,
             "<h2>Steps</h2>",
+            WAKE_LOCK_SWITCH,
+            "</div>",
             "<p>No steps yet.</p>",
             r#"<article id="recipe-nutrition" class="recipe-nutrition">"#,
             &format!(
@@ -1083,6 +1103,63 @@ async fn active_recipe_page_has_the_archive_button_and_no_notice() {
 }
 
 const RECIPE_MENU: &str = r#"<details class="dropdown recipe-menu">"#;
+
+const RECIPE_SCRIPT: &str = r#"<script src="/static/recipe.js" defer></script>"#;
+
+const WAKE_LOCK_SWITCH: &str = r#"<label class="wake-lock" hidden><input type="checkbox" role="switch"> Keep the screen on</label>"#;
+
+#[tokio::test]
+async fn recipe_page_loads_the_script_and_has_the_hidden_wake_lock_switch() {
+    let db = database().await;
+    let mut draft = draft("Pasta", 2);
+    draft.steps = vec![step(None, "Koka.")];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<head>",
+            r#"<script src="/static/htmx.min.js" defer></script>"#,
+            RECIPE_SCRIPT,
+            "</head>",
+        ],
+    );
+    assert_in_order(
+        &response,
+        &[
+            r#"<section class="recipe-steps">"#,
+            r#"<div class="steps-head">"#,
+            "<h2>Steps</h2>",
+            WAKE_LOCK_SWITCH,
+            "</div>",
+            r#"<ol class="recipe-step-list">"#,
+        ],
+    );
+    assert_eq!(response.body.matches(r#"role="switch""#).count(), 1);
+}
+
+#[tokio::test]
+async fn other_pages_dont_load_the_recipe_script() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 2)).await;
+
+    for uri in [
+        "/".to_owned(),
+        "/recipes".to_owned(),
+        "/recipes/new".to_owned(),
+        format!("/recipes/{id}/edit"),
+        format!("/recipes/{id}/ingredients"),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_lacks(&response, "recipe.js");
+        assert_lacks(&response, "wake-lock");
+    }
+}
 
 const RECIPE_MENU_BUTTON: &str =
     r#"<summary role="button" class="secondary outline" aria-label="Recipe actions">⋯</summary>"#;

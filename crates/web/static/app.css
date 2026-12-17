@@ -430,6 +430,26 @@ ul.recipe-ingredient-list li.recipe-ingredient:last-child {
   white-space: nowrap;
 }
 
+/* The Steps heading, with the "Keep the screen on" switch beside it. */
+.steps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--pico-spacing) / 2);
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.steps-head h2 {
+  margin: 0;
+}
+
+.steps-head .wake-lock {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
 /* Each step's number is a checkbox: ticking the ring marks the step done,
    with a ✓ in a filled ring and muted text. A dotted line joins the rings
    of a section. It works without a script, and resets on reload. */

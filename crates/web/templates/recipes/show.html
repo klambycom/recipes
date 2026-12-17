@@ -2,6 +2,8 @@
 
 {% block title %}{{ name }} – Recipe app{% endblock %}
 
+{% block scripts %}<script src="/static/recipe.js" defer></script>{% endblock %}
+
 {% block content %}
 {% if archived %}
 <div class="archived-notice">
@@ -100,7 +102,11 @@
 
   <div class="recipe-col recipe-col-right">
     <section class="recipe-steps">
-      <h2>Steps</h2>
+      <div class="steps-head">
+        <h2>Steps</h2>
+        {#- Shown by recipe.js where the Screen Wake Lock API exists. #}
+        <label class="wake-lock" hidden><input type="checkbox" role="switch"> Keep the screen on</label>
+      </div>
       {% if steps.is_empty() %}
       <p>No steps yet.</p>
       {% endif %}
