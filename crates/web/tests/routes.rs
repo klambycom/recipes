@@ -1893,6 +1893,39 @@ async fn upload_declaring_a_length_over_the_limit_is_413_before_reading() {
 }
 
 #[tokio::test]
+async fn upload_with_a_broken_multipart_body_is_400() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let jpeg = test_jpeg(40, 30, [200, 40, 40]);
+    let mut no_closing_boundary = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"photo.jpg\"\r\n\r\n"
+    )
+    .into_bytes();
+    no_closing_boundary.extend_from_slice(&jpeg);
+    let no_headers = format!("--{BOUNDARY}\r\n\r\nhello\r\n--{BOUNDARY}--\r\n").into_bytes();
+
+    for body in [no_closing_boundary, no_headers] {
+        let request = Request::post(format!("/recipes/{id}/image"))
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let response = send(app(&db), request).await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            response.body
+        );
+    }
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, PLAIN_LAYOUT);
+}
+
+#[tokio::test]
 async fn upload_route_accepts_a_body_over_the_default_limit() {
     let db = database().await;
     let id = create(&db, &draft("Pasta", 4)).await;
