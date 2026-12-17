@@ -1449,6 +1449,25 @@ async fn image_matching_if_none_match_is_not_modified() {
 }
 
 #[tokio::test]
+async fn image_with_a_hash_that_isnt_a_header_value_has_no_etag() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), "0123\nabcd").await;
+
+    for if_none_match in [None, Some("*")] {
+        let response = get_image(app(&db), &format!("/recipes/{id}/image"), if_none_match).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{if_none_match:?}");
+        assert!(
+            !response.headers.contains_key(header::ETAG),
+            "{if_none_match:?}"
+        );
+        assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache");
+        assert_eq!(response.body, JPEG);
+    }
+}
+
+#[tokio::test]
 async fn image_of_a_missing_recipe_or_image_is_404() {
     let db = database().await;
     let without = create(&db, &draft("Utan bild", 4)).await;

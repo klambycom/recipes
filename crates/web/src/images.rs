@@ -50,15 +50,14 @@ pub async fn serve(
     } else {
         "no-cache"
     });
-    let etag = format!("\"{}\"", image.hash);
-    let not_modified = if_none_match(&headers, &etag);
     let mut response_headers = HeaderMap::new();
     response_headers.insert(header::CACHE_CONTROL, cache_control);
     // The web layer stores hex digits; a hash that isn't a valid header value
-    // only loses the `ETag`.
-    if let Ok(etag) = HeaderValue::try_from(etag) {
-        response_headers.insert(header::ETAG, etag);
-        if not_modified {
+    // only loses the `ETag`, and so never gives a 304.
+    let etag = format!("\"{}\"", image.hash);
+    if let Ok(value) = HeaderValue::try_from(etag.as_str()) {
+        response_headers.insert(header::ETAG, value);
+        if if_none_match(&headers, &etag) {
             return Ok((StatusCode::NOT_MODIFIED, response_headers).into_response());
         }
     }
