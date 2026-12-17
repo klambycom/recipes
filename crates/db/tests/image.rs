@@ -2,8 +2,8 @@
 //! the unchecked query functions: `just prepare` doesn't cover test code.
 
 use recipe_db::{
-    Error, ImageInfo, SqlitePool, StoredImage, archive_recipe, create_recipe, get_recipe,
-    get_recipe_image, remove_recipe_image, set_recipe_image, update_recipe,
+    Error, ImageInfo, InvalidRecipe, SqlitePool, StoredImage, archive_recipe, create_recipe,
+    get_recipe, get_recipe_image, remove_recipe_image, set_recipe_image, update_recipe,
 };
 use recipe_domain::recipe::{RecipeDraft, RecipeId, RecipeName, Servings, Times};
 
@@ -243,6 +243,35 @@ async fn archived_recipe_can_have_its_image_set() {
         info(&pool, id).await.map(|info| info.hash),
         Some(HASH_A.to_owned())
     );
+}
+
+#[sqlx::test]
+async fn out_of_range_size_is_an_error_in_get() {
+    let pool = pool().await;
+    let id = recipe(&pool, "Pannkakor").await;
+    sqlx::query(
+        "INSERT INTO recipe_image (recipe_id, jpeg, width, height, hash)
+         VALUES (?, x'00', 4294967296, 800, ?)",
+    )
+    .bind(id.get())
+    .bind(HASH_A)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let is_out_of_range = |err: &Error| {
+        matches!(
+            err,
+            Error::InvalidRecipe {
+                id: found,
+                reason: InvalidRecipe::OutOfRange { field: "width", value: 4_294_967_296 },
+            } if *found == id
+        )
+    };
+    let err = get_recipe_image(&pool, id).await.unwrap_err();
+    assert!(is_out_of_range(&err), "get_recipe_image: {err:?}");
+    let err = get_recipe(&pool, id).await.unwrap_err();
+    assert!(is_out_of_range(&err), "get_recipe: {err:?}");
 }
 
 #[sqlx::test]
