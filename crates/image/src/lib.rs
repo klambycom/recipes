@@ -1,0 +1,194 @@
+//! Turns an uploaded recipe photo into the JPEG the app stores.
+//!
+//! [`process`] is pure: it takes the uploaded bytes and returns a new JPEG,
+//! with no IO. It accepts JPEG, PNG and WebP, detected from the bytes, and:
+//!
+//! - rejects images over [`MAX_PIXELS`], before decoding the pixels;
+//! - applies the EXIF orientation, so phone photos come out upright;
+//! - flattens transparency onto white;
+//! - shrinks the image so its long side is at most [`MAX_SIDE`] pixels, with
+//!   the Catmull-Rom filter (close to Lanczos3 in quality, and faster); smaller
+//!   images are never enlarged;
+//! - encodes it as a JPEG at quality [`QUALITY`], keeping a JPEG's ICC colour
+//!   profile and dropping all EXIF data (including GPS).
+
+use std::io::Cursor;
+
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+use image::metadata::Orientation;
+use image::{
+    ColorType, DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits, Rgb,
+    RgbImage,
+};
+
+/// The most pixels (width × height) an upload may have.
+pub const MAX_PIXELS: u64 = 40_000_000;
+
+/// The longest side of the stored image, in pixels.
+pub const MAX_SIDE: u32 = 1200;
+
+/// The JPEG quality of the stored image.
+pub const QUALITY: u8 = 80;
+
+/// The longest side the decoder accepts. A guard against decompression bombs
+/// next to [`MAX_PIXELS`]; any wider image is over the pixel limit in practice.
+const MAX_DECODE_SIDE: u32 = 20_000;
+
+/// The most memory the decoder may allocate: a [`MAX_PIXELS`] image with four
+/// 16-bit channels, plus some room for the decoder itself.
+const MAX_ALLOC: u64 = MAX_PIXELS * 8 + 64 * 1024 * 1024;
+
+/// A processed image, ready to store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Jpeg {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ImageError {
+    /// Not a JPEG, PNG or WebP image, or one that can't be decoded.
+    #[error("the image is not a JPEG, PNG or WebP image that can be decoded")]
+    Unsupported,
+    /// Over [`MAX_PIXELS`], or over the decoder's limits.
+    #[error("the image has too many pixels")]
+    TooManyPixels,
+    /// Encoding the JPEG failed. Not expected to happen: it writes to memory.
+    #[error("could not encode the JPEG")]
+    Encode(#[source] image::ImageError),
+}
+
+/// Decodes an uploaded image and encodes it as the JPEG to store.
+///
+/// # Errors
+///
+/// [`ImageError::Unsupported`] for anything that isn't a decodable JPEG, PNG
+/// or WebP image, [`ImageError::TooManyPixels`] for an image over
+/// [`MAX_PIXELS`], and [`ImageError::Encode`] if encoding fails.
+pub fn process(bytes: &[u8]) -> Result<Jpeg, ImageError> {
+    let decoded = decode(bytes)?;
+    let image = shrink(flatten(decoded.image));
+    let icc_profile = decoded
+        .icc_profile
+        .filter(|profile| icc_matches(profile, image.color()));
+    encode(&image, icc_profile)
+}
+
+struct Decoded {
+    image: DynamicImage,
+    icc_profile: Option<Vec<u8>>,
+}
+
+fn decode(bytes: &[u8]) -> Result<Decoded, ImageError> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| ImageError::Unsupported)?;
+    let format = reader.format();
+    if !matches!(
+        format,
+        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
+    ) {
+        return Err(ImageError::Unsupported);
+    }
+
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    reader.limits(limits);
+
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|error| decode_error(&error))?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(ImageError::TooManyPixels);
+    }
+
+    // Broken metadata shouldn't reject a picture that decodes: fall back to
+    // no rotation and no profile.
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let icc_profile = if format == Some(ImageFormat::Jpeg) {
+        decoder.icc_profile().ok().flatten()
+    } else {
+        None
+    };
+
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|error| decode_error(&error))?;
+    image.apply_orientation(orientation);
+    Ok(Decoded { image, icc_profile })
+}
+
+fn decode_error(error: &image::ImageError) -> ImageError {
+    match error {
+        image::ImageError::Limits(_) => ImageError::TooManyPixels,
+        _ => ImageError::Unsupported,
+    }
+}
+
+/// Puts an image with transparency on a white background. JPEG has no alpha
+/// channel, and the encoder would otherwise drop it, showing whatever colour
+/// the transparent pixels happen to have.
+fn flatten(image: DynamicImage) -> DynamicImage {
+    if !image.color().has_alpha() {
+        return image;
+    }
+    let rgba = image.into_rgba8();
+    let rgb = RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let [r, g, b, a] = rgba.get_pixel(x, y).0;
+        Rgb([over_white(r, a), over_white(g, a), over_white(b, a)])
+    });
+    DynamicImage::ImageRgb8(rgb)
+}
+
+fn over_white(channel: u8, alpha: u8) -> u8 {
+    let (channel, alpha) = (u32::from(channel), u32::from(alpha));
+    let blended = (channel * alpha + 255 * (255 - alpha) + 127) / 255;
+    u8::try_from(blended).unwrap_or(u8::MAX)
+}
+
+/// Shrinks the image so its long side is at most [`MAX_SIDE`], keeping the
+/// aspect ratio. `DynamicImage::resize` would also enlarge a smaller image.
+fn shrink(image: DynamicImage) -> DynamicImage {
+    if image.width().max(image.height()) <= MAX_SIDE {
+        return image;
+    }
+    image.resize(MAX_SIDE, MAX_SIDE, FilterType::CatmullRom)
+}
+
+/// Whether an ICC profile describes the colour space of the output: RGB, or
+/// grey for a greyscale image (which the encoder keeps greyscale). A CMYK
+/// JPEG is decoded to RGB, so its CMYK profile no longer applies.
+fn icc_matches(profile: &[u8], color: ColorType) -> bool {
+    let Some(space) = profile.get(16..20) else {
+        return false;
+    };
+    let grey = matches!(
+        color,
+        ColorType::L8 | ColorType::La8 | ColorType::L16 | ColorType::La16
+    );
+    if grey {
+        space == b"GRAY"
+    } else {
+        space == b"RGB "
+    }
+}
+
+fn encode(image: &DynamicImage, icc_profile: Option<Vec<u8>>) -> Result<Jpeg, ImageError> {
+    let mut bytes = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut bytes, QUALITY);
+    if let Some(profile) = icc_profile {
+        // The JPEG encoder always accepts a profile.
+        let _ = encoder.set_icc_profile(profile);
+    }
+    image
+        .write_with_encoder(encoder)
+        .map_err(ImageError::Encode)?;
+    Ok(Jpeg {
+        bytes,
+        width: image.width(),
+        height: image.height(),
+    })
+}

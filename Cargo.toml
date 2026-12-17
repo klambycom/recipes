@@ -17,6 +17,7 @@ askama = "0.16.1"
 axum = "0.8.9"
 csv = "1.4.0"
 http-body-util = "0.1.5"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 recipe-db = { path = "crates/db" }
 recipe-domain = { path = "crates/domain" }
