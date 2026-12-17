@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT jpeg, width, height, hash FROM recipe_image WHERE recipe_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "jpeg",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "jpeg"
+          }
+        }
+      },
+      {
+        "name": "width",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "height",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "name": "hash",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d16feae2fb160b01105fcfbf39afde519f0fc17c703f8d6d2bb477be2da9069a"
+}

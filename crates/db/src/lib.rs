@@ -1,7 +1,9 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
-//! food snapshot, foods and their units, food search and recipes.
+//! food snapshot, foods and their units, food search, recipes and their
+//! images.
 
 mod food;
+mod image;
 mod livsmedelsverket;
 mod recipe;
 mod unit;
@@ -18,6 +20,7 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub use food::{InvalidFood, StoredFood, get_food, search_foods};
+pub use image::{ImageInfo, StoredImage, get_recipe_image, remove_recipe_image, set_recipe_image};
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,

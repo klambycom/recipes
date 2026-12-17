@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM recipe_image WHERE recipe_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d5a4a11c02bac4cdaa3f9e93858d9f0d1c50d6e249a15d6f5fb51a7bdfdebd2f"
+}
