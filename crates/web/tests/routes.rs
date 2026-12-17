@@ -1830,6 +1830,68 @@ async fn upload_over_15_mb_is_413_with_a_message() {
     assert_eq!(shown_hash(&page, id), hash);
 }
 
+/// A multipart POST that declares `content_length`, whatever the body's
+/// real length.
+async fn post_multipart_declaring(
+    app: Router,
+    uri: &str,
+    content_length: usize,
+    body: Vec<u8>,
+) -> TestResponse {
+    let request = Request::post(uri)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .header(header::CONTENT_LENGTH, content_length)
+        .body(Body::from(body))
+        .unwrap();
+    send(app, request).await
+}
+
+#[tokio::test]
+async fn upload_declaring_a_length_over_the_limit_is_413_before_reading() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    let body = multipart_body(&[(
+        "image",
+        Some("photo.jpg"),
+        &test_jpeg(40, 30, [200, 40, 40]),
+    )]);
+
+    let response = post_multipart_declaring(
+        app(&db),
+        &format!("/recipes/{id}/image"),
+        15_000_001,
+        body.clone(),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_full_page(&response);
+    assert_in_order(
+        &response,
+        &[
+            &upload_form(id),
+            INVALID_IMAGE_FIELD,
+            &image_error("The image is too large. Use one under 15 MB."),
+        ],
+    );
+    let page = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&page, PLAIN_LAYOUT);
+
+    // An unknown recipe is still a 404.
+    let response =
+        post_multipart_declaring(app(&db), "/recipes/999/image", 15_000_001, body.clone()).await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_full_page(&response);
+
+    // A declared length at the limit is read as usual.
+    let response =
+        post_multipart_declaring(app(&db), &format!("/recipes/{id}/image"), 15_000_000, body).await;
+    assert_redirects_to_recipe(&response, id);
+}
+
 #[tokio::test]
 async fn upload_route_accepts_a_body_over_the_default_limit() {
     let db = database().await;

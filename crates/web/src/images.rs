@@ -6,12 +6,13 @@
 //! any other URL is revalidated, so an old link still gets the current image.
 
 use askama::Template;
-use axum::body::Bytes;
-use axum::extract::multipart::{MultipartError, MultipartRejection};
+use axum::body::{Body, Bytes};
+use axum::extract::multipart::MultipartError;
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{FromRequest, Multipart, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
+use http_body_util::BodyExt;
 use recipe_db::StoredRecipe;
 use recipe_domain::recipe::RecipeId;
 use recipe_image::ImageError;
@@ -24,7 +25,12 @@ use crate::routes::AppState;
 
 /// The largest request body the upload route accepts, so that a phone photo
 /// fits. Other routes keep axum's default of 2 MB.
-pub(crate) const UPLOAD_LIMIT: usize = 15 * 1024 * 1024;
+pub(crate) const UPLOAD_LIMIT: usize = 15_000_000;
+
+/// The most of a body over [`UPLOAD_LIMIT`] that is read and dropped before
+/// the 413 page is sent. A client still sending when the server closes the
+/// connection may show a connection error instead of the page.
+const DRAIN_LIMIT: usize = 30_000_000;
 
 /// The URL of a recipe's image with the given hash.
 pub(crate) fn image_url(id: i64, hash: &str) -> String {
@@ -131,16 +137,26 @@ pub async fn edit(
 /// recipe, or shows the image page again with a message: 413 for a body over
 /// [`UPLOAD_LIMIT`], 422 for anything else. A missing recipe is a 404, even
 /// for a body that isn't multipart, and a body that isn't multipart is a 400.
+///
+/// A declared `Content-Length` over the limit gets the 413 page before the
+/// body is parsed; a body without one meets the limit while it is read.
 pub async fn upload(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    multipart: Result<Multipart, MultipartRejection>,
+    request: Request,
 ) -> Result<Response, AppError> {
     let id = parse_id(&id)?;
     let stored = recipe_db::get_recipe(&state.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let mut multipart = match multipart {
+    if declared_length(request.headers()).is_some_and(|length| length > UPLOAD_LIMIT) {
+        drain(request.into_body(), DRAIN_LIMIT).await;
+        return invalid(StatusCode::PAYLOAD_TOO_LARGE, id, &stored, TOO_LARGE);
+    }
+    // Built here instead of taken as an extractor, so that the 404 and the
+    // `Content-Length` check come first. It still applies the route's
+    // `DefaultBodyLimit`.
+    let mut multipart = match Multipart::from_request(request, &state).await {
         Ok(multipart) => multipart,
         Err(rejection) => return Ok(rejection.into_response()),
     };
@@ -184,6 +200,28 @@ pub async fn upload(
     let hash = format!("{:016x}", fnv1a(&jpeg.bytes));
     recipe_db::set_recipe_image(&state.db, id, &jpeg.bytes, jpeg.width, jpeg.height, &hash).await?;
     Ok(Redirect::to(&format!("/recipes/{}", id.get())).into_response())
+}
+
+/// The request's `Content-Length`, if it has a valid one.
+fn declared_length(headers: &HeaderMap) -> Option<usize> {
+    headers
+        .get(header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
+}
+
+/// Reads and drops the body, up to about `max` bytes, so the client can
+/// finish sending and read the response.
+async fn drain(mut body: Body, max: usize) {
+    let mut read = 0;
+    while read < max {
+        match body.frame().await {
+            Some(Ok(frame)) => read += frame.data_ref().map_or(0, Bytes::len),
+            _ => break,
+        }
+    }
 }
 
 /// The bytes of the first `image` field, or `None` without one. Reads the
