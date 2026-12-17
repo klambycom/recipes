@@ -1,23 +1,40 @@
 //! The router and its handlers.
 
+use std::sync::Arc;
+
 use askama::Template;
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::handler::Handler;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::Html;
 use axum::routing::{get, post};
 use recipe_db::SqlitePool;
+use tokio::sync::Semaphore;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
 use crate::assets;
 use crate::error::{self, AppError};
-use crate::{foods, ingredients, recipes};
+use crate::{foods, images, ingredients, recipes};
 
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub db: SqlitePool,
+    /// One permit, so that only one uploaded image is processed at a time:
+    /// decoding one can take a few hundred MB.
+    pub image_permits: Arc<Semaphore>,
+}
+
+impl AppState {
+    #[must_use]
+    pub fn new(db: SqlitePool) -> Self {
+        Self {
+            db,
+            image_permits: Arc::new(Semaphore::new(1)),
+        }
+    }
 }
 
 /// Builds the app's router with all routes and middleware.
@@ -36,6 +53,13 @@ pub fn router(state: AppState) -> Router {
         .route("/recipes/{id}/edit", get(recipes::edit))
         .route("/recipes/{id}/archive", post(recipes::archive))
         .route("/recipes/{id}/restore", post(recipes::restore))
+        .route(
+            "/recipes/{id}/image",
+            get(images::serve)
+                .post(images::upload.layer(DefaultBodyLimit::max(images::UPLOAD_LIMIT))),
+        )
+        .route("/recipes/{id}/image/edit", get(images::edit))
+        .route("/recipes/{id}/image/remove", post(images::remove))
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",

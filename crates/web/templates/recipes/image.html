@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Image – {{ name }} – Recipe app{% endblock %}
+
+{% block content %}
+<h1>{% if image.is_some() %}Change image{% else %}Add image{% endif %}</h1>
+<p><a href="/recipes/{{ id }}">{{ name }}</a></p>
+
+{% if let Some(image) = image %}
+<figure>
+  <img src="{{ image.src }}" alt="The current image" width="{{ image.width }}" height="{{ image.height }}">
+</figure>
+{% endif %}
+
+<form method="post" action="/recipes/{{ id }}/image" enctype="multipart/form-data">
+  <label for="image">Image</label>
+  <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" required{% if error.is_some() %} aria-invalid="true" aria-describedby="image-error"{% endif %}>
+  {% if let Some(error) = error %}
+  <small id="image-error" role="alert">{{ error }}</small>
+  {% endif %}
+
+  <div class="form-actions">
+    <button type="submit">Upload</button>
+    <a href="/recipes/{{ id }}" role="button" class="secondary outline">Cancel</a>
+  </div>
+</form>
+
+{% if image.is_some() %}
+<form method="post" action="/recipes/{{ id }}/image/remove">
+  <button type="submit" class="secondary">Remove image</button>
+</form>
+{% endif %}
+{% endblock %}

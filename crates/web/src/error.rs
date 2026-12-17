@@ -26,6 +26,11 @@ pub enum AppError {
 
     #[error("cannot render template")]
     Render(#[from] askama::Error),
+
+    /// Processing an uploaded image failed in a way that isn't the upload's
+    /// fault: its task panicked, or encoding the JPEG failed.
+    #[error("cannot process the image")]
+    Image(#[source] Box<dyn StdError + Send + Sync>),
 }
 
 impl From<recipe_db::Error> for AppError {
@@ -43,7 +48,7 @@ impl AppError {
     fn status(&self) -> StatusCode {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Db(_) | Self::Render(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Db(_) | Self::Render(_) | Self::Image(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -215,6 +220,13 @@ mod tests {
         let id = recipe_domain::food::FoodId::new(1);
         let err = AppError::from(recipe_db::Error::UnknownFood(id));
         assert!(matches!(err, AppError::Db(_)), "{err:?}");
+        assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn failed_image_processing_is_a_server_error() {
+        let err = AppError::Image(error("task panicked", None).into());
+        assert_eq!(chain(&err), "cannot process the image: task panicked");
         assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 }

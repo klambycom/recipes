@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO recipe_image (recipe_id, jpeg, width, height, hash)\n         SELECT ?1, ?2, ?3, ?4, ?5\n         WHERE EXISTS (SELECT 1 FROM recipe WHERE id = ?1)\n         ON CONFLICT (recipe_id) DO UPDATE\n         SET jpeg = excluded.jpeg, width = excluded.width,\n             height = excluded.height, hash = excluded.hash\n         RETURNING recipe_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "recipe_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "recipe_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9be4e8894ba0ee609974cdba7f3babe49888fa9df6a2ca2db448a70b05d657ca"
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT width, height, hash FROM recipe_image WHERE recipe_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "width",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "height",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "name": "hash",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "af55894bb5758b342256cbd1a51677face902145b14cefea12d089a8aaeb0199"
+}

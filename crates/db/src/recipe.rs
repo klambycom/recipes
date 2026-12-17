@@ -16,6 +16,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::Error;
 use crate::food::FoodRow;
+use crate::image::{ImageInfo, read_image_info};
 
 /// A recipe with the times it was created, last updated and archived.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +30,8 @@ pub struct StoredRecipe {
     pub updated_at: Timestamp,
     /// When the recipe was archived, if it is archived.
     pub archived_at: Option<Timestamp>,
+    /// The size and hash of the recipe's image, if it has one.
+    pub image: Option<ImageInfo>,
 }
 
 /// Why a stored recipe, ingredient or step can't be read.
@@ -100,13 +103,13 @@ pub async fn create_recipe(pool: &SqlitePool, draft: &RecipeDraft) -> Result<Rec
 }
 
 /// Reads a recipe, archived or not. Each matched ingredient comes with its
-/// food's latest values, even if the food is removed. Returns `None` if no
-/// recipe has the id.
+/// food's latest values, even if the food is removed. The image comes
+/// without its bytes. Returns `None` if no recipe has the id.
 ///
 /// # Errors
 ///
 /// Returns [`Error::InvalidRecipe`] if the stored recipe, one of its
-/// ingredients or steps, or a timestamp is invalid, [`Error::InvalidFood`]
+/// ingredients or steps, its image size, or a timestamp is invalid, [`Error::InvalidFood`]
 /// if a matched food is invalid, and [`Error::Query`] if a query fails.
 pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<StoredRecipe>, Error> {
     // One read transaction, so the recipe and its rows are from the same
@@ -150,6 +153,7 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
 
     let ingredients = read_ingredients(&mut tx, id).await?;
     let steps = read_steps(&mut tx, id).await?;
+    let image = read_image_info(&mut tx, id).await?;
     tx.commit().await?;
 
     Ok(Some(StoredRecipe {
@@ -166,6 +170,7 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
         created_at,
         updated_at,
         archived_at,
+        image,
     }))
 }
 
