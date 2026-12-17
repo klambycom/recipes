@@ -25,7 +25,7 @@ async fn database() -> SqlitePool {
 }
 
 fn app(db: &SqlitePool) -> Router {
-    router(AppState { db: db.clone() })
+    router(AppState::new(db.clone()))
 }
 
 struct TestResponse {

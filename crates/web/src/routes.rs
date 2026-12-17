@@ -1,5 +1,7 @@
 //! The router and its handlers.
 
+use std::sync::Arc;
+
 use askama::Template;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
@@ -9,6 +11,7 @@ use axum::middleware;
 use axum::response::Html;
 use axum::routing::{get, post};
 use recipe_db::SqlitePool;
+use tokio::sync::Semaphore;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
@@ -19,6 +22,19 @@ use crate::{foods, images, ingredients, recipes};
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub db: SqlitePool,
+    /// One permit, so that only one uploaded image is processed at a time:
+    /// decoding one can take a few hundred MB.
+    pub image_permits: Arc<Semaphore>,
+}
+
+impl AppState {
+    #[must_use]
+    pub fn new(db: SqlitePool) -> Self {
+        Self {
+            db,
+            image_permits: Arc::new(Semaphore::new(1)),
+        }
+    }
 }
 
 /// Builds the app's router with all routes and middleware.

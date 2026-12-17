@@ -5,6 +5,8 @@
 //! means the same bytes. A URL with the current hash is cached for a year;
 //! any other URL is revalidated, so an old link still gets the current image.
 
+use std::sync::Arc;
+
 use askama::Template;
 use axum::body::{Body, Bytes};
 use axum::extract::multipart::MultipartError;
@@ -17,6 +19,7 @@ use recipe_db::StoredRecipe;
 use recipe_domain::recipe::RecipeId;
 use recipe_image::ImageError;
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 
 use crate::assets::{fnv1a, if_none_match};
 use crate::error::AppError;
@@ -178,9 +181,8 @@ pub async fn upload(
         Err(err) => return Ok((StatusCode::BAD_REQUEST, err.body_text()).into_response()),
     };
 
-    let processed = tokio::task::spawn_blocking(move || recipe_image::process(&upload))
-        .await
-        .map_err(|err| AppError::Image(err.into()))?;
+    let processed =
+        one_at_a_time(&state.image_permits, move || recipe_image::process(&upload)).await?;
     let jpeg = match processed {
         Ok(jpeg) => jpeg,
         Err(ImageError::Unsupported) => {
@@ -200,6 +202,25 @@ pub async fn upload(
     let hash = format!("{:016x}", fnv1a(&jpeg.bytes));
     recipe_db::set_recipe_image(&state.db, id, &jpeg.bytes, jpeg.width, jpeg.height, &hash).await?;
     Ok(Redirect::to(&format!("/recipes/{}", id.get())).into_response())
+}
+
+/// Runs `task` in `spawn_blocking` once it has a permit from `permits`. The
+/// task holds the permit until it ends, even when the request is dropped
+/// first, so the permits bound how many tasks run at once.
+async fn one_at_a_time<T: Send + 'static>(
+    permits: &Arc<Semaphore>,
+    task: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, AppError> {
+    let permit = Arc::clone(permits)
+        .acquire_owned()
+        .await
+        .map_err(|err| AppError::Image(err.into()))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        task()
+    })
+    .await
+    .map_err(|err| AppError::Image(err.into()))
 }
 
 /// The request's `Content-Length`, if it has a valid one.
@@ -250,4 +271,53 @@ pub async fn remove(
         .ok_or(AppError::NotFound)?;
     recipe_db::remove_recipe_image(&state.db, id).await?;
     Ok(Redirect::to(&format!("/recipes/{}", id.get())))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_task_waits_while_the_permit_is_held() {
+        let permits = Arc::new(Semaphore::new(1));
+        let ran = Arc::new(AtomicBool::new(false));
+        let held = Arc::clone(&permits).acquire_owned().await.unwrap();
+
+        let waiting = tokio::spawn({
+            let permits = Arc::clone(&permits);
+            let ran = Arc::clone(&ran);
+            async move { one_at_a_time(&permits, move || ran.store(true, Ordering::SeqCst)).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!ran.load(Ordering::SeqCst));
+        assert!(!waiting.is_finished());
+
+        drop(held);
+        waiting.await.unwrap().unwrap();
+        assert!(ran.load(Ordering::SeqCst));
+        assert_eq!(permits.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_task_holds_the_permit_while_it_runs() {
+        let permits = Arc::new(Semaphore::new(1));
+        let inside = Arc::clone(&permits);
+        let available = one_at_a_time(&permits, move || inside.available_permits())
+            .await
+            .unwrap();
+        assert_eq!(available, 0);
+        assert_eq!(permits.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_panicking_task_gives_the_permit_back() {
+        let permits = Arc::new(Semaphore::new(1));
+        let result = one_at_a_time(&permits, || panic!("processing failed")).await;
+        assert!(matches!(result, Err(AppError::Image(_))));
+        assert_eq!(permits.available_permits(), 1);
+    }
 }
