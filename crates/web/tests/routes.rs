@@ -576,7 +576,7 @@ async fn recipe_page_shows_fields_sections_and_steps() {
     draft.ingredients = vec![
         ingredient(None, "1 tsk salt", None),
         ingredient(Some("Sås"), "2 dl grädde", None),
-        ingredient(Some("Sås"), "1 msk soja", None),
+        ingredient(Some("Sås"), "1 msk <b>soja</b> & vatten", None),
     ];
     draft.steps = vec![
         step(None, "Blanda färsen."),
@@ -602,8 +602,7 @@ async fn recipe_page_shows_fields_sections_and_steps() {
         &response,
         r#"<li><a href="https://example.com/kottbullar" rel="noopener noreferrer">Source ↗</a></li>"#,
     );
-    assert_eq!(input_value(&response, "servings"), "4");
-    assert_contains(&response, r#"<label for="servings">servings</label>"#);
+    assert_servings_changer(&response, id, 4, Some(3), Some(5));
     assert_in_order(
         &response,
         &[
@@ -627,12 +626,13 @@ async fn recipe_page_shows_fields_sections_and_steps() {
             r#"<header class="recipe-head">"#,
             "<h1>Köttbullar</h1>",
             "</header>",
-            r#"<section class="recipe-ingredients">"#,
-            "<h2>Ingredients</h2>",
-            "<li>1 tsk salt</li>",
+            r#"<section id="recipe-ingredients" class="recipe-ingredients">"#,
+            "<h2>Ingredients <small>(3)</small></h2>",
+            &unmatched_line(0, "1 tsk salt", false),
             "<h3>Sås</h3>",
-            "<li>2 dl grädde</li>",
-            "<li>1 msk soja</li>",
+            &unmatched_line(1, "2 dl grädde", false),
+            // The text exactly as written, escaped.
+            &unmatched_line(2, "1 msk &#60;b&#62;soja&#60;/b&#62; &#38; vatten", false),
             "</section>",
             r#"<section class="recipe-steps">"#,
             "<h2>Steps</h2>",
@@ -652,6 +652,16 @@ async fn recipe_page_shows_fields_sections_and_steps() {
         ],
     );
     assert_eq!(response.body.matches(r#"class="step-check""#).count(), 4);
+    assert_eq!(
+        response.body.matches(r#"class="ingredient-check""#).count(),
+        3
+    );
+    assert_labelled_by_existing_ids(&response);
+    assert_lacks(&response, "<b>soja</b>");
+    // Not scaled: no note, and nothing says the lines aren't scaled.
+    for absent in ["Scaled from", "servings-scaled", "Not scaled"] {
+        assert_lacks(&response, absent);
+    }
 }
 
 /// A step on the recipe page: its numbered ring, which marks it done, and
@@ -660,6 +670,132 @@ fn step_item(number: usize, text: &str) -> String {
     format!(
         r#"<li><label class="step-check"><input type="checkbox" aria-label="Step {number} done"><span aria-hidden="true">{number}</span></label><p>{text}</p></li>"#
     )
+}
+
+/// The ring in front of the ingredient line at `position`, labelled by the
+/// line's text.
+fn ingredient_ring(position: usize) -> String {
+    format!(
+        r#"<li class="recipe-ingredient"><label class="ingredient-check"><input type="checkbox" aria-labelledby="ingredient-{position}"><span aria-hidden="true"></span></label>"#
+    )
+}
+
+/// A matched ingredient line on the recipe page: its text and a › that
+/// open to the food and its grams. Open when the page is scaled.
+fn matched_line(
+    position: usize,
+    text: &str,
+    open: bool,
+    food: FoodId,
+    name: &str,
+    grams: &str,
+) -> String {
+    let ring = ingredient_ring(position);
+    let open = if open { " open" } else { "" };
+    let food = food.get();
+    format!(
+        r#"{ring}<details{open}><summary class="recipe-ingredient-line"><span id="ingredient-{position}">{text}</span><span class="recipe-ingredient-mark recipe-ingredient-chevron" aria-hidden="true"></span></summary><p class="recipe-ingredient-detail"><a href="/foods/{food}">{name}</a> · {grams} g</p></details></li>"#
+    )
+}
+
+/// The faint "?" on an unmatched ingredient line, with text for screen
+/// readers.
+const UNMATCHED_MARK: &str = r#"<span class="recipe-ingredient-mark"><svg class="unmatched-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2.2 1.8"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.5 1.6c-.5.2-.8.6-.8 1.1v.3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".8" fill="currentColor"/></svg><span class="visually-hidden">Not matched</span></span>"#;
+
+/// An unmatched ingredient line on the recipe page: its text and the "?",
+/// and "Not scaled" under the text when the page is scaled.
+fn unmatched_line(position: usize, text: &str, scaled: bool) -> String {
+    let ring = ingredient_ring(position);
+    let note = if scaled {
+        r#"<p class="recipe-ingredient-detail">Not scaled</p>"#
+    } else {
+        ""
+    };
+    format!(
+        r#"{ring}<div><div class="recipe-ingredient-line"><span id="ingredient-{position}">{text}</span>{UNMATCHED_MARK}</div>{note}</div></li>"#
+    )
+}
+
+/// The servings changer's wrapper: the − and + links and Reset swap the
+/// ingredients card and the nutrition card, replace the URL instead of
+/// pushing it, and on an error neither swap nor change the URL.
+const SERVINGS_CHANGER: &str = r##"<div class="recipe-servings" hx-select:inherited="#recipe-ingredients" hx-target:inherited="#recipe-ingredients" hx-swap:inherited="outerHTML" hx-select-oob:inherited="#recipe-nutrition" hx-replace-url:inherited="true" hx-status:4xx:inherited="swap:none replace:false" hx-status:5xx:inherited="swap:none replace:false">"##;
+
+/// The − link of the servings changer, to `servings`, or disabled.
+fn fewer_link(id: i64, servings: Option<u32>) -> String {
+    servings_link(id, servings, "servings-fewer", "Fewer servings", "−")
+}
+
+/// The + link of the servings changer, to `servings`, or disabled.
+fn more_link(id: i64, servings: Option<u32>) -> String {
+    servings_link(id, servings, "servings-more", "More servings", "+")
+}
+
+fn servings_link(
+    id: i64,
+    servings: Option<u32>,
+    element_id: &str,
+    label: &str,
+    text: &str,
+) -> String {
+    match servings {
+        Some(servings) => format!(
+            r#"<a id="{element_id}" href="/recipes/{id}?servings={servings}" hx-get="/recipes/{id}?servings={servings}" role="button" class="secondary outline" aria-label="{label}">{text}</a>"#
+        ),
+        None => format!(
+            r#"<a id="{element_id}" role="button" class="secondary outline" aria-label="{label}" aria-disabled="true">{text}</a>"#
+        ),
+    }
+}
+
+/// The servings changer showing `servings` with its − and + targets.
+#[track_caller]
+fn assert_servings_changer(
+    response: &TestResponse,
+    id: i64,
+    servings: u32,
+    fewer: Option<u32>,
+    more: Option<u32>,
+) {
+    let word = if servings == 1 { "serving" } else { "servings" };
+    assert_in_order(
+        response,
+        &[
+            r#"<section id="recipe-ingredients" class="recipe-ingredients">"#,
+            SERVINGS_CHANGER,
+            r#"<div class="servings-stepper">"#,
+            &fewer_link(id, fewer),
+            &format!(r#"<output aria-live="polite">{servings}</output>"#),
+            &more_link(id, more),
+            &format!("<span>{word}</span>"),
+            "</div>",
+        ],
+    );
+    assert_lacks(response, "hx-push-url");
+}
+
+/// The note under the servings changer on a scaled page.
+fn scaled_note(id: i64, from: &str) -> String {
+    format!(
+        r#"<p class="servings-scaled">Scaled from {from} · <a href="/recipes/{id}" hx-get="/recipes/{id}">Reset</a></p>"#
+    )
+}
+
+/// Checks that every `aria-labelledby` on the page points at exactly one
+/// element.
+#[track_caller]
+fn assert_labelled_by_existing_ids(response: &TestResponse) {
+    let mut count = 0;
+    for part in response.body.split(r#"aria-labelledby=""#).skip(1) {
+        let id = &part[..part.find('"').unwrap()];
+        assert_eq!(
+            response.body.matches(&format!(r#"id="{id}""#)).count(),
+            1,
+            "id {id:?}"
+        );
+        count += 1;
+    }
+    assert!(count > 0, "no aria-labelledby in:\n{}", response.body);
 }
 
 #[tokio::test]
@@ -687,18 +823,18 @@ async fn recipe_page_sets_lines_without_a_section_after_a_section_apart() {
     assert_in_order(
         &response,
         &[
-            "<h2>Ingredients</h2>",
+            "<h2>Ingredients <small>(3)</small></h2>",
             group,
-            "<li>500 g färs</li>",
+            &unmatched_line(0, "500 g färs", false),
             "</ul>",
             "</div>",
             group,
             "<h3>Sås</h3>",
-            "<li>2 dl grädde</li>",
+            &unmatched_line(1, "2 dl grädde", false),
             "</ul>",
             "</div>",
             after_section,
-            "<li>salt</li>",
+            &unmatched_line(2, "salt", false),
             "</ul>",
             "</div>",
             "<h2>Steps</h2>",
@@ -730,8 +866,7 @@ async fn recipe_page_without_optional_fields_leaves_them_out() {
     let response = get(app(&db), &format!("/recipes/{id}")).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(input_value(&response, "servings"), "1");
-    assert_contains(&response, r#"<label for="servings">serving</label>"#);
+    assert_servings_changer(&response, id, 1, None, Some(2));
     for absent in [
         "recipe-facts",
         "Prep <strong>",
@@ -742,13 +877,17 @@ async fn recipe_page_without_optional_fields_leaves_them_out() {
         "recipe-lede",
         "recipe-step-list",
         "step-check",
+        "recipe-ingredient-list",
+        "ingredient-check",
+        "Scaled from",
     ] {
         assert_lacks(&response, absent);
     }
     assert_in_order(
         &response,
         &[
-            "<h2>Ingredients</h2>",
+            "<h2>Ingredients <small>(0)</small></h2>",
+            r#"<div class="servings-stepper">"#,
             "<p>No ingredients yet.</p>",
             "<h2>Steps</h2>",
             "<p>No steps yet.</p>",
@@ -1149,22 +1288,18 @@ async fn recipe_page_shows_matched_foods_and_match_links() {
     let response = get(app(&db), &format!("/recipes/{id}")).await;
 
     assert_eq!(response.status, StatusCode::OK);
+    // At the recipe's own servings the matched lines start closed.
     assert_in_order(
         &response,
         &[
-            "<h2>Ingredients</h2>",
-            &format!(
-                r#"<li>500 g nötfärs <small class="ingredient-food"><a href="/foods/{}">Nötfärs</a> · 500 g</small></li>"#,
-                beef.get()
-            ),
+            "<h2>Ingredients <small>(3)</small></h2>",
+            &matched_line(0, "500 g nötfärs", false, beef, "Nötfärs", "500"),
             "<h3>Sås</h3>",
-            &format!(
-                r#"<li>2 dl grädde <small class="ingredient-food"><a href="/foods/{}">Grädde</a> · 12 g</small></li>"#,
-                cream.get()
-            ),
-            "<li>salt</li>",
+            &matched_line(1, "2 dl grädde", false, cream, "Grädde", "12"),
+            &unmatched_line(2, "salt", false),
         ],
     );
+    assert_labelled_by_existing_ids(&response);
     let link = format!(r#"<a href="/recipes/{id}/ingredients">Match ingredients</a>"#);
     assert_in_order(
         &response,
@@ -1177,9 +1312,6 @@ async fn recipe_page_shows_matched_foods_and_match_links() {
     );
     assert_eq!(response.body.matches(&link).count(), 2);
 }
-
-const SCALED_NOTE_END: &str =
-    "Grams of matched foods are scaled; the ingredient text shows the original amounts.</p>";
 
 /// A recipe for 2 with 400 g of a food with 100 kcal, 10 g protein, 20 g
 /// carbs and 5 g fat per 100 g, and an unmatched line. Returns its id and
@@ -1203,27 +1335,24 @@ async fn recipe_page_scales_grams_and_total_to_the_requested_servings() {
 
     assert_eq!(response.status, StatusCode::OK);
     assert_full_page(&response);
-    assert_eq!(input_value(&response, "servings"), "3");
-    assert_contains(&response, r#"<label for="servings">servings</label>"#);
-    assert_contains(
-        &response,
-        &format!(r#"<form class="servings-form" method="get" action="/recipes/{id}">"#),
-    );
-    assert_contains(&response, &format!(r#"<a href="/recipes/{id}">Reset</a>"#));
+    assert_servings_changer(&response, id, 3, Some(2), Some(4));
+    // Scaled: the note with Reset under the changer, the matched lines open
+    // with the scaled grams, and "Not scaled" on the unmatched ones, which
+    // keep their "?".
     assert_in_order(
         &response,
         &[
-            "<h2>Ingredients</h2>",
-            &format!(
-                "<p class=\"scaled-note\">Scaled from 2 to 3 servings (×1,50). {SCALED_NOTE_END}"
-            ),
-            &format!(
-                r#"<li>400 g nötfärs <small class="ingredient-food"><a href="/foods/{}">Nötfärs</a> · 600 g</small></li>"#,
-                food.get()
-            ),
-            "<li>1 tsk salt</li>",
+            "<h2>Ingredients <small>(2)</small></h2>",
+            SERVINGS_CHANGER,
+            r#"<div class="servings-stepper">"#,
+            &scaled_note(id, "2 servings"),
+            "</div>",
+            &matched_line(0, "400 g nötfärs", true, food, "Nötfärs", "600"),
+            &unmatched_line(1, "1 tsk salt", true),
+            "</section>",
         ],
     );
+    assert_eq!(response.body.matches("Not scaled").count(), 1);
     for row in [
         "<td>200 kcal</td><td>600 kcal</td>",
         "<td>20.0 g</td><td>60.0 g</td>",
@@ -1247,34 +1376,41 @@ async fn scaled_note_says_serving_for_1() {
     let six = create(&db, &draft("Sex", 6)).await;
     let one = create(&db, &draft("En", 1)).await;
 
-    for (uri, note, label) in [
-        (
-            format!("/recipes/{six}?servings=1"),
-            "Scaled from 6 servings to 1 serving (×0,17).",
-            "serving",
-        ),
-        (
-            format!("/recipes/{one}?servings=4"),
-            "Scaled from 1 serving to 4 servings (×4).",
-            "servings",
-        ),
-        (
-            format!("/recipes/{six}?servings=4"),
-            "Scaled from 6 to 4 servings (×0,67).",
-            "servings",
-        ),
+    for (id, servings, from, fewer, more) in [
+        (six, 1, "6 servings", None, Some(2)),
+        (one, 4, "1 serving", Some(3), Some(5)),
+        (six, 4, "6 servings", Some(3), Some(5)),
     ] {
+        let uri = format!("/recipes/{id}?servings={servings}");
         let response = get(app(&db), &uri).await;
 
         assert_eq!(response.status, StatusCode::OK, "{uri}");
-        assert_contains(
-            &response,
-            &format!(r#"<p class="scaled-note">{note} {SCALED_NOTE_END}"#),
-        );
-        assert_contains(
-            &response,
-            &format!(r#"<label for="servings">{label}</label>"#),
-        );
+        assert_contains(&response, &scaled_note(id, from));
+        assert_servings_changer(&response, id, servings, fewer, more);
+    }
+}
+
+#[tokio::test]
+async fn servings_changer_stops_at_1_and_999() {
+    let db = database().await;
+    let id = create(&db, &draft("Fest", 2)).await;
+    // More than the page can be scaled to: − still works and goes to 999.
+    let large = create(&db, &draft("Bankett", 1500)).await;
+
+    for (id, query, servings, fewer, more) in [
+        (id, "?servings=1", 1, None, Some(2)),
+        (id, "?servings=998", 998, Some(997), Some(999)),
+        (id, "?servings=999", 999, Some(998), None),
+        (large, "", 1500, Some(999), None),
+    ] {
+        let uri = format!("/recipes/{id}{query}");
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_servings_changer(&response, id, servings, fewer, more);
+        // The ids stay, so htmx keeps the focus on − and + after a swap.
+        assert_contains(&response, r#"id="servings-fewer""#);
+        assert_contains(&response, r#"id="servings-more""#);
     }
 }
 
@@ -1296,16 +1432,16 @@ async fn recipe_page_with_its_own_or_an_invalid_servings_is_unscaled() {
         let response = get(app(&db), &uri).await;
 
         assert_eq!(response.status, StatusCode::OK, "{uri}");
-        assert_eq!(input_value(&response, "servings"), "2", "{uri}");
-        assert_lacks(&response, "scaled-note");
-        assert_lacks(&response, ">Reset</a>");
+        assert_servings_changer(&response, id, 2, Some(1), Some(3));
+        for absent in ["servings-scaled", "Scaled from", ">Reset</a>", "Not scaled"] {
+            assert_lacks(&response, absent);
+        }
         assert_contains(
             &response,
-            &format!(
-                r#"<a href="/foods/{}">Nötfärs</a> · 400 g</small>"#,
-                food.get()
-            ),
+            &matched_line(0, "400 g nötfärs", false, food, "Nötfärs", "400"),
         );
+        assert_contains(&response, &unmatched_line(1, "1 tsk salt", false));
+        assert_lacks(&response, "<details open");
         assert_contains(&response, "<td>200 kcal</td><td>400 kcal</td>");
     }
 }

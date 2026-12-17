@@ -38,31 +38,6 @@ nav {
   color: var(--pico-muted-color);
 }
 
-/* The servings form in the ingredients card: a narrow input, its label and
-   the button on one line, even on narrow phones. */
-.servings-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--pico-spacing) / 2);
-  margin-bottom: var(--pico-spacing);
-}
-
-.servings-form input[type="number"],
-.servings-form label,
-.servings-form button {
-  width: auto;
-  margin-bottom: 0;
-}
-
-.servings-form input[type="number"] {
-  max-width: 5rem;
-}
-
-.scaled-note {
-  color: var(--pico-muted-color);
-}
-
 /* Each section of ingredients or steps is its own block. Lines without a
    section after a section get a divider, so they don't read as part of it. */
 .recipe-group + .recipe-group {
@@ -246,6 +221,11 @@ details.dropdown.recipe-menu button.menu-item {
   font-size: 1.35rem;
 }
 
+.recipe-ingredients h2 small {
+  font-weight: normal;
+  color: var(--pico-muted-color);
+}
+
 .recipe-layout h3 {
   margin: var(--pico-spacing) 0 calc(var(--pico-spacing) / 2);
   padding-bottom: calc(var(--pico-spacing) / 3);
@@ -253,19 +233,201 @@ details.dropdown.recipe-menu button.menu-item {
   font-size: 1rem;
 }
 
-.recipe-ingredients ul {
+/* The servings changer: "− N +" as small round links, and the note when
+   the card is scaled. */
+.servings-stepper {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--pico-spacing) / 3);
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.servings-stepper [role="button"] {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-color: var(--pico-muted-border-color);
+  border-radius: 50%;
+  color: var(--pico-muted-color);
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+.servings-stepper [aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.servings-stepper output {
+  min-width: 1.5ch;
+  text-align: center;
+}
+
+.servings-scaled {
+  margin: calc(var(--pico-spacing) / 4) 0 0;
+  font-size: 0.8rem;
+  color: var(--pico-muted-color);
+}
+
+/* Each ingredient line has a ring in front that ticks it off. The ring is
+   its own label, so ticking a line doesn't open it. A matched line opens to
+   show its food and grams, with a › that turns down when open; an unmatched
+   line has a "?" instead. */
+ul.recipe-ingredient-list {
   margin: 0;
   padding: 0;
 }
 
-.recipe-ingredients li {
+ul.recipe-ingredient-list li.recipe-ingredient {
   list-style: none;
+  display: grid;
+  grid-template-columns: 1.5rem 1fr;
+  gap: calc(var(--pico-spacing) / 2);
+  align-items: start;
   margin: 0;
-  padding: calc(var(--pico-spacing) / 4) 0;
+  padding: calc(var(--pico-spacing) / 2) 0 0;
+  border-bottom: 1px solid var(--pico-muted-border-color);
 }
 
-.recipe-ingredients .ingredient-food {
+ul.recipe-ingredient-list li.recipe-ingredient:last-child {
+  border-bottom: 0;
+}
+
+.recipe-ingredient details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.recipe-ingredient-line {
+  display: grid;
+  grid-template-columns: 1fr 1.25rem;
+  gap: var(--pico-spacing);
+  align-items: center;
+  padding: 0 0 calc(var(--pico-spacing) / 2);
+  line-height: inherit;
+  list-style: none;
+  color: var(--pico-color);
+}
+
+/* Pico colours an open summary; the text keeps the normal colour. */
+.recipe-ingredient-line > span:first-child {
+  color: var(--pico-color);
+}
+
+.recipe-ingredient summary.recipe-ingredient-line::-webkit-details-marker {
+  display: none;
+}
+
+.recipe-ingredient details summary.recipe-ingredient-line::after {
+  display: none;
+}
+
+.recipe-ingredient details[open] > summary.recipe-ingredient-line {
+  margin-bottom: 0;
+}
+
+.recipe-ingredient-detail {
+  margin: 0 0 calc(var(--pico-spacing) / 2);
   font-size: 0.8rem;
+  color: var(--pico-muted-color);
+}
+
+.recipe-ingredient:has(.ingredient-check input:checked) .recipe-ingredient-line > span:first-child {
+  color: var(--pico-muted-color);
+  opacity: 0.7;
+}
+
+.ingredient-check {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+.ingredient-check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ingredient-check span {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid color-mix(in srgb, var(--pico-muted-color) 60%, transparent);
+  border-radius: 50%;
+}
+
+.ingredient-check:hover span {
+  border-color: var(--pico-primary);
+}
+
+.ingredient-check input:focus-visible + span {
+  outline: 2px solid var(--pico-primary-focus);
+  outline-offset: 2px;
+}
+
+.ingredient-check input:checked + span {
+  border-color: var(--pico-primary-background);
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+}
+
+.ingredient-check input:checked + span::before {
+  content: "✓";
+  font-size: 0.8rem;
+}
+
+/* The › and "?" rank below the ring and the text. */
+.recipe-ingredient-mark {
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  color: color-mix(in srgb, var(--pico-muted-color) 70%, transparent);
+}
+
+.recipe-ingredient-mark:has(.unmatched-icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.recipe-ingredient-chevron::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.recipe-ingredient details[open] .recipe-ingredient-chevron::before {
+  transform: rotate(45deg);
+}
+
+.unmatched-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Each step's number is a checkbox: ticking the ring marks the step done,

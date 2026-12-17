@@ -47,17 +47,31 @@
   </header>
 
   <div class="recipe-col recipe-col-left">
-    <section class="recipe-ingredients">
-      <h2>Ingredients</h2>
-      <form class="servings-form" method="get" action="/recipes/{{ id }}">
-        <input id="servings" name="servings" type="number" min="1" step="1" value="{{ servings }}">
-        <label for="servings">{% if servings == 1 %}serving{% else %}servings{% endif %}</label>
-        <button type="submit">Scale</button>
-        {% if scaled_from.is_some() %}<a href="/recipes/{{ id }}">Reset</a>{% endif %}
-      </form>
-      {% if let Some(from) = scaled_from %}{% if let Some(factor) = factor %}
-      <p class="scaled-note">Scaled from {{ from }}{% if *from == 1 || servings == 1 %} {% if *from == 1 %}serving{% else %}servings{% endif %}{% endif %} to {{ servings }} {% if servings == 1 %}serving{% else %}servings{% endif %} (×{{ factor }}). Grams of matched foods are scaled; the ingredient text shows the original amounts.</p>
-      {% endif %}{% endif %}
+    <section id="recipe-ingredients" class="recipe-ingredients">
+      <h2>Ingredients <small>({{ ingredient_count }})</small></h2>
+      {#- The − and + links and Reset swap this card and the nutrition card
+          in place, and keep the servings in the address without adding to
+          the history. An error page has neither card, so it isn't swapped
+          and the address stays. #}
+      <div class="recipe-servings" hx-select:inherited="#recipe-ingredients" hx-target:inherited="#recipe-ingredients" hx-swap:inherited="outerHTML" hx-select-oob:inherited="#recipe-nutrition" hx-replace-url:inherited="true" hx-status:4xx:inherited="swap:none replace:false" hx-status:5xx:inherited="swap:none replace:false">
+        <div class="servings-stepper">
+          {% if let Some(fewer) = targets.fewer %}
+          <a id="servings-fewer" href="/recipes/{{ id }}?servings={{ fewer }}" hx-get="/recipes/{{ id }}?servings={{ fewer }}" role="button" class="secondary outline" aria-label="Fewer servings">−</a>
+          {% else %}
+          <a id="servings-fewer" role="button" class="secondary outline" aria-label="Fewer servings" aria-disabled="true">−</a>
+          {% endif %}
+          <output aria-live="polite">{{ servings }}</output>
+          {% if let Some(more) = targets.more %}
+          <a id="servings-more" href="/recipes/{{ id }}?servings={{ more }}" hx-get="/recipes/{{ id }}?servings={{ more }}" role="button" class="secondary outline" aria-label="More servings">+</a>
+          {% else %}
+          <a id="servings-more" role="button" class="secondary outline" aria-label="More servings" aria-disabled="true">+</a>
+          {% endif %}
+          <span>{% if servings == 1 %}serving{% else %}servings{% endif %}</span>
+        </div>
+        {% if let Some(from) = scaled_from %}
+        <p class="servings-scaled">Scaled from {{ from }} {% if *from == 1 %}serving{% else %}servings{% endif %} · <a href="/recipes/{{ id }}" hx-get="/recipes/{{ id }}">Reset</a></p>
+        {% endif %}
+      </div>
       {% if ingredients.is_empty() %}
       <p>No ingredients yet.</p>
       {% endif %}
@@ -66,9 +80,17 @@
         {% if let Some(section) = group.section %}
         <h3>{{ section }}</h3>
         {% endif %}
-        <ul>
+        <ul class="recipe-ingredient-list">
           {% for item in group.items %}
-          <li>{{ item.text }}{% if let Some(food) = item.food %} <small class="ingredient-food"><a href="/foods/{{ food.id }}">{{ food.name }}</a> · {{ food.weight }} g</small>{% endif %}</li>
+          <li class="recipe-ingredient"><label class="ingredient-check"><input type="checkbox" aria-labelledby="ingredient-{{ item.position }}"><span aria-hidden="true"></span></label>
+            {%- if let Some(food) = item.food -%}
+            <details{% if scaled_from.is_some() %} open{% endif %}><summary class="recipe-ingredient-line"><span id="ingredient-{{ item.position }}">{{ item.text }}</span><span class="recipe-ingredient-mark recipe-ingredient-chevron" aria-hidden="true"></span></summary><p class="recipe-ingredient-detail"><a href="/foods/{{ food.id }}">{{ food.name }}</a> · {{ food.weight }} g</p></details>
+            {%- else -%}
+            <div><div class="recipe-ingredient-line"><span id="ingredient-{{ item.position }}">{{ item.text }}</span><span class="recipe-ingredient-mark"><svg class="unmatched-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2.2 1.8"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.5 1.6c-.5.2-.8.6-.8 1.1v.3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".8" fill="currentColor"/></svg><span class="visually-hidden">Not matched</span></span></div>
+              {%- if scaled_from.is_some() %}<p class="recipe-ingredient-detail">Not scaled</p>{% endif -%}
+            </div>
+            {%- endif -%}
+          </li>
           {% endfor %}
         </ul>
       </div>
