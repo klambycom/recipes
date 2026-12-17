@@ -40,17 +40,19 @@ const MAX_DECODE_SIDE: u32 = 20_000;
 
 /// The largest decoded image, in bytes: [`MAX_PIXELS`] with four 8-bit
 /// channels. An image with 16-bit channels is accepted only up to half as
-/// many pixels, so one upload stays at about 280 MB at most (a 40 MP RGBA
-/// image plus its flattened RGB copy).
+/// many pixels, so the decoded image and its flattened RGB copy take about
+/// 280 MB at most. That doesn't count the decoder's own working memory: a
+/// progressive JPEG, for one, needs more while it decodes.
 pub const MAX_DECODED_BYTES: u64 = MAX_PIXELS * 4;
 
 /// The most memory the decoder may allocate: a decoded image at
 /// [`MAX_DECODED_BYTES`], plus some room for the decoder's own buffers. In
 /// `image` 0.25, `DynamicImage::from_decoder` doesn't charge the decoded
 /// image against this limit (only `ImageReader::decode` does), so the check
-/// of `total_bytes` in [`process`] is what caps it; this limit still bounds
-/// what the decoders allocate themselves, such as the PNG decoder's row
-/// buffers and metadata chunks. The flattened copy is made after decoding,
+/// of `total_bytes` in [`process`] is what caps it. This limit only bounds
+/// what the PNG decoder allocates itself, such as its row buffers and
+/// metadata chunks: the JPEG decoder gets only the maximum width and height
+/// from the limits, and the WebP decoder doesn't use them. The flattened copy is made after decoding,
 /// outside the limits, so a [`MAX_PIXELS`] 8-bit RGBA image and its copy
 /// still fit.
 const MAX_ALLOC: u64 = MAX_DECODED_BYTES + 64 * 1024 * 1024;
