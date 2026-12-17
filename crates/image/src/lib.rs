@@ -52,9 +52,9 @@ pub const MAX_DECODED_BYTES: u64 = MAX_PIXELS * 4;
 /// of `total_bytes` in [`process`] is what caps it. This limit only bounds
 /// what the PNG decoder allocates itself, such as its row buffers and
 /// metadata chunks: the JPEG decoder gets only the maximum width and height
-/// from the limits, and the WebP decoder doesn't use them. The flattened copy is made after decoding,
-/// outside the limits, so a [`MAX_PIXELS`] 8-bit RGBA image and its copy
-/// still fit.
+/// from the limits, and the WebP decoder doesn't use them. The flattened
+/// copy is made after decoding, outside the limits, so a [`MAX_PIXELS`]
+/// 8-bit RGBA image and its copy still fit.
 const MAX_ALLOC: u64 = MAX_DECODED_BYTES + 64 * 1024 * 1024;
 
 /// A processed image, ready to store.
@@ -85,7 +85,8 @@ pub enum ImageError {
 ///
 /// [`ImageError::Unsupported`] for anything that isn't a decodable JPEG, PNG
 /// or WebP image, [`ImageError::TooManyPixels`] for an image over
-/// [`MAX_PIXELS`] or [`MAX_DECODED_BYTES`], and [`ImageError::Encode`] if encoding fails.
+/// [`MAX_PIXELS`] or [`MAX_DECODED_BYTES`], and [`ImageError::Encode`] if
+/// encoding fails.
 pub fn process(bytes: &[u8]) -> Result<Jpeg, ImageError> {
     let decoded = decode(bytes)?;
     let image = shrink(flatten(decoded.image));
