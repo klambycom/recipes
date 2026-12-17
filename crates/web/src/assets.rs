@@ -27,10 +27,11 @@ macro_rules! asset {
     }};
 }
 
-static ASSETS: [Asset; 3] = [
+static ASSETS: [Asset; 4] = [
     asset!("htmx.min.js", "text/javascript; charset=utf-8"),
     asset!("pico.min.css", "text/css; charset=utf-8"),
     asset!("app.css", "text/css; charset=utf-8"),
+    asset!("recipe.js", "text/javascript; charset=utf-8"),
 ];
 
 /// 64-bit FNV-1a, evaluated at compile time for the `ETag`s.

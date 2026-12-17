@@ -92,25 +92,31 @@ struct Show {
     name: String,
     description: Option<String>,
     source_url: Option<String>,
-    /// The servings shown, scaled or not. It prefills the servings input.
+    /// The servings shown, scaled or not.
     servings: u32,
+    /// The targets of the − and + links of the servings changer, see
+    /// [`ServingsTargets`].
+    targets: ServingsTargets,
     /// The recipe's own servings, set only when the page is scaled.
     scaled_from: Option<u32>,
-    /// The scale factor, such as "0,67", set only when the page is scaled.
-    factor: Option<String>,
     /// Only the times that are set, as label and formatted time.
     times: Vec<(&'static str, String)>,
+    /// The number of ingredient lines, across all sections.
+    ingredient_count: usize,
     ingredients: Vec<Group<IngredientItem>>,
     steps: Vec<Group<String>>,
     /// `None` when no ingredient is matched to a food.
     nutrition: Option<Nutrition>,
     /// Whether the recipe is archived: the page then has a notice with a
-    /// Restore button instead of the Archive button.
+    /// Restore button, and the menu has no Archive item.
     archived: bool,
 }
 
 /// An ingredient line on the recipe page.
 struct IngredientItem {
+    /// The line's position in the recipe, for the unique id of its text
+    /// that its ring is labelled by.
+    position: usize,
     text: String,
     /// The matched food, linked to its page, and its weight.
     food: Option<FoodLink>,
@@ -204,13 +210,18 @@ impl Show {
         .filter_map(|(label, minutes)| Some((label, format_minutes(minutes?))))
         .collect();
 
-        let ingredients = recipe.ingredients.iter().map(|ingredient| {
-            let item = IngredientItem {
-                text: ingredient.text().to_owned(),
-                food: FoodLink::new(ingredient),
-            };
-            (ingredient.section(), item)
-        });
+        let ingredients = recipe
+            .ingredients
+            .iter()
+            .enumerate()
+            .map(|(position, ingredient)| {
+                let item = IngredientItem {
+                    position,
+                    text: ingredient.text().to_owned(),
+                    food: FoodLink::new(ingredient),
+                };
+                (ingredient.section(), item)
+            });
 
         Self {
             id: recipe.id.get(),
@@ -218,9 +229,10 @@ impl Show {
             description: recipe.description.as_ref().map(|d| d.as_str().to_owned()),
             source_url: recipe.source_url.as_ref().map(|u| u.as_str().to_owned()),
             servings: recipe.servings.get(),
+            targets: ServingsTargets::new(recipe.servings.get()),
             scaled_from: None,
-            factor: None,
             times,
+            ingredient_count: recipe.ingredients.len(),
             ingredients: groups(ingredients),
             steps: groups(
                 recipe
@@ -236,12 +248,16 @@ impl Show {
     /// The page for the recipe scaled to `servings`, with a note that says
     /// so. See [`scale`].
     fn scaled(recipe: &Recipe, servings: Servings, archived: bool) -> Self {
-        let from = recipe.servings.get();
         Self {
-            scaled_from: Some(from),
-            factor: Some(format_factor(from, servings.get())),
+            scaled_from: Some(recipe.servings.get()),
             ..Self::new(&scale(recipe, servings), archived)
         }
+    }
+
+    /// Whether the facts row under the name has anything to show: a time,
+    /// or the per-serving values when an ingredient is matched.
+    fn has_facts(&self) -> bool {
+        !self.times.is_empty() || self.nutrition.is_some()
     }
 }
 
@@ -270,14 +286,24 @@ fn requested_servings(raw: Option<&str>) -> Option<Servings> {
     Servings::new(servings).ok()
 }
 
-/// The factor `to / from` for the scaled note: a whole number such as "2"
-/// when it divides evenly, and otherwise two decimals with a decimal comma,
-/// such as "0,67".
-fn format_factor(from: u32, to: u32) -> String {
-    if to.is_multiple_of(from) {
-        (to / from).to_string()
-    } else {
-        format!("{:.2}", f64::from(to) / f64::from(from)).replace('.', ",")
+/// The servings that the − and + links of the servings changer go to.
+/// `None` disables the link.
+#[derive(Debug, PartialEq, Eq)]
+struct ServingsTargets {
+    /// One fewer, at most [`MAX_REQUESTED_SERVINGS`], so a recipe saved
+    /// with more servings than that can still be scaled down. `None` at 1.
+    fewer: Option<u32>,
+    /// One more. `None` from [`MAX_REQUESTED_SERVINGS`] up, which the page
+    /// can't be scaled beyond.
+    more: Option<u32>,
+}
+
+impl ServingsTargets {
+    fn new(servings: u32) -> Self {
+        Self {
+            fewer: (servings > 1).then(|| (servings - 1).min(MAX_REQUESTED_SERVINGS)),
+            more: (servings < MAX_REQUESTED_SERVINGS).then(|| servings + 1),
+        }
     }
 }
 
@@ -612,15 +638,20 @@ mod tests {
     }
 
     #[test]
-    fn format_factor_is_whole_or_has_two_decimals_with_a_comma() {
-        for (from, to, expected) in [
-            (6, 4, "0,67"),
-            (2, 4, "2"),
-            (2, 3, "1,50"),
-            (4, 2, "0,50"),
-            (999, 1, "0,00"),
+    fn servings_targets_stop_at_1_and_999() {
+        for (servings, fewer, more) in [
+            (1, None, Some(2)),
+            (2, Some(1), Some(3)),
+            (998, Some(997), Some(999)),
+            (999, Some(998), None),
+            (1000, Some(999), None),
+            (1500, Some(999), None),
         ] {
-            assert_eq!(format_factor(from, to), expected, "{from} → {to}");
+            assert_eq!(
+                ServingsTargets::new(servings),
+                ServingsTargets { fewer, more },
+                "{servings}"
+            );
         }
     }
 }
