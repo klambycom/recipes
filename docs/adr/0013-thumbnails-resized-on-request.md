@@ -14,7 +14,7 @@ We resize the thumbnail from the stored JPEG on each request to `GET /recipes/{i
 - The URL's `v` is the image's hash and `recipe_image::THUMBNAIL_VERSION`, and the ETag is `"<hash>-thumb<version>"`. A URL with the current `v` is cached by the browser for a year, so the server resizes each image about once per device and image version. A matching `If-None-Match` gets its 304 before the resize.
 - The resize shares the one permit of `AppState::image_permits` with uploads (`crates/web/src/routes.rs`), so image work never uses more than one core.
 
-This adds to ADR 0012 and doesn't supersede it: nothing new is stored, and list queries still don't read the bytes.
+This adds to ADR 0012 and doesn't supersede it: nothing new is stored. The list reads each image's size and hash for the thumbnail URL, but not its bytes: migration `0007_recipe_image_bytes_last.sql` moved `jpeg` to the last column of `recipe_image`. SQLite stores a row's columns in order, so with `jpeg` first, reading the size and hash went through all of the image's overflow pages.
 
 ## Alternatives considered
 
