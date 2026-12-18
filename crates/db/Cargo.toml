@@ -14,5 +14,8 @@ serde.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+libsqlite3-sys.workspace = true
+
 [lints]
 workspace = true
