@@ -12,6 +12,10 @@
 //!   images are never enlarged;
 //! - encodes it as a JPEG at quality [`QUALITY`], keeping a JPEG's ICC colour
 //!   profile and dropping all EXIF data (including GPS).
+//!
+//! [`thumbnail`] is pure too: it turns a stored JPEG into the recipe list's
+//! thumbnail, cropped to 4:3 around the centre and shrunk to
+//! [`THUMBNAIL_WIDTH`] × [`THUMBNAIL_HEIGHT`].
 
 use std::io::Cursor;
 
@@ -31,6 +35,17 @@ pub const MAX_SIDE: u32 = 1200;
 
 /// The JPEG quality of the stored image.
 pub const QUALITY: u8 = 80;
+
+/// The width of a thumbnail, in pixels: twice the widest slot in the list.
+pub const THUMBNAIL_WIDTH: u32 = 360;
+
+/// The height of a thumbnail, in pixels (4:3 with [`THUMBNAIL_WIDTH`]).
+pub const THUMBNAIL_HEIGHT: u32 = 270;
+
+/// The version of the thumbnail's settings. Raise it whenever the size, crop,
+/// filter or quality of [`thumbnail`] changes: it is part of the thumbnail's
+/// URL and `ETag`, so browsers don't keep showing an old thumbnail.
+pub const THUMBNAIL_VERSION: u32 = 1;
 
 /// The longest side the decoder accepts, a guard against decompression bombs
 /// next to [`MAX_PIXELS`]. A longer image is rejected as having too many
@@ -94,6 +109,43 @@ pub fn process(bytes: &[u8]) -> Result<Jpeg, ImageError> {
         .icc_profile
         .filter(|profile| icc_matches(profile, image.color()));
     encode(&image, icc_profile)
+}
+
+/// Makes the recipe list's thumbnail from a stored JPEG.
+///
+/// Crops the largest 4:3 region around the centre, then shrinks it to
+/// exactly [`THUMBNAIL_WIDTH`] × [`THUMBNAIL_HEIGHT`] with the `image`
+/// crate's fast thumbnail filter. A smaller crop is kept at its size, never
+/// enlarged. The JPEG's ICC profile is kept.
+///
+/// # Errors
+///
+/// [`ImageError::Unsupported`] if the bytes don't decode (not expected for a
+/// stored JPEG), and [`ImageError::Encode`] if encoding fails.
+pub fn thumbnail(jpeg: &[u8]) -> Result<Jpeg, ImageError> {
+    let decoded = decode(jpeg)?;
+    let image = decoded.image;
+    let (width, height) = crop_4_3(image.width(), image.height());
+    let x = (image.width() - width) / 2;
+    let y = (image.height() - height) / 2;
+    let mut image = image.crop_imm(x, y, width, height);
+    if width > THUMBNAIL_WIDTH || height > THUMBNAIL_HEIGHT {
+        image = image.thumbnail_exact(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+    }
+    encode(&image, decoded.icc_profile)
+}
+
+/// The size of the largest 4:3 region of an image, rounded to whole pixels
+/// and at least 1 × 1.
+fn crop_4_3(width: u32, height: u32) -> (u32, u32) {
+    let (w, h) = (u64::from(width), u64::from(height));
+    let (crop_w, crop_h) = if w * 3 > h * 4 {
+        ((h * 4 + 1) / 3, h)
+    } else {
+        (w, (w * 3 + 2) / 4)
+    };
+    let side = |crop: u64, full: u32| u32::try_from(crop).unwrap_or(full).clamp(1, full.max(1));
+    (side(crop_w, width), side(crop_h, height))
 }
 
 struct Decoded {
