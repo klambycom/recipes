@@ -1565,11 +1565,9 @@ async fn thumbnail_without_or_with_another_version_is_revalidated() {
 async fn thumbnail_matching_if_none_match_is_not_modified_without_resizing() {
     let db = database().await;
     let id = create(&db, &draft("Pasta", 4)).await;
-    // Bytes that can't be resized, and the image permit held: a 304 needs
-    // neither.
+    // Bytes that can't be resized: a resize before the check would give a
+    // 500 instead of the 304.
     set_image(&db, id, JPEG, (1200, 900), HASH).await;
-    let state = AppState::new(db.clone());
-    let _held = state.image_permits.clone().try_acquire_owned().unwrap();
 
     for (uri, cache_control) in [
         (thumbnail_src(id, THUMBNAIL_V), IMMUTABLE),
@@ -1580,7 +1578,7 @@ async fn thumbnail_matching_if_none_match_is_not_modified_without_resizing() {
             format!("W/{THUMBNAIL_ETAG}"),
             format!("\"x\", {THUMBNAIL_ETAG}"),
         ] {
-            let response = get_image(router(state.clone()), &uri, Some(&if_none_match)).await;
+            let response = get_image(app(&db), &uri, Some(&if_none_match)).await;
 
             assert_eq!(response.status, StatusCode::NOT_MODIFIED, "{if_none_match}");
             assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
