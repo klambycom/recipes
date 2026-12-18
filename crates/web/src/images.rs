@@ -44,10 +44,6 @@ pub(crate) fn image_url(id: i64, hash: &str) -> String {
 }
 
 /// The URL of a recipe's thumbnail for the image with the given hash.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the recipe list doesn't show thumbnails yet")
-)]
 pub(crate) fn thumbnail_url(id: i64, hash: &str) -> String {
     format!("/recipes/{id}/thumbnail?v={}", thumbnail_version(hash))
 }

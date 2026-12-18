@@ -507,12 +507,166 @@ async fn recipe_list_links_recipes_in_list_order() {
     assert_in_order(
         &response,
         &[
-            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
-            "1 serving</small>",
-            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
-            "6 servings · 1 h 15 min</small>",
-            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
-            "4 servings</small>",
+            &format!(r#"<a href="/recipes/{salad}">"#),
+            "<h2>Bönsallad</h2>",
+            &format!(r#"<a href="/recipes/{chili}">"#),
+            "<h2>chili</h2>",
+            &format!(r#"<a href="/recipes/{soup}">"#),
+            "<h2>Ärtsoppa</h2>",
+        ],
+    );
+    assert_plain_rows(&response, salad, chili, soup);
+}
+
+/// Checks the rows of the recipes created by the list order tests: each
+/// has the fallback tile with its first letter, its servings, and no
+/// description, nutrition or time.
+#[track_caller]
+fn assert_plain_rows(response: &TestResponse, salad: i64, chili: i64, soup: i64) {
+    for (id, initial, servings) in [
+        (salad, "B", "<li><strong>1</strong> serving</li>"),
+        (chili, "C", "<li><strong>6</strong> servings</li>"),
+        (soup, "Ä", "<li><strong>4</strong> servings</li>"),
+    ] {
+        let row = list_row(response, id);
+        assert!(row.contains(&fallback_tile(initial)), "{row}");
+        assert!(row.contains(servings), "{row}");
+        for absent in ["<img", "<p>", "kcal", "protein", "1 h 15 min"] {
+            assert!(!row.contains(absent), "unexpected {absent:?} in:\n{row}");
+        }
+    }
+}
+
+/// The row of the recipe in a recipe list, from its link to the link's end.
+#[track_caller]
+fn list_row(response: &TestResponse, id: i64) -> &str {
+    let start = format!(r#"<a href="/recipes/{id}">"#);
+    let Some(at) = response.body.find(&start) else {
+        panic!("missing row of recipe {id} in:\n{}", response.body);
+    };
+    let row = &response.body[at..];
+    &row[..row.find("</a>").map_or(row.len(), |end| end + "</a>".len())]
+}
+
+/// The tile shown in a list row instead of a thumbnail.
+fn fallback_tile(initial: &str) -> String {
+    format!(r#"<span class="recipe-thumb recipe-thumb-empty" aria-hidden="true">{initial}</span>"#)
+}
+
+/// The thumbnail in a list row.
+fn list_thumbnail(id: i64) -> String {
+    format!(
+        r#"<img class="recipe-thumb" src="{}" alt="" width="360" height="270" loading="lazy">"#,
+        thumbnail_src(id, THUMBNAIL_V)
+    )
+}
+
+/// A fact in a list row with a value per serving.
+fn per_serving_fact(value: &str, label: &str) -> String {
+    format!(
+        r#"<strong>{value}</strong> {label}<span class="visually-hidden"> per serving</span></li>"#
+    )
+}
+
+const UNMATCHED_TITLE: &str = r#"<li title="1 of 2 ingredients aren't matched to a food">"#;
+
+/// Creates, in `db`, a recipe with an image, a description over several
+/// lines and both ingredients matched; a recipe with one of two ingredients
+/// matched; and one with no ingredient matched. Returns their ids.
+async fn create_listed_recipes(db: &SqlitePool) -> (i64, i64, i64) {
+    // Per 100 g: 200 kcal and 12.5 g protein.
+    let food = insert_food(db, "Nötfärs", [200.0, 12.5, 0.0, 10.0]).await;
+
+    let mut full = draft("Köttbullar", 4);
+    full.description =
+        Description::new("Klassiska köttbullar.\n\n  Med <b>gräddsås</b>\r\noch lingon.");
+    full.ingredients = vec![
+        ingredient(None, "500 g nötfärs", Some((food, 500.0))),
+        ingredient(None, "300 g nötfärs", Some((food, 300.0))),
+    ];
+    let full = create(db, &full).await;
+    set_image(db, full, JPEG, (1200, 900), HASH).await;
+
+    let mut partial = draft("Lasagne", 2);
+    partial.ingredients = vec![
+        ingredient(None, "300 g nötfärs", Some((food, 300.0))),
+        ingredient(None, "1 burk krossade tomater", None),
+    ];
+    let partial = create(db, &partial).await;
+
+    let mut unmatched = draft("Pannkakor", 1);
+    unmatched.ingredients = vec![ingredient(None, "3 dl mjölk", None)];
+    let unmatched = create(db, &unmatched).await;
+
+    (full, partial, unmatched)
+}
+
+/// Checks the rows of the recipes from [`create_listed_recipes`].
+#[track_caller]
+fn assert_listed_rows(response: &TestResponse, (full, partial, unmatched): (i64, i64, i64)) {
+    // 800 g at 200 kcal and 12.5 g protein per 100 g, over 4 servings.
+    let row = list_row(response, full);
+    for needle in [
+        list_thumbnail(full),
+        "<h2>Köttbullar</h2>".to_owned(),
+        "<p>Klassiska köttbullar. Med &#60;b&#62;gräddsås&#60;/b&#62; och lingon.</p>".to_owned(),
+        "<li><strong>4</strong> servings</li>".to_owned(),
+        format!("<li>{}", per_serving_fact("400", "kcal")),
+        format!("<li>{}", per_serving_fact("25.0 g", "protein")),
+    ] {
+        assert!(row.contains(&needle), "missing {needle:?} in:\n{row}");
+    }
+    for absent in ["recipe-thumb-empty", "≈", "title="] {
+        assert!(!row.contains(absent), "unexpected {absent:?} in:\n{row}");
+    }
+
+    // 300 g over 2 servings, with one of two ingredients unmatched.
+    let row = list_row(response, partial);
+    for needle in [
+        fallback_tile("L"),
+        "<li><strong>2</strong> servings</li>".to_owned(),
+        format!("{UNMATCHED_TITLE}{}", per_serving_fact("≈ 300", "kcal")),
+        format!(
+            "{UNMATCHED_TITLE}{}",
+            per_serving_fact("≈ 18.8 g", "protein")
+        ),
+    ] {
+        assert!(row.contains(&needle), "missing {needle:?} in:\n{row}");
+    }
+    assert!(!row.contains("<img"), "{row}");
+
+    let row = list_row(response, unmatched);
+    assert!(row.contains("<li><strong>1</strong> serving</li>"), "{row}");
+    for absent in ["kcal", "protein", "≈"] {
+        assert!(!row.contains(absent), "unexpected {absent:?} in:\n{row}");
+    }
+}
+
+#[tokio::test]
+async fn recipe_list_rows_show_thumbnail_description_and_nutrition() {
+    let db = database().await;
+    let ids = create_listed_recipes(&db).await;
+
+    let response = get(app(&db), "/recipes").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_listed_rows(&response, ids);
+}
+
+#[tokio::test]
+async fn recipe_list_has_the_heading_and_buttons_in_one_row() {
+    let db = database().await;
+
+    let response = get(app(&db), "/recipes").await;
+
+    assert_in_order(
+        &response,
+        &[
+            r#"<div class="list-head">"#,
+            "<h1>Recipes</h1>",
+            r#"<div class="actions">"#,
+            r#"<a href="/recipes/new" role="button">New recipe</a>"#,
+            r#"<a href="/recipes/import" role="button" class="secondary">Import from URL</a>"#,
         ],
     );
 }
@@ -573,14 +727,32 @@ async fn archived_list_links_archived_recipes_in_name_order() {
     assert_in_order(
         &response,
         &[
-            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
-            "1 serving</small>",
-            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
-            "6 servings · 1 h 15 min</small>",
-            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
-            "4 servings</small>",
+            &format!(r#"<a href="/recipes/{salad}">"#),
+            "<h2>Bönsallad</h2>",
+            &format!(r#"<a href="/recipes/{chili}">"#),
+            "<h2>chili</h2>",
+            &format!(r#"<a href="/recipes/{soup}">"#),
+            "<h2>Ärtsoppa</h2>",
         ],
     );
+    assert_plain_rows(&response, salad, chili, soup);
+}
+
+#[tokio::test]
+async fn archived_list_rows_show_thumbnail_description_and_nutrition() {
+    let db = database().await;
+    let ids = create_listed_recipes(&db).await;
+    let (full, partial, unmatched) = ids;
+    for id in [full, partial, unmatched] {
+        recipe_db::archive_recipe(&db, RecipeId::new(id))
+            .await
+            .unwrap();
+    }
+
+    let response = get(app(&db), "/recipes/archived").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_listed_rows(&response, ids);
 }
 
 #[tokio::test]
@@ -2292,7 +2464,7 @@ async fn image_page_with_an_image_shows_it_and_a_remove_button() {
 async fn archiving_a_recipe_moves_it_to_the_archived_list() {
     let db = database().await;
     let id = create(&db, &draft("Chili", 4)).await;
-    let link = format!(r#"<a href="/recipes/{id}">Chili</a>"#);
+    let link = format!(r#"<a href="/recipes/{id}">"#);
 
     let response = post_form(app(&db), &format!("/recipes/{id}/archive"), &[]).await;
 
@@ -2325,7 +2497,7 @@ async fn restoring_a_recipe_moves_it_back_to_the_recipe_list() {
     recipe_db::archive_recipe(&db, RecipeId::new(id))
         .await
         .unwrap();
-    let link = format!(r#"<a href="/recipes/{id}">Chili</a>"#);
+    let link = format!(r#"<a href="/recipes/{id}">"#);
 
     let response = post_form(app(&db), &format!("/recipes/{id}/restore"), &[]).await;
 

@@ -3,11 +3,13 @@
 {% block title %}Recipes – Recipe app{% endblock %}
 
 {% block content %}
-<h1>Recipes</h1>
-<p>
-  <a href="/recipes/new" role="button">New recipe</a>
-  <a href="/recipes/import" role="button" class="secondary">Import from URL</a>
-</p>
+<div class="list-head">
+  <h1>Recipes</h1>
+  <div class="actions">
+    <a href="/recipes/new" role="button">New recipe</a>
+    <a href="/recipes/import" role="button" class="secondary">Import from URL</a>
+  </div>
+</div>
 
 {% if recipes.is_empty() %}
 <p>There are no recipes yet. Add one with <a href="/recipes/new">New recipe</a>.</p>

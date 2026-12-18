@@ -29,13 +29,124 @@ nav {
   margin-top: var(--pico-spacing);
 }
 
-.recipe-list li {
-  margin-bottom: calc(var(--pico-spacing) / 2);
+/* The heading of the recipe list with its buttons beside it, or below it
+   on narrow phones. */
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  margin-bottom: var(--pico-spacing);
 }
 
-.recipe-list .recipe-meta {
+.list-head h1 {
+  margin: 0;
+}
+
+.list-head .actions {
+  display: flex;
+  gap: calc(var(--pico-spacing) / 2);
+}
+
+.list-head .actions [role="button"] {
+  padding: calc(var(--pico-spacing) / 3) calc(var(--pico-spacing) * 0.75);
+  font-size: 0.9rem;
+}
+
+/* The recipe lists: each row is a 4:3 thumbnail, then the name, the
+   description clamped to two lines and the facts row. */
+ul.recipe-list {
+  --row-text: var(--pico-color);
+  margin: 0 0 var(--pico-spacing);
+  padding: 0;
+}
+
+ul.recipe-list > li {
+  list-style: none;
+  margin: 0;
+}
+
+ul.recipe-list > li + li {
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+/* The whole row is the link, but its text keeps the normal colours. */
+ul.recipe-list > li > a {
+  --pico-color: var(--row-text);
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--pico-spacing);
+  align-items: start;
+  padding: var(--pico-spacing) 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+ul.recipe-list > li > a:hover h2 {
+  color: var(--pico-primary);
+}
+
+/* A recipe without an image has a muted tile with its first letter. */
+.recipe-thumb {
   display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
+}
+
+.recipe-thumb-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--pico-muted-border-color);
+  color: color-mix(in srgb, var(--pico-muted-color) 60%, transparent);
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+ul.recipe-list h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+ul.recipe-list p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0 0 0.35rem;
+  font-size: 0.875rem;
   color: var(--pico-muted-color);
+}
+
+ul.recipe-list ul.recipe-facts {
+  gap: 0.15rem calc(var(--pico-spacing) * 1.5);
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+@media (min-width: 768px) {
+  ul.recipe-list > li > a {
+    grid-template-columns: 11rem minmax(0, 1fr);
+  }
+
+  ul.recipe-list h2 {
+    font-size: 1.25rem;
+  }
+
+  ul.recipe-list p {
+    font-size: 0.95rem;
+  }
+
+  .recipe-thumb-empty {
+    font-size: 3rem;
+  }
 }
 
 /* Each section of ingredients or steps is its own block. Lines without a

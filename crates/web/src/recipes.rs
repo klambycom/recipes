@@ -7,15 +7,15 @@ use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use recipe_db::ImageInfo;
+use recipe_db::{ImageInfo, ListedRecipe};
 use recipe_domain::recipe::{
-    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeSummary, Servings, nutrition, scale,
+    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeNutrition, Servings, nutrition, scale,
 };
 use recipe_import::{FetchError, ImportedRecipe, Limits};
 use serde::Deserialize;
 
 use crate::error::{self, AppError};
-use crate::images::image_url;
+use crate::images::{image_url, thumbnail_url};
 use crate::ingredient_match::format_weight;
 use crate::recipe_form::{
     FieldErrors, RecipeForm, form_from_import, format_grams, format_kcal, format_minutes,
@@ -44,32 +44,81 @@ struct List {
     recipes: Vec<ListRow>,
 }
 
+/// A row of the active or archived recipe list.
 struct ListRow {
     id: i64,
     name: String,
+    /// The description on one line, see [`one_line`].
+    description: Option<String>,
+    /// The thumbnail's URL, `None` without an image.
+    thumbnail: Option<String>,
+    /// The name's first letter, shown in place of a missing thumbnail.
+    initial: String,
     servings: u32,
-    total_time: Option<String>,
+    /// `None` when no ingredient is matched to a food.
+    nutrition: Option<ListNutrition>,
 }
 
-impl From<RecipeSummary> for ListRow {
-    fn from(summary: RecipeSummary) -> Self {
+impl From<ListedRecipe> for ListRow {
+    fn from(listed: ListedRecipe) -> Self {
+        let ListedRecipe { summary, image } = listed;
+        let id = summary.id.get();
         Self {
-            id: summary.id.get(),
+            id,
             name: summary.name.as_str().to_owned(),
+            description: summary.description.as_ref().map(|d| one_line(d.as_str())),
+            thumbnail: image.map(|image| thumbnail_url(id, &image.hash)),
+            initial: initial(summary.name.as_str()),
             servings: summary.servings.get(),
-            total_time: summary.times.total_minutes().map(format_minutes),
+            nutrition: ListNutrition::new(&summary.nutrition, summary.ingredients),
         }
     }
+}
+
+/// The kcal and protein per serving in a list row.
+#[derive(Debug, PartialEq)]
+struct ListNutrition {
+    kcal: String,
+    protein: String,
+    /// Whether some ingredients aren't matched, so the values are shown
+    /// with "≈".
+    approximate: bool,
+    unmatched: usize,
+    ingredients: usize,
+}
+
+impl ListNutrition {
+    /// `None` when no ingredient is matched to a food, including a recipe
+    /// without ingredients.
+    fn new(nutrition: &RecipeNutrition, ingredients: usize) -> Option<Self> {
+        (nutrition.unmatched < ingredients).then(|| Self {
+            kcal: format_kcal(nutrition.per_serving.kcal),
+            protein: format_grams(nutrition.per_serving.protein_g),
+            approximate: nutrition.unmatched > 0,
+            unmatched: nutrition.unmatched,
+            ingredients,
+        })
+    }
+}
+
+/// The first character of the name, uppercased.
+fn initial(name: &str) -> String {
+    name.chars()
+        .next()
+        .map_or_default(|first| first.to_uppercase().collect())
+}
+
+/// The text with its line breaks, blank lines and runs of spaces collapsed
+/// into single spaces, for a description clamped to two lines.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `GET /recipes`: the active recipes, in [`recipe_db::list_recipes`] order.
 pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppError> {
     let recipes = recipe_db::list_recipes(&state.db).await?;
     let page = List {
-        recipes: recipes
-            .into_iter()
-            .map(|listed| ListRow::from(listed.summary))
-            .collect(),
+        recipes: recipes.into_iter().map(ListRow::from).collect(),
     };
     Ok(Html(page.render()?))
 }
@@ -85,10 +134,7 @@ struct Archived {
 pub async fn archived(State(state): State<AppState>) -> Result<Html<String>, AppError> {
     let recipes = recipe_db::list_archived_recipes(&state.db).await?;
     let page = Archived {
-        recipes: recipes
-            .into_iter()
-            .map(|listed| ListRow::from(listed.summary))
-            .collect(),
+        recipes: recipes.into_iter().map(ListRow::from).collect(),
     };
     Ok(Html(page.render()?))
 }
@@ -672,6 +718,75 @@ mod tests {
         for raw in ["", "0", "abc", "1.5", "-1", "+4", "1000", "99999999999"] {
             assert_eq!(requested_servings(Some(raw)), None, "{raw:?}");
         }
+    }
+
+    #[test]
+    fn initial_is_the_first_character_uppercased() {
+        for (name, expected) in [
+            ("Chili", "C"),
+            ("ärtsoppa", "Ä"),
+            ("Överbakad", "Ö"),
+            ("ßtrudel", "SS"),
+            ("1-2-3 soup", "1"),
+            ("", ""),
+        ] {
+            assert_eq!(initial(name), expected, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn one_line_collapses_line_breaks_and_blank_lines() {
+        assert_eq!(
+            one_line("  Oven-baked salmon,\nnew potatoes.\r\n\r\n\tA  quick sauce. "),
+            "Oven-baked salmon, new potatoes. A quick sauce."
+        );
+    }
+
+    fn recipe_nutrition(kcal: f64, protein_g: f64, unmatched: usize) -> RecipeNutrition {
+        let per_serving = NutrientTotals {
+            kcal,
+            protein_g,
+            ..NutrientTotals::default()
+        };
+        RecipeNutrition {
+            total: per_serving,
+            per_serving,
+            unmatched,
+        }
+    }
+
+    #[test]
+    fn list_nutrition_is_none_without_a_matched_ingredient() {
+        assert_eq!(ListNutrition::new(&recipe_nutrition(0.0, 0.0, 0), 0), None);
+        assert_eq!(ListNutrition::new(&recipe_nutrition(0.0, 0.0, 3), 3), None);
+    }
+
+    #[test]
+    fn list_nutrition_is_approximate_with_unmatched_ingredients() {
+        assert_eq!(
+            ListNutrition::new(&recipe_nutrition(559.6, 38.04, 2), 9),
+            Some(ListNutrition {
+                kcal: "560".to_owned(),
+                protein: "38.0".to_owned(),
+                approximate: true,
+                unmatched: 2,
+                ingredients: 9,
+            })
+        );
+    }
+
+    #[test]
+    fn list_nutrition_is_exact_with_all_ingredients_matched() {
+        assert_eq!(
+            ListNutrition::new(&recipe_nutrition(320.0, 17.04, 0), 4),
+            Some(ListNutrition {
+                kcal: "320".to_owned(),
+                protein: "17.0".to_owned(),
+                approximate: false,
+                unmatched: 0,
+                ingredients: 4,
+            })
+        );
     }
 
     #[test]

@@ -1,8 +1,34 @@
+{#- Each row is one link: the thumbnail, or the name's first letter on a
+    muted tile without an image, then the name, the description and the
+    facts. The values are per serving; only screen readers say so. #}
 <ul class="recipe-list">
   {% for recipe in recipes %}
   <li>
-    <a href="/recipes/{{ recipe.id }}">{{ recipe.name }}</a>
-    <small class="recipe-meta">{{ recipe.servings }} {% if recipe.servings == 1 %}serving{% else %}servings{% endif %}{% if let Some(total_time) = recipe.total_time %} · {{ total_time }}{% endif %}</small>
+    <a href="/recipes/{{ recipe.id }}">
+      {% if let Some(thumbnail) = recipe.thumbnail %}
+      <img class="recipe-thumb" src="{{ thumbnail }}" alt="" width="360" height="270" loading="lazy">
+      {% else %}
+      <span class="recipe-thumb recipe-thumb-empty" aria-hidden="true">{{ recipe.initial }}</span>
+      {% endif %}
+      <div>
+        <h2>{{ recipe.name }}</h2>
+        {% if let Some(description) = recipe.description %}
+        <p>{{ description }}</p>
+        {% endif %}
+        <ul class="recipe-facts">
+          <li><strong>{{ recipe.servings }}</strong> {% if recipe.servings == 1 %}serving{% else %}servings{% endif %}</li>
+          {% if let Some(nutrition) = recipe.nutrition %}
+          {% if nutrition.approximate %}
+          <li title="{{ nutrition.unmatched }} of {{ nutrition.ingredients }} ingredients aren't matched to a food"><strong>≈ {{ nutrition.kcal }}</strong> kcal<span class="visually-hidden"> per serving</span></li>
+          <li title="{{ nutrition.unmatched }} of {{ nutrition.ingredients }} ingredients aren't matched to a food"><strong>≈ {{ nutrition.protein }} g</strong> protein<span class="visually-hidden"> per serving</span></li>
+          {% else %}
+          <li><strong>{{ nutrition.kcal }}</strong> kcal<span class="visually-hidden"> per serving</span></li>
+          <li><strong>{{ nutrition.protein }} g</strong> protein<span class="visually-hidden"> per serving</span></li>
+          {% endif %}
+          {% endif %}
+        </ul>
+      </div>
+    </a>
   </li>
   {% endfor %}
 </ul>
