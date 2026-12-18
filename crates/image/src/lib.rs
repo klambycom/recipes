@@ -113,6 +113,10 @@ pub fn process(bytes: &[u8]) -> Result<Jpeg, ImageError> {
 
 /// Makes the recipe list's thumbnail from a stored JPEG.
 ///
+/// The input must be a JPEG made by [`process`]: it is not flattened,
+/// shrunk to [`MAX_SIDE`] or checked further, so other images (such as a
+/// PNG with transparency) may fail or come out wrong.
+///
 /// Crops the largest 4:3 region around the centre, then shrinks it to
 /// exactly [`THUMBNAIL_WIDTH`] × [`THUMBNAIL_HEIGHT`] with the `image`
 /// crate's fast thumbnail filter. A smaller crop is kept at its size, never
@@ -120,8 +124,10 @@ pub fn process(bytes: &[u8]) -> Result<Jpeg, ImageError> {
 ///
 /// # Errors
 ///
-/// [`ImageError::Unsupported`] if the bytes don't decode (not expected for a
-/// stored JPEG), and [`ImageError::Encode`] if encoding fails.
+/// [`ImageError::Unsupported`] if the bytes don't decode and
+/// [`ImageError::TooManyPixels`] if the image is over the decoder's limits
+/// (neither is expected for a stored JPEG), and [`ImageError::Encode`] if
+/// encoding fails.
 pub fn thumbnail(jpeg: &[u8]) -> Result<Jpeg, ImageError> {
     let decoded = decode(jpeg)?;
     let image = decoded.image;
