@@ -144,7 +144,7 @@ nav {
 }
 
 /* Times and per-serving values in one row, with dividers. Each fact's
-   divider sits in the gap before it. The list clips its overflow, so the
+   divider sits in the gap before it. The `ul` clips its overflow, so the
    first fact on a wrapped line has no divider and starts flush left. */
 ul.recipe-facts {
   display: flex;
