@@ -834,6 +834,10 @@ async fn lists_have_image_info_without_bytes() {
         .await
         .unwrap();
     archive_recipe(&pool, archived).await.unwrap();
+    let archived_without_image = create_recipe(&pool, &draft("Limpa", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    archive_recipe(&pool, archived_without_image).await.unwrap();
     set_recipe_image(&pool, with_image, b"jpeg", 1200, 900, "0123456789abcdef")
         .await
         .unwrap();
@@ -861,9 +865,52 @@ async fn lists_have_image_info_without_bytes() {
             hash: "fedcba9876543210".to_owned(),
         })
     );
+    assert_eq!(find(&archived_list, archived_without_image).image, None);
     assert_eq!(
         find(&active, with_image).image,
         get(&pool, with_image).await.image
+    );
+}
+
+#[sqlx::test]
+async fn out_of_range_image_size_fails_only_its_list() {
+    let pool = pool().await;
+    let id = create_recipe(&pool, &draft("Bullar", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    let archived = create_recipe(&pool, &draft("Kaka", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+    // The CHECK on width would reject -1.
+    sqlx::query("PRAGMA ignore_check_constraints = ON")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO recipe_image (recipe_id, jpeg, width, height, hash)
+         VALUES (?, x'00', -1, 800, '0123456789abcdef')",
+    )
+    .bind(id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let err = list_recipes(&pool).await.unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            Error::InvalidRecipe {
+                id: bad,
+                reason: InvalidRecipe::OutOfRange { field: "width", value: -1 },
+            } if bad == id
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        listed_archived(&pool).await,
+        [("Kaka".to_owned(), archived.get())]
     );
 }
 
