@@ -463,12 +463,12 @@ pub fn nutrition_of<'a>(
     let mut total = NutrientTotals::default();
     let mut unmatched = 0;
     for line in lines {
-        if let Some((n, grams)) = line {
+        if let Some((nutrients, grams)) = line {
             let factor = grams.get() / 100.0;
-            total.kcal += factor * n.kcal();
-            total.protein_g += factor * n.protein_g();
-            total.carbs_g += factor * n.carbs_g();
-            total.fat_g += factor * n.fat_g();
+            total.kcal += factor * nutrients.kcal();
+            total.protein_g += factor * nutrients.protein_g();
+            total.carbs_g += factor * nutrients.carbs_g();
+            total.fat_g += factor * nutrients.fat_g();
         } else {
             unmatched += 1;
         }
