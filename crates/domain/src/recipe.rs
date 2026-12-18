@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::food::{Food, FoodId};
+use crate::food::{Food, FoodId, Nutrients};
 
 /// A recipe's internal id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -441,12 +441,30 @@ pub struct RecipeNutrition {
 /// ingredient, `grams / 100 ×` the food's value per 100 g.
 #[must_use]
 pub fn nutrition(recipe: &Recipe) -> RecipeNutrition {
+    nutrition_of(
+        recipe.servings,
+        recipe.ingredients.iter().map(|ingredient| {
+            ingredient
+                .food()
+                .map(|(food, grams)| (&food.nutrients, grams))
+        }),
+    )
+}
+
+/// The nutrition of a recipe with `servings` servings and these ingredient
+/// lines: each line is its food's nutrients per 100 g and its grams, or
+/// `None` if it has no food match. For each matched line, `grams / 100 ×`
+/// the value per 100 g.
+#[must_use]
+pub fn nutrition_of<'a>(
+    servings: Servings,
+    lines: impl IntoIterator<Item = Option<(&'a Nutrients, Grams)>>,
+) -> RecipeNutrition {
     let mut total = NutrientTotals::default();
     let mut unmatched = 0;
-    for ingredient in &recipe.ingredients {
-        if let Some((food, grams)) = ingredient.food() {
+    for line in lines {
+        if let Some((n, grams)) = line {
             let factor = grams.get() / 100.0;
-            let n = &food.nutrients;
             total.kcal += factor * n.kcal();
             total.protein_g += factor * n.protein_g();
             total.carbs_g += factor * n.carbs_g();
@@ -455,7 +473,7 @@ pub fn nutrition(recipe: &Recipe) -> RecipeNutrition {
             unmatched += 1;
         }
     }
-    let servings = f64::from(recipe.servings.get());
+    let servings = f64::from(servings.get());
     RecipeNutrition {
         total,
         per_serving: NutrientTotals {
@@ -539,7 +557,7 @@ fn non_empty(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::food::{FoodSource, Nutrients};
+    use crate::food::FoodSource;
 
     fn food(id: i64) -> Food {
         Food {
@@ -900,6 +918,63 @@ mod tests {
         assert_eq!(nutrition.total, NutrientTotals::default());
         assert_eq!(nutrition.per_serving, NutrientTotals::default());
         assert_eq!(nutrition.unmatched, 1);
+    }
+
+    fn nutrients(kcal: f64, protein_g: f64, carbs_g: f64, fat_g: f64) -> Nutrients {
+        Nutrients::new(kcal, protein_g, carbs_g, fat_g).unwrap()
+    }
+
+    fn grams(grams: f64) -> Grams {
+        Grams::new(grams).unwrap()
+    }
+
+    #[test]
+    fn nutrition_of_sums_all_matched_lines() {
+        let (a, b) = (
+            nutrients(200.0, 10.0, 20.0, 5.0),
+            nutrients(24.0, 1.2, 3.5, 0.2),
+        );
+        let nutrition = nutrition_of(
+            servings(4),
+            [Some((&a, grams(250.0))), Some((&b, grams(400.0)))],
+        );
+        assert_totals(nutrition.total, [596.0, 29.8, 64.0, 13.3]);
+        assert_totals(nutrition.per_serving, [149.0, 7.45, 16.0, 3.325]);
+        assert_eq!(nutrition.unmatched, 0);
+    }
+
+    #[test]
+    fn nutrition_of_counts_unmatched_lines_without_adding_them() {
+        let a = nutrients(200.0, 10.0, 20.0, 5.0);
+        let nutrition = nutrition_of(servings(2), [None, Some((&a, grams(100.0))), None]);
+        assert_totals(nutrition.total, [200.0, 10.0, 20.0, 5.0]);
+        assert_totals(nutrition.per_serving, [100.0, 5.0, 10.0, 2.5]);
+        assert_eq!(nutrition.unmatched, 2);
+    }
+
+    #[test]
+    fn nutrition_of_no_matched_lines_is_zero() {
+        for lines in [vec![], vec![None, None, None]] {
+            let unmatched = lines.len();
+            let nutrition = nutrition_of(servings(3), lines);
+            assert_eq!(nutrition.total, NutrientTotals::default());
+            assert_eq!(nutrition.per_serving, NutrientTotals::default());
+            assert_eq!(nutrition.unmatched, unmatched);
+        }
+    }
+
+    #[test]
+    fn nutrition_of_divides_the_total_by_servings() {
+        let a = nutrients(100.0, 2.0, 3.0, 4.0);
+        for (count, expected) in [
+            (1, [50.0, 1.0, 1.5, 2.0]),
+            (2, [25.0, 0.5, 0.75, 1.0]),
+            (5, [10.0, 0.2, 0.3, 0.4]),
+        ] {
+            let nutrition = nutrition_of(servings(count), [Some((&a, grams(50.0)))]);
+            assert_totals(nutrition.total, [50.0, 1.0, 1.5, 2.0]);
+            assert_totals(nutrition.per_serving, expected);
+        }
     }
 
     fn servings(servings: u32) -> Servings {
