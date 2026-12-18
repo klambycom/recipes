@@ -398,16 +398,23 @@ pub struct Recipe {
 }
 
 /// The fields of a recipe that a list shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RecipeSummary {
     /// The internal id.
     pub id: RecipeId,
     /// The name.
     pub name: RecipeName,
+    /// The description.
+    pub description: Option<Description>,
     /// How many servings the recipe makes.
     pub servings: Servings,
     /// The preparation, cooking and total times.
     pub times: Times,
+    /// The nutrition from the matched ingredients, as [`nutrition`] computes
+    /// it for the whole recipe.
+    pub nutrition: RecipeNutrition,
+    /// The number of ingredient lines, matched or not.
+    pub ingredients: usize,
 }
 
 /// Energy and macronutrients for an amount of food, such as a whole recipe

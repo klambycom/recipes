@@ -66,7 +66,10 @@ impl From<RecipeSummary> for ListRow {
 pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppError> {
     let recipes = recipe_db::list_recipes(&state.db).await?;
     let page = List {
-        recipes: recipes.into_iter().map(ListRow::from).collect(),
+        recipes: recipes
+            .into_iter()
+            .map(|listed| ListRow::from(listed.summary))
+            .collect(),
     };
     Ok(Html(page.render()?))
 }
@@ -82,7 +85,10 @@ struct Archived {
 pub async fn archived(State(state): State<AppState>) -> Result<Html<String>, AppError> {
     let recipes = recipe_db::list_archived_recipes(&state.db).await?;
     let page = Archived {
-        recipes: recipes.into_iter().map(ListRow::from).collect(),
+        recipes: recipes
+            .into_iter()
+            .map(|listed| ListRow::from(listed.summary))
+            .collect(),
     };
     Ok(Html(page.render()?))
 }

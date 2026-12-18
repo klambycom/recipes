@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id, r.name, r.description, r.servings,\n                  r.prep_minutes, r.cook_minutes, r.total_minutes,\n                  i.width AS \"image_width?\", i.height AS \"image_height?\",\n                  i.hash AS \"image_hash?\"\n           FROM recipe r LEFT JOIN recipe_image i ON i.recipe_id = r.id\n           WHERE (r.archived_at IS NOT NULL) = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "servings",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "servings"
+          }
+        }
+      },
+      {
+        "name": "prep_minutes",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "prep_minutes"
+          }
+        }
+      },
+      {
+        "name": "cook_minutes",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "cook_minutes"
+          }
+        }
+      },
+      {
+        "name": "total_minutes",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "total_minutes"
+          }
+        }
+      },
+      {
+        "name": "image_width?",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "image_height?",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "name": "image_hash?",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe_image",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "791a1c25acfd12777c137fa9a2166fa2d12d920187c146e2fe435ec3363c60f5"
+}

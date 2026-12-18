@@ -4,9 +4,10 @@
 
 use jiff::Timestamp;
 use recipe_db::{
-    Error, InvalidFood, InvalidRecipe, SqlitePool, StoredRecipe, archive_recipe, create_recipe,
-    get_recipe, list_archived_recipes, list_recipes, normalize_ingredient_text, restore_recipe,
-    set_ingredient_food, update_recipe,
+    Error, ImageInfo, InvalidFood, InvalidRecipe, ListedRecipe, SqlitePool, StoredRecipe,
+    archive_recipe, create_recipe, get_recipe, list_archived_recipes, list_recipes,
+    normalize_ingredient_text, restore_recipe, set_ingredient_food, set_recipe_image,
+    update_recipe,
 };
 use recipe_domain::food::{Food, FoodId, FoodSource, Nutrients};
 use recipe_domain::recipe::{
@@ -86,7 +87,12 @@ async fn listed(pool: &SqlitePool) -> Vec<(String, i64)> {
         .await
         .unwrap()
         .into_iter()
-        .map(|summary| (summary.name.as_str().to_owned(), summary.id.get()))
+        .map(|listed| {
+            (
+                listed.summary.name.as_str().to_owned(),
+                listed.summary.id.get(),
+            )
+        })
         .collect()
 }
 
@@ -95,7 +101,12 @@ async fn listed_archived(pool: &SqlitePool) -> Vec<(String, i64)> {
         .await
         .unwrap()
         .into_iter()
-        .map(|summary| (summary.name.as_str().to_owned(), summary.id.get()))
+        .map(|listed| {
+            (
+                listed.summary.name.as_str().to_owned(),
+                listed.summary.id.get(),
+            )
+        })
         .collect()
 }
 
@@ -663,8 +674,197 @@ async fn list_has_servings_and_times() {
     let summaries = list_recipes(&pool).await.unwrap();
 
     assert_eq!(summaries.len(), 1);
-    assert_eq!(summaries[0].servings.get(), 6);
-    assert_eq!(summaries[0].times, draft.times);
+    assert_eq!(summaries[0].summary.servings.get(), 6);
+    assert_eq!(summaries[0].summary.times, draft.times);
+}
+
+/// Finds the recipe with the id in a list.
+fn find(list: &[ListedRecipe], id: RecipeId) -> &ListedRecipe {
+    list.iter()
+        .find(|listed| listed.summary.id == id)
+        .unwrap_or_else(|| panic!("recipe {} not listed", id.get()))
+}
+
+/// Creates a recipe with no, partly and fully matched ingredients, and one
+/// without ingredients, in that order, and archives them if `archived`.
+async fn match_variants(pool: &SqlitePool, archived: bool) -> [RecipeId; 4] {
+    let milk = insert_food(pool, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let (partly, _, _) = full_draft(pool).await;
+    let drafts = [
+        draft(
+            "Ingen match",
+            vec![
+                ingredient(None, "salt", None),
+                ingredient(None, "peppar", None),
+            ],
+            Vec::new(),
+        ),
+        partly,
+        RecipeDraft {
+            description: Description::new("Tunna.\n\nMed sylt."),
+            servings: Servings::new(3).unwrap(),
+            ..draft(
+                "Pannkakor",
+                vec![
+                    ingredient(None, "6 dl mjölk", Some((&milk, 600.0))),
+                    ingredient(Some("Servering"), "1 dl mjölk", Some((&milk, 100.0))),
+                ],
+                Vec::new(),
+            )
+        },
+        draft("Tom", Vec::new(), Vec::new()),
+    ];
+    let mut ids = Vec::new();
+    for draft in &drafts {
+        let id = create_recipe(pool, draft).await.unwrap();
+        if archived {
+            archive_recipe(pool, id).await.unwrap();
+        }
+        ids.push(id);
+    }
+    ids.try_into().unwrap()
+}
+
+/// Checks that each listed recipe has the description, ingredient count
+/// and nutrition that `get_recipe` and `nutrition` give.
+async fn assert_listed_like_get(pool: &SqlitePool, list: &[ListedRecipe], ids: &[RecipeId]) {
+    for &id in ids {
+        let summary = &find(list, id).summary;
+        let recipe = get(pool, id).await.recipe;
+        assert_eq!(summary.description, recipe.description, "{}", id.get());
+        assert_eq!(
+            summary.ingredients,
+            recipe.ingredients.len(),
+            "{}",
+            id.get()
+        );
+        assert_eq!(summary.nutrition, nutrition(&recipe), "{}", id.get());
+    }
+}
+
+#[sqlx::test]
+async fn list_has_description_ingredients_and_nutrition() {
+    let pool = pool().await;
+    let [none, partly, full, empty] = match_variants(&pool, false).await;
+
+    let list = list_recipes(&pool).await.unwrap();
+
+    assert_eq!(list.len(), 4);
+    assert_listed_like_get(&pool, &list, &[none, partly, full, empty]).await;
+
+    let none = &find(&list, none).summary;
+    assert_eq!(none.ingredients, 2);
+    assert_eq!(none.nutrition.unmatched, 2);
+    assert_eq!(none.nutrition.total.kcal, 0.0);
+
+    let partly = &find(&list, partly).summary;
+    assert_eq!(
+        partly.description.as_ref().map(Description::as_str),
+        Some("Klassiskt.")
+    );
+    assert_eq!(partly.ingredients, 4);
+    assert_eq!(partly.nutrition.unmatched, 2);
+    // 500 g at 200 kcal and 1000 g at 80 kcal per 100 g, 4 servings.
+    assert!((partly.nutrition.per_serving.kcal - 450.0).abs() < 1e-9);
+
+    let full = &find(&list, full).summary;
+    assert_eq!(
+        full.description.as_ref().map(Description::as_str),
+        Some("Tunna.\n\nMed sylt.")
+    );
+    assert_eq!(full.ingredients, 2);
+    assert_eq!(full.nutrition.unmatched, 0);
+    // 700 g at 3.5 g protein per 100 g, 3 servings.
+    assert!((full.nutrition.per_serving.protein_g - 24.5 / 3.0).abs() < 1e-9);
+
+    let empty = &find(&list, empty).summary;
+    assert_eq!(empty.description, None);
+    assert_eq!(empty.ingredients, 0);
+    assert_eq!(empty.nutrition.unmatched, 0);
+}
+
+#[sqlx::test]
+async fn list_archived_has_description_ingredients_and_nutrition() {
+    let pool = pool().await;
+    let ids = match_variants(&pool, true).await;
+
+    let list = list_archived_recipes(&pool).await.unwrap();
+
+    assert_eq!(list.len(), 4);
+    assert_listed_like_get(&pool, &list, &ids).await;
+}
+
+#[sqlx::test]
+async fn lists_do_not_mix_ingredients_of_the_other_list() {
+    let pool = pool().await;
+    let (full, _, _) = full_draft(&pool).await;
+    let active = create_recipe(&pool, &full).await.unwrap();
+    let archived = create_recipe(&pool, &full).await.unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+    let lone = create_recipe(
+        &pool,
+        &draft("Ensam", vec![ingredient(None, "1 ägg", None)], Vec::new()),
+    )
+    .await
+    .unwrap();
+    archive_recipe(&pool, lone).await.unwrap();
+
+    let active_list = list_recipes(&pool).await.unwrap();
+    let archived_list = list_archived_recipes(&pool).await.unwrap();
+
+    assert_eq!(active_list.len(), 1);
+    assert_eq!(archived_list.len(), 2);
+    assert_eq!(find(&active_list, active).summary.ingredients, 4);
+    assert_eq!(find(&archived_list, archived).summary.ingredients, 4);
+    assert_eq!(find(&archived_list, lone).summary.ingredients, 1);
+    assert_listed_like_get(&pool, &active_list, &[active]).await;
+    assert_listed_like_get(&pool, &archived_list, &[archived, lone]).await;
+}
+
+#[sqlx::test]
+async fn lists_have_image_info_without_bytes() {
+    let pool = pool().await;
+    let with_image = create_recipe(&pool, &draft("Bullar", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    let without_image = create_recipe(&pool, &draft("Ärtsoppa", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    let archived = create_recipe(&pool, &draft("Kaka", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+    set_recipe_image(&pool, with_image, b"jpeg", 1200, 900, "0123456789abcdef")
+        .await
+        .unwrap();
+    set_recipe_image(&pool, archived, b"jpeg", 900, 1200, "fedcba9876543210")
+        .await
+        .unwrap();
+
+    let active = list_recipes(&pool).await.unwrap();
+    let archived_list = list_archived_recipes(&pool).await.unwrap();
+
+    assert_eq!(
+        find(&active, with_image).image,
+        Some(ImageInfo {
+            width: 1200,
+            height: 900,
+            hash: "0123456789abcdef".to_owned(),
+        })
+    );
+    assert_eq!(find(&active, without_image).image, None);
+    assert_eq!(
+        find(&archived_list, archived).image,
+        Some(ImageInfo {
+            width: 900,
+            height: 1200,
+            hash: "fedcba9876543210".to_owned(),
+        })
+    );
+    assert_eq!(
+        find(&active, with_image).image,
+        get(&pool, with_image).await.image
+    );
 }
 
 #[sqlx::test]
@@ -899,6 +1099,173 @@ async fn ingredient_with_a_broken_food_match_is_an_error_in_get() {
         ),
         "{err:?}"
     );
+}
+
+/// Creates a recipe with one ingredient line with the raw `food_id` and
+/// `grams`, with the `CHECK` and foreign key turned off, and archives it if
+/// `archived`.
+async fn recipe_with_raw_line(
+    pool: &SqlitePool,
+    archived: bool,
+    food_id: Option<i64>,
+    grams: Option<f64>,
+) -> RecipeId {
+    let id = create_recipe(pool, &draft("Trasig", Vec::new(), Vec::new()))
+        .await
+        .unwrap();
+    if archived {
+        archive_recipe(pool, id).await.unwrap();
+    }
+    for pragma in [
+        "PRAGMA ignore_check_constraints = ON",
+        "PRAGMA foreign_keys = OFF",
+    ] {
+        sqlx::query(pragma).execute(pool).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO recipe_ingredient (recipe_id, position, text, food_id, grams)
+         VALUES (?, 0, 'trasig', ?, ?)",
+    )
+    .bind(id.get())
+    .bind(food_id)
+    .bind(grams)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+/// The list the broken recipe is in, and the other list.
+async fn lists(pool: &SqlitePool, archived: bool) -> [Result<Vec<ListedRecipe>, Error>; 2] {
+    let active = list_recipes(pool).await;
+    let archived_list = list_archived_recipes(pool).await;
+    if archived {
+        [archived_list, active]
+    } else {
+        [active, archived_list]
+    }
+}
+
+#[sqlx::test]
+async fn broken_food_match_fails_only_its_list() {
+    for archived in [false, true] {
+        let pool = pool().await;
+        let food = insert_food(&pool, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+        let other = create_recipe(&pool, &draft("Hel", Vec::new(), Vec::new()))
+            .await
+            .unwrap();
+        if !archived {
+            archive_recipe(&pool, other).await.unwrap();
+        }
+
+        let missing = recipe_with_raw_line(&pool, archived, Some(999), Some(10.0)).await;
+        let [err, other_list] = lists(&pool, archived).await;
+        assert!(
+            matches!(
+                err,
+                Err(Error::InvalidRecipe {
+                    id: bad,
+                    reason: InvalidRecipe::MissingFood { position: 0, food_id: 999 },
+                }) if bad == missing
+            ),
+            "archived {archived}: {err:?}"
+        );
+        assert_eq!(other_list.unwrap().len(), 1, "archived {archived}");
+
+        execute(
+            &pool,
+            "UPDATE recipe_ingredient SET food_id = NULL WHERE recipe_id = ?",
+            missing,
+        )
+        .await;
+        let [err, other_list] = lists(&pool, archived).await;
+        assert!(
+            matches!(
+                err,
+                Err(Error::InvalidRecipe {
+                    id: bad,
+                    reason: InvalidRecipe::PartialFoodMatch { position: 0 },
+                }) if bad == missing
+            ),
+            "archived {archived}: {err:?}"
+        );
+        assert_eq!(other_list.unwrap().len(), 1, "archived {archived}");
+
+        sqlx::query("UPDATE recipe_ingredient SET food_id = ?, grams = 0 WHERE recipe_id = ?")
+            .bind(food.id.get())
+            .bind(missing.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let [err, other_list] = lists(&pool, archived).await;
+        assert!(
+            matches!(
+                err,
+                Err(Error::InvalidRecipe {
+                    id: bad,
+                    reason: InvalidRecipe::Value(RecipeError::InvalidGrams(_)),
+                }) if bad == missing
+            ),
+            "archived {archived}: {err:?}"
+        );
+        assert_eq!(other_list.unwrap().len(), 1, "archived {archived}");
+    }
+}
+
+#[sqlx::test]
+async fn invalid_nutrients_fail_only_their_list() {
+    for archived in [false, true] {
+        let pool = pool().await;
+        let food = insert_food(&pool, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+        let other = create_recipe(&pool, &draft("Hel", Vec::new(), Vec::new()))
+            .await
+            .unwrap();
+        if !archived {
+            archive_recipe(&pool, other).await.unwrap();
+        }
+        recipe_with_raw_line(&pool, archived, Some(food.id.get()), Some(100.0)).await;
+        sqlx::query("UPDATE food SET kcal = -1 WHERE id = ?")
+            .bind(food.id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let [err, other_list] = lists(&pool, archived).await;
+
+        assert!(
+            matches!(
+                err,
+                Err(Error::InvalidFood { id, reason: InvalidFood::Nutrients(_) }) if id == food.id
+            ),
+            "archived {archived}: {err:?}"
+        );
+        assert_eq!(other_list.unwrap().len(), 1, "archived {archived}");
+    }
+}
+
+/// The lists don't read a food's source, unlike `get_recipe`.
+#[sqlx::test]
+async fn unknown_food_source_does_not_fail_the_lists() {
+    let pool = pool().await;
+    let (full, beef, _) = full_draft(&pool).await;
+    let active = create_recipe(&pool, &full).await.unwrap();
+    let archived = create_recipe(&pool, &full).await.unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+    sqlx::query("UPDATE food SET source = 'x' WHERE id = ?")
+        .bind(beef.id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let active_list = list_recipes(&pool).await.unwrap();
+    let archived_list = list_archived_recipes(&pool).await.unwrap();
+
+    for (list, id) in [(&active_list, active), (&archived_list, archived)] {
+        let summary = &find(list, id).summary;
+        assert_eq!(summary.ingredients, 4);
+        assert_eq!(summary.nutrition.unmatched, 2);
+        assert!((summary.nutrition.total.kcal - 1800.0).abs() < 1e-9);
+    }
 }
 
 /// An ingredient as `(section, text, food id, grams)`.

@@ -4262,7 +4262,7 @@ async fn creating_a_recipe_stores_it_and_redirects_to_it() {
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     let recipes = recipe_db::list_recipes(&db).await.unwrap();
     assert_eq!(recipes.len(), 1);
-    let id = recipes[0].id;
+    let id = recipes[0].summary.id;
     assert_eq!(
         header(&response, &header::LOCATION),
         format!("/recipes/{}", id.get())
@@ -4969,7 +4969,7 @@ async fn a_saved_import_has_the_steps_and_sections_of_the_page() {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     let recipes = recipe_db::list_recipes(&db).await.unwrap();
     assert_eq!(recipes.len(), 1);
-    let recipe = recipe_db::get_recipe(&db, recipes[0].id)
+    let recipe = recipe_db::get_recipe(&db, recipes[0].summary.id)
         .await
         .unwrap()
         .unwrap()

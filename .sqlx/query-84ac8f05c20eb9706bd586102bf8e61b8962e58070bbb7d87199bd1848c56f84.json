@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.recipe_id, i.position, i.food_id, i.grams,\n                  f.kcal AS \"kcal?\", f.protein_g AS \"protein_g?\",\n                  f.carbs_g AS \"carbs_g?\", f.fat_g AS \"fat_g?\"\n           FROM recipe_ingredient i\n           JOIN recipe r ON r.id = i.recipe_id\n           LEFT JOIN food f ON f.id = i.food_id\n           WHERE (r.archived_at IS NOT NULL) = ?\n           ORDER BY i.recipe_id, i.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "recipe_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "recipe_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "food_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "food_id"
+          }
+        }
+      },
+      {
+        "name": "grams",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "grams"
+          }
+        }
+      },
+      {
+        "name": "kcal?",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "kcal"
+          }
+        }
+      },
+      {
+        "name": "protein_g?",
+        "ordinal": 5,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "protein_g"
+          }
+        }
+      },
+      {
+        "name": "carbs_g?",
+        "ordinal": 6,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "carbs_g"
+          }
+        }
+      },
+      {
+        "name": "fat_g?",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "fat_g"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "84ac8f05c20eb9706bd586102bf8e61b8962e58070bbb7d87199bd1848c56f84"
+}

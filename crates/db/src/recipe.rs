@@ -4,19 +4,19 @@
 //! Recipes are archived, never deleted (ADR 0010). The timestamps are UTC
 //! instants stored as text (ADR 0004).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use jiff::Timestamp;
-use recipe_domain::food::FoodId;
+use recipe_domain::food::{FoodId, Nutrients};
 use recipe_domain::recipe::{
     Description, Grams, Ingredient, Recipe, RecipeDraft, RecipeError, RecipeId, RecipeName,
-    RecipeSummary, Servings, SourceUrl, Step, Times,
+    RecipeSummary, Servings, SourceUrl, Step, Times, nutrition_of,
 };
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::Error;
 use crate::food::FoodRow;
-use crate::image::{ImageInfo, read_image_info};
+use crate::image::{ImageInfo, read_image_info, size};
 
 /// A recipe with the times it was created, last updated and archived.
 #[derive(Debug, Clone, PartialEq)]
@@ -174,72 +174,192 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
     }))
 }
 
+/// A recipe in a list: its summary and its image without the bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedRecipe {
+    /// The fields the list shows, with the nutrition from the foods'
+    /// current values.
+    pub summary: RecipeSummary,
+    /// The size and hash of the recipe's image, if it has one.
+    pub image: Option<ImageInfo>,
+}
+
 /// Lists the recipes that aren't archived, sorted by name without case
-/// (Rust's lowercasing, so non-ASCII letters too), then by id.
+/// (Rust's lowercasing, so non-ASCII letters too), then by id. Each recipe
+/// comes with its nutrition and its image without the bytes.
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidRecipe`] if a stored recipe is invalid, and
-/// [`Error::Query`] if the query fails.
-pub async fn list_recipes(pool: &SqlitePool) -> Result<Vec<RecipeSummary>, Error> {
-    let rows = sqlx::query_as!(
-        SummaryRow,
-        "SELECT id, name, servings, prep_minutes, cook_minutes, total_minutes
-         FROM recipe WHERE archived_at IS NULL"
-    )
-    .fetch_all(pool)
-    .await?;
-    summaries(rows)
+/// Returns [`Error::InvalidRecipe`] if a listed recipe, one of its
+/// ingredients' food matches or its image size is invalid,
+/// [`Error::InvalidFood`] if a matched food's nutrients are invalid, and
+/// [`Error::Query`] if a query fails.
+pub async fn list_recipes(pool: &SqlitePool) -> Result<Vec<ListedRecipe>, Error> {
+    list(pool, false).await
 }
 
-/// Lists the archived recipes, sorted like [`list_recipes`].
+/// Lists the archived recipes, sorted and with the same data as
+/// [`list_recipes`].
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidRecipe`] if a stored recipe is invalid, and
-/// [`Error::Query`] if the query fails.
-pub async fn list_archived_recipes(pool: &SqlitePool) -> Result<Vec<RecipeSummary>, Error> {
-    let rows = sqlx::query_as!(
-        SummaryRow,
-        "SELECT id, name, servings, prep_minutes, cook_minutes, total_minutes
-         FROM recipe WHERE archived_at IS NOT NULL"
-    )
-    .fetch_all(pool)
-    .await?;
-    summaries(rows)
+/// As [`list_recipes`].
+pub async fn list_archived_recipes(pool: &SqlitePool) -> Result<Vec<ListedRecipe>, Error> {
+    list(pool, true).await
 }
 
-/// A `recipe` row as [`list_recipes`] and [`list_archived_recipes`] read it.
-struct SummaryRow {
+/// Lists the archived recipes or the ones that aren't, with two queries:
+/// the recipes, then all their ingredient lines.
+async fn list(pool: &SqlitePool, archived: bool) -> Result<Vec<ListedRecipe>, Error> {
+    // One read transaction, so the recipes and their ingredients are from
+    // the same moment.
+    let mut tx = pool.begin().await?;
+
+    let rows = sqlx::query_as!(
+        ListRow,
+        r#"SELECT r.id, r.name, r.description, r.servings,
+                  r.prep_minutes, r.cook_minutes, r.total_minutes,
+                  i.width AS "image_width?", i.height AS "image_height?",
+                  i.hash AS "image_hash?"
+           FROM recipe r LEFT JOIN recipe_image i ON i.recipe_id = r.id
+           WHERE (r.archived_at IS NOT NULL) = ?"#,
+        archived
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let lines = sqlx::query_as!(
+        ListLine,
+        r#"SELECT i.recipe_id, i.position, i.food_id, i.grams,
+                  f.kcal AS "kcal?", f.protein_g AS "protein_g?",
+                  f.carbs_g AS "carbs_g?", f.fat_g AS "fat_g?"
+           FROM recipe_ingredient i
+           JOIN recipe r ON r.id = i.recipe_id
+           LEFT JOIN food f ON f.id = i.food_id
+           WHERE (r.archived_at IS NOT NULL) = ?
+           ORDER BY i.recipe_id, i.position"#,
+        archived
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let mut lines_by_recipe: HashMap<i64, Vec<ListLine>> = HashMap::new();
+    for line in lines {
+        lines_by_recipe
+            .entry(line.recipe_id)
+            .or_default()
+            .push(line);
+    }
+
+    let mut listed = rows
+        .into_iter()
+        .map(|row| {
+            let lines = lines_by_recipe.remove(&row.id).unwrap_or_default();
+            listed_recipe(row, lines)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    listed.sort_by_cached_key(|listed| {
+        (
+            listed.summary.name.as_str().to_lowercase(),
+            listed.summary.id.get(),
+        )
+    });
+    Ok(listed)
+}
+
+/// A `recipe` row with its image's size and hash, as [`list`] reads it.
+struct ListRow {
     id: i64,
     name: String,
+    description: Option<String>,
     servings: i64,
     prep_minutes: Option<i64>,
     cook_minutes: Option<i64>,
     total_minutes: Option<i64>,
+    image_width: Option<i64>,
+    image_height: Option<i64>,
+    image_hash: Option<String>,
 }
 
-/// Turns the rows into summaries, sorted by name without case (Rust's
-/// lowercasing), then by id.
-fn summaries(rows: Vec<SummaryRow>) -> Result<Vec<RecipeSummary>, Error> {
-    let mut summaries = rows
+/// An ingredient line with its food's nutrients, as [`list`] reads it. The
+/// food's source and names aren't read.
+struct ListLine {
+    recipe_id: i64,
+    position: i64,
+    food_id: Option<i64>,
+    grams: Option<f64>,
+    kcal: Option<f64>,
+    protein_g: Option<f64>,
+    carbs_g: Option<f64>,
+    fat_g: Option<f64>,
+}
+
+/// Validates a listed recipe and computes its nutrition from its lines.
+fn listed_recipe(row: ListRow, lines: Vec<ListLine>) -> Result<ListedRecipe, Error> {
+    let id = RecipeId::new(row.id);
+    let invalid = |reason: InvalidRecipe| Error::InvalidRecipe { id, reason };
+
+    let name = RecipeName::new(&row.name).map_err(|err| invalid(err.into()))?;
+    let description = row.description.as_deref().and_then(Description::new);
+    let servings = servings(row.servings).map_err(invalid)?;
+    let times = times(row.prep_minutes, row.cook_minutes, row.total_minutes).map_err(invalid)?;
+    let image = match (row.image_width, row.image_height, row.image_hash) {
+        (Some(width), Some(height), Some(hash)) => Some(ImageInfo {
+            width: size("width", width).map_err(invalid)?,
+            height: size("height", height).map_err(invalid)?,
+            hash,
+        }),
+        _ => None,
+    };
+
+    let foods = lines
         .into_iter()
-        .map(|row| {
-            let id = RecipeId::new(row.id);
-            let invalid = |reason: InvalidRecipe| Error::InvalidRecipe { id, reason };
-            Ok(RecipeSummary {
-                id,
-                name: RecipeName::new(&row.name).map_err(|err| invalid(err.into()))?,
-                servings: servings(row.servings).map_err(invalid)?,
-                times: times(row.prep_minutes, row.cook_minutes, row.total_minutes)
-                    .map_err(invalid)?,
-            })
+        .map(|line| {
+            let position = line.position;
+            match (line.food_id, line.grams) {
+                (None, None) => Ok(None),
+                (Some(food_id), Some(grams)) => {
+                    let (Some(kcal), Some(protein_g), Some(carbs_g), Some(fat_g)) =
+                        (line.kcal, line.protein_g, line.carbs_g, line.fat_g)
+                    else {
+                        return Err(invalid(InvalidRecipe::MissingFood { position, food_id }));
+                    };
+                    let nutrients =
+                        Nutrients::new(kcal, protein_g, carbs_g, fat_g).map_err(|reason| {
+                            Error::InvalidFood {
+                                id: FoodId::new(food_id),
+                                reason: reason.into(),
+                            }
+                        })?;
+                    let grams = Grams::new(grams).map_err(|err| invalid(err.into()))?;
+                    Ok(Some((nutrients, grams)))
+                }
+                _ => Err(invalid(InvalidRecipe::PartialFoodMatch { position })),
+            }
         })
         .collect::<Result<Vec<_>, Error>>()?;
 
-    summaries
-        .sort_by_cached_key(|summary| (summary.name.as_str().to_lowercase(), summary.id.get()));
-    Ok(summaries)
+    let nutrition = nutrition_of(
+        servings,
+        foods
+            .iter()
+            .map(|food| food.as_ref().map(|(nutrients, grams)| (nutrients, *grams))),
+    );
+
+    Ok(ListedRecipe {
+        summary: RecipeSummary {
+            id,
+            name,
+            description,
+            servings,
+            times,
+            nutrition,
+            ingredients: foods.len(),
+        },
+        image,
+    })
 }
 
 /// Replaces a recipe's fields and its whole ingredient and step lists, and
