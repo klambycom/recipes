@@ -6,7 +6,7 @@
 //! any other URL is revalidated, so an old link still gets the current image.
 //! The thumbnail URL works the same way, with the hash and
 //! [`recipe_image::THUMBNAIL_VERSION`] as `v`. Thumbnails are resized from
-//! the stored JPEG on each request, not stored.
+//! the stored JPEG on each request, not stored (ADR 0013).
 
 use std::sync::Arc;
 

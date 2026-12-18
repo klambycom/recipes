@@ -16,3 +16,4 @@ Decisions that are hard to reverse, constrain future work, or reject an alternat
 | 0010 | [Recipes are archived, never deleted; ingredients keep their text with an optional food match](0010-recipes-archived-ingredients-text-first.md) | Accepted | 2026-12-14 |
 | 0011 | [Food units are user data in their own table; matched lines store only grams](0011-food-units-user-data-grams-only.md) | Accepted | 2026-12-15 |
 | 0012 | [Recipe images are stored as BLOBs in SQLite](0012-recipe-images-in-sqlite.md) | Accepted | 2026-12-17 |
+| 0013 | [Thumbnails are resized on request, not stored](0013-thumbnails-resized-on-request.md) | Accepted | 2026-12-18 |
