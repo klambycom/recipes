@@ -143,34 +143,34 @@ nav {
   white-space: pre-line;
 }
 
-/* Times and per-serving values in one row, with dividers. */
+/* Times and per-serving values in one row, with dividers. Each fact's
+   divider sits in the gap before it. The list clips its overflow, so the
+   first fact on a wrapped line has no divider and starts flush left. */
 ul.recipe-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: calc(var(--pico-spacing) / 4) 0;
+  gap: calc(var(--pico-spacing) / 4) calc(var(--pico-spacing) * 1.5);
   margin: 0 0 calc(var(--pico-spacing) * 1.5);
   padding: 0;
+  overflow: hidden;
   font-size: 0.875rem;
   color: var(--pico-muted-color);
 }
 
 ul.recipe-facts li {
+  position: relative;
   list-style: none;
   margin: 0;
-  padding: 0 calc(var(--pico-spacing) * 0.75);
+  padding: 0;
+}
+
+ul.recipe-facts li::before {
+  content: "";
+  position: absolute;
+  top: 0.15em;
+  bottom: 0.15em;
+  left: calc(var(--pico-spacing) * -0.75);
   border-left: 1px solid var(--pico-muted-border-color);
-}
-
-ul.recipe-facts li:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
-/* On phones the per-serving values get a line of their own. */
-ul.recipe-facts li.per-serving {
-  flex-basis: 100%;
-  padding-left: 0;
-  border-left: 0;
 }
 
 ul.recipe-facts strong {
@@ -618,15 +618,6 @@ article.recipe-nutrition .nutrition-note {
   .recipe-ingredients {
     position: sticky;
     top: var(--pico-spacing);
-  }
-
-  ul.recipe-facts li.per-serving {
-    flex-basis: auto;
-  }
-
-  ul.recipe-facts li.per-serving:not(:first-child) {
-    padding-left: calc(var(--pico-spacing) * 0.75);
-    border-left: 1px solid var(--pico-muted-border-color);
   }
 
   .recipe-head h1 {
