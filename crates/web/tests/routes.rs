@@ -1113,7 +1113,8 @@ async fn recipe_page_facts_row_shows_times_and_values_per_serving() {
         ingredient(None, "salt", None),
     ];
     let nutrition_only = create(&db, &nutrition_only).await;
-    let per_serving = r#"<li class="per-serving"><strong>82 kcal</strong> · <strong>3.0 g</strong> protein per serving</li>"#;
+    let per_serving =
+        "<li><strong>82 kcal</strong> · <strong>3.0 g</strong> protein per serving</li>";
 
     let response = get(app(&db), &format!("/recipes/{both}")).await;
     assert_eq!(response.status, StatusCode::OK);
