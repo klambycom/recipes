@@ -9,7 +9,7 @@ The recipe list redesign in https://github.com/klambycom/recipes/pull/22 shows a
 
 ## Decision
 
-We resize the thumbnail from the stored JPEG on each request to `GET /recipes/{id}/thumbnail`, with `recipe_image::thumbnail` (`crates/image/src/lib.rs`): crop 4:3 around the centre, shrink to exactly 360×270 with the `image` crate's fast thumbnail filter, encode at quality 80. Nothing is stored and there is no server cache.
+We resize the thumbnail from the stored JPEG on each request to `GET /recipes/{id}/thumbnail`, with `recipe_image::thumbnail` (`crates/image/src/lib.rs`): crop 4:3 around the centre, shrink to exactly 360×270 with the `image` crate's fast thumbnail filter when larger (a smaller crop is kept at its size, never enlarged), encode at quality 80. Nothing is stored and there is no server cache.
 
 - The URL's `v` is the image's hash and `recipe_image::THUMBNAIL_VERSION`, and the ETag is `"<hash>-thumb<version>"`. A URL with the current `v` is cached by the browser for a year, so the server resizes each image about once per device and image version. A matching `If-None-Match` gets its 304 before the resize.
 - The resize shares the one permit of `AppState::image_permits` with uploads (`crates/web/src/routes.rs`), so image work never uses more than one core.
