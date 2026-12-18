@@ -22,8 +22,9 @@ use crate::{foods, images, ingredients, recipes};
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub db: SqlitePool,
-    /// One permit, so that only one uploaded image is processed at a time:
-    /// decoding one can take a few hundred MB.
+    /// One permit, shared by uploads and thumbnails, so that only one image
+    /// is processed at a time: decoding an upload can take a few hundred MB,
+    /// and image work never uses more than one core.
     pub image_permits: Arc<Semaphore>,
 }
 
@@ -60,6 +61,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/recipes/{id}/image/edit", get(images::edit))
         .route("/recipes/{id}/image/remove", post(images::remove))
+        .route("/recipes/{id}/thumbnail", get(images::thumbnail))
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",

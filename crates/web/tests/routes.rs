@@ -1489,6 +1489,239 @@ async fn image_of_a_missing_recipe_or_image_is_404() {
     }
 }
 
+/// A recipe's thumbnail URL with the given `v`.
+fn thumbnail_src(id: i64, v: &str) -> String {
+    format!("/recipes/{id}/thumbnail?v={v}")
+}
+
+/// The `v` of the current thumbnail of an image with [`HASH`].
+const THUMBNAIL_V: &str = "0123456789abcdef-1";
+const THUMBNAIL_ETAG: &str = "\"0123456789abcdef-thumb1\"";
+
+/// Checks that the body is a JPEG of the given size.
+#[track_caller]
+fn assert_jpeg_of_size(body: &[u8], width: u32, height: u32) {
+    assert_eq!(image::guess_format(body).unwrap(), image::ImageFormat::Jpeg);
+    let decoded = image::load_from_memory(body).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (width, height));
+}
+
+#[tokio::test]
+async fn thumbnail_with_the_current_version_is_cached_for_a_year() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(1200, 600, [200, 40, 40]),
+        (1200, 600),
+        HASH,
+    )
+    .await;
+
+    let response = get_image(app(&db), &thumbnail_src(id, THUMBNAIL_V), None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CONTENT_TYPE), "image/jpeg");
+    assert_eq!(response.header(&header::CACHE_CONTROL), IMMUTABLE);
+    assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
+    assert_jpeg_of_size(&response.body, 360, 270);
+}
+
+#[tokio::test]
+async fn thumbnail_without_or_with_another_version_is_revalidated() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(900, 1200, [40, 40, 200]),
+        (900, 1200),
+        HASH,
+    )
+    .await;
+
+    for uri in [
+        format!("/recipes/{id}/thumbnail"),
+        // The full image's `v`, without the thumbnail version.
+        thumbnail_src(id, HASH),
+        thumbnail_src(id, "0123456789abcdef-2"),
+        thumbnail_src(id, "fedcba9876543210-1"),
+        thumbnail_src(id, ""),
+        format!("/recipes/{id}/thumbnail?v={THUMBNAIL_V}&v={THUMBNAIL_V}"),
+        format!("/recipes/{id}/thumbnail?w={THUMBNAIL_V}"),
+    ] {
+        let response = get_image(app(&db), &uri, None).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(response.header(&header::CONTENT_TYPE), "image/jpeg");
+        assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache", "{uri}");
+        assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
+        assert_jpeg_of_size(&response.body, 360, 270);
+    }
+}
+
+#[tokio::test]
+async fn thumbnail_matching_if_none_match_is_not_modified_without_resizing() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    // Bytes that can't be resized, and the image permit held: a 304 needs
+    // neither.
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+    let state = AppState::new(db.clone());
+    let _held = state.image_permits.clone().try_acquire_owned().unwrap();
+
+    for (uri, cache_control) in [
+        (thumbnail_src(id, THUMBNAIL_V), IMMUTABLE),
+        (format!("/recipes/{id}/thumbnail"), "no-cache"),
+    ] {
+        for if_none_match in [
+            THUMBNAIL_ETAG.to_owned(),
+            format!("W/{THUMBNAIL_ETAG}"),
+            format!("\"x\", {THUMBNAIL_ETAG}"),
+        ] {
+            let response = get_image(router(state.clone()), &uri, Some(&if_none_match)).await;
+
+            assert_eq!(response.status, StatusCode::NOT_MODIFIED, "{if_none_match}");
+            assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
+            assert_eq!(response.header(&header::CACHE_CONTROL), cache_control);
+            assert_eq!(response.body, b"");
+        }
+    }
+}
+
+#[tokio::test]
+async fn thumbnail_and_image_etags_differ() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+
+    let response = get_image(
+        app(&db),
+        &thumbnail_src(id, THUMBNAIL_V),
+        Some(&format!("\"{HASH}\"")),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_jpeg_of_size(&response.body, 360, 270);
+
+    let response = get_image(app(&db), &image_src(id, HASH), Some(THUMBNAIL_ETAG)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::ETAG), format!("\"{HASH}\""));
+}
+
+#[tokio::test]
+async fn thumbnail_of_an_archived_recipe_is_served() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    set_image(
+        &db,
+        id,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+
+    let response = get_image(app(&db), &thumbnail_src(id, THUMBNAIL_V), None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CACHE_CONTROL), IMMUTABLE);
+    assert_jpeg_of_size(&response.body, 360, 270);
+}
+
+#[tokio::test]
+async fn thumbnail_follows_a_new_or_removed_image() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+    let replaced = "fedcba9876543210";
+    set_image(
+        &db,
+        id,
+        &test_jpeg(200, 100, [200, 40, 40]),
+        (200, 100),
+        replaced,
+    )
+    .await;
+
+    // An old `v` gets the current thumbnail, revalidated.
+    let response = get_image(app(&db), &thumbnail_src(id, THUMBNAIL_V), None).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache");
+    assert_eq!(
+        response.header(&header::ETAG),
+        format!("\"{replaced}-thumb1\"")
+    );
+    // A crop smaller than the thumbnail isn't enlarged.
+    assert_jpeg_of_size(&response.body, 133, 100);
+
+    recipe_db::remove_recipe_image(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), &thumbnail_src(id, &format!("{replaced}-1"))).await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn thumbnail_of_a_missing_recipe_or_image_is_404() {
+    let db = database().await;
+    let without = create(&db, &draft("Utan bild", 4)).await;
+    let with = create(&db, &draft("Med bild", 4)).await;
+    set_image(
+        &db,
+        with,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+
+    for uri in [
+        format!("/recipes/{without}/thumbnail"),
+        thumbnail_src(without, THUMBNAIL_V),
+        thumbnail_src(999, THUMBNAIL_V),
+        format!("/recipes/0{with}/thumbnail"),
+        format!("/recipes/+{with}/thumbnail"),
+        "/recipes/abc/thumbnail".to_owned(),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
+    }
+}
+
+#[tokio::test]
+async fn thumbnail_of_bytes_that_dont_decode_is_500() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    let response = get(app(&db), &thumbnail_src(id, THUMBNAIL_V)).await;
+
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_full_page(&response);
+}
+
 const BOUNDARY: &str = "----recipe-app-test-boundary";
 
 /// One part of a `multipart/form-data` body: the field name, the file name

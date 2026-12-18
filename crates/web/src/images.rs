@@ -1,9 +1,12 @@
-//! A recipe's image (ADR 0012): serving the stored JPEG, and the image page
-//! to upload, replace and remove it.
+//! A recipe's image (ADR 0012): serving the stored JPEG and its thumbnail,
+//! and the image page to upload, replace and remove it.
 //!
 //! The image URL carries the image's hash as `v`, so the same URL always
 //! means the same bytes. A URL with the current hash is cached for a year;
 //! any other URL is revalidated, so an old link still gets the current image.
+//! The thumbnail URL works the same way, with the hash and
+//! [`recipe_image::THUMBNAIL_VERSION`] as `v`. Thumbnails are resized from
+//! the stored JPEG on each request, not stored.
 
 use std::sync::Arc;
 
@@ -40,11 +43,58 @@ pub(crate) fn image_url(id: i64, hash: &str) -> String {
     format!("/recipes/{id}/image?v={hash}")
 }
 
-/// The query of the image URL. `v` is kept as text, so that any value is
-/// accepted and only compared with the current hash.
+/// The URL of a recipe's thumbnail for the image with the given hash.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the recipe list doesn't show thumbnails yet")
+)]
+pub(crate) fn thumbnail_url(id: i64, hash: &str) -> String {
+    format!("/recipes/{id}/thumbnail?v={}", thumbnail_version(hash))
+}
+
+/// The `v` of the current thumbnail of the image with the given hash.
+fn thumbnail_version(hash: &str) -> String {
+    format!("{hash}-{}", recipe_image::THUMBNAIL_VERSION)
+}
+
+/// The query of the image and thumbnail URLs. `v` is kept as text, so that
+/// any value is accepted and only compared with the current one.
 #[derive(Debug, Default, Deserialize)]
 pub struct ImageQuery {
     v: Option<String>,
+}
+
+/// Whether the query's `v` is `current`. A query that doesn't parse, such as
+/// one with two `v`s, isn't.
+fn is_current(query: Result<Query<ImageQuery>, QueryRejection>, current: &str) -> bool {
+    query
+        .ok()
+        .and_then(|Query(query)| query.v)
+        .is_some_and(|v| v == current)
+}
+
+/// The caching headers of an image response, or the whole 304 response when
+/// the request's `If-None-Match` matches `etag`.
+///
+/// A response for the current `v` is cached for a year; any other one is
+/// revalidated. The web layer stores hex digits as hashes; an `etag` that
+/// isn't a valid header value only loses the `ETag`, and so never gives a
+/// 304.
+fn cache_headers(request: &HeaderMap, current: bool, etag: &str) -> Result<HeaderMap, Response> {
+    let cache_control = HeaderValue::from_static(if current {
+        "private, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    });
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CACHE_CONTROL, cache_control);
+    if let Ok(value) = HeaderValue::try_from(etag) {
+        headers.insert(header::ETAG, value);
+        if if_none_match(request, etag) {
+            return Err((StatusCode::NOT_MODIFIED, headers).into_response());
+        }
+    }
+    Ok(headers)
 }
 
 /// `GET /recipes/{id}/image`: the recipe's JPEG, or 404 when the recipe
@@ -61,29 +111,54 @@ pub async fn serve(
         .await?
         .ok_or(AppError::NotFound)?;
 
-    let current = query
-        .ok()
-        .and_then(|Query(query)| query.v)
-        .is_some_and(|v| v == image.hash);
-    let cache_control = HeaderValue::from_static(if current {
-        "private, max-age=31536000, immutable"
-    } else {
-        "no-cache"
-    });
-    let mut response_headers = HeaderMap::new();
-    response_headers.insert(header::CACHE_CONTROL, cache_control);
-    // The web layer stores hex digits; a hash that isn't a valid header value
-    // only loses the `ETag`, and so never gives a 304.
+    let current = is_current(query, &image.hash);
     let etag = format!("\"{}\"", image.hash);
-    if let Ok(value) = HeaderValue::try_from(etag.as_str()) {
-        response_headers.insert(header::ETAG, value);
-        if if_none_match(&headers, &etag) {
-            return Ok((StatusCode::NOT_MODIFIED, response_headers).into_response());
-        }
-    }
+    let mut response_headers = match cache_headers(&headers, current, &etag) {
+        Ok(response_headers) => response_headers,
+        Err(not_modified) => return Ok(not_modified),
+    };
 
     response_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
     Ok((response_headers, image.jpeg).into_response())
+}
+
+/// `GET /recipes/{id}/thumbnail`: the recipe list's thumbnail of the
+/// recipe's image, resized from the stored JPEG, or 404 when the recipe
+/// doesn't exist or has no image. Cached like [`serve`], with the hash and
+/// [`recipe_image::THUMBNAIL_VERSION`] as `v`, and an `ETag` that differs
+/// from the full image's.
+///
+/// A matching `If-None-Match` gets its 304 before the resize. The resize
+/// shares [`AppState::image_permits`] with uploads.
+pub async fn thumbnail(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    query: Result<Query<ImageQuery>, QueryRejection>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    let image = recipe_db::get_recipe_image(&state.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    let current = is_current(query, &thumbnail_version(&image.hash));
+    let etag = format!(
+        "\"{}-thumb{}\"",
+        image.hash,
+        recipe_image::THUMBNAIL_VERSION
+    );
+    let mut response_headers = match cache_headers(&headers, current, &etag) {
+        Ok(response_headers) => response_headers,
+        Err(not_modified) => return Ok(not_modified),
+    };
+
+    let jpeg = image.jpeg;
+    let thumbnail = one_at_a_time(&state.image_permits, move || recipe_image::thumbnail(&jpeg))
+        .await?
+        .map_err(|err| AppError::Image(err.into()))?;
+
+    response_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+    Ok((response_headers, thumbnail.bytes).into_response())
 }
 
 /// The image page: the current image, a file field to upload a new one, and
@@ -278,6 +353,14 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
+
+    #[test]
+    fn thumbnail_url_has_the_hash_and_the_thumbnail_version() {
+        assert_eq!(
+            thumbnail_url(7, "0123456789abcdef"),
+            "/recipes/7/thumbnail?v=0123456789abcdef-1"
+        );
+    }
 
     #[tokio::test]
     async fn a_task_waits_while_the_permit_is_held() {
