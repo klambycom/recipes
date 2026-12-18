@@ -507,12 +507,166 @@ async fn recipe_list_links_recipes_in_list_order() {
     assert_in_order(
         &response,
         &[
-            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
-            "1 serving</small>",
-            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
-            "6 servings · 1 h 15 min</small>",
-            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
-            "4 servings</small>",
+            &format!(r#"<a href="/recipes/{salad}">"#),
+            "<h2>Bönsallad</h2>",
+            &format!(r#"<a href="/recipes/{chili}">"#),
+            "<h2>chili</h2>",
+            &format!(r#"<a href="/recipes/{soup}">"#),
+            "<h2>Ärtsoppa</h2>",
+        ],
+    );
+    assert_plain_rows(&response, salad, chili, soup);
+}
+
+/// Checks the rows of the recipes created by the list order tests: each
+/// has the fallback tile with its first letter, its servings, and no
+/// description, nutrition or time.
+#[track_caller]
+fn assert_plain_rows(response: &TestResponse, salad: i64, chili: i64, soup: i64) {
+    for (id, initial, servings) in [
+        (salad, "B", "<li><strong>1</strong> serving</li>"),
+        (chili, "C", "<li><strong>6</strong> servings</li>"),
+        (soup, "Ä", "<li><strong>4</strong> servings</li>"),
+    ] {
+        let row = list_row(response, id);
+        assert!(row.contains(&fallback_tile(initial)), "{row}");
+        assert!(row.contains(servings), "{row}");
+        for absent in ["<img", "<p>", "kcal", "protein", "1 h 15 min"] {
+            assert!(!row.contains(absent), "unexpected {absent:?} in:\n{row}");
+        }
+    }
+}
+
+/// The row of the recipe in a recipe list, from its link to the link's end.
+#[track_caller]
+fn list_row(response: &TestResponse, id: i64) -> &str {
+    let start = format!(r#"<a href="/recipes/{id}">"#);
+    let Some(at) = response.body.find(&start) else {
+        panic!("missing row of recipe {id} in:\n{}", response.body);
+    };
+    let row = &response.body[at..];
+    &row[..row.find("</a>").map_or(row.len(), |end| end + "</a>".len())]
+}
+
+/// The tile shown in a list row instead of a thumbnail.
+fn fallback_tile(initial: &str) -> String {
+    format!(r#"<span class="recipe-thumb recipe-thumb-empty" aria-hidden="true">{initial}</span>"#)
+}
+
+/// The thumbnail in a list row.
+fn list_thumbnail(id: i64) -> String {
+    format!(
+        r#"<img class="recipe-thumb" src="{}" alt="" width="360" height="270" loading="lazy">"#,
+        thumbnail_src(id, THUMBNAIL_V)
+    )
+}
+
+/// A fact in a list row with a value per serving.
+fn per_serving_fact(value: &str, label: &str) -> String {
+    format!(
+        r#"<strong>{value}</strong> {label}<span class="visually-hidden"> per serving</span></li>"#
+    )
+}
+
+const UNMATCHED_TITLE: &str = r#"<li title="1 of 2 ingredients aren't matched to a food">"#;
+
+/// Creates, in `db`, a recipe with an image, a description over several
+/// lines and both ingredients matched; a recipe with one of two ingredients
+/// matched; and one with no ingredient matched. Returns their ids.
+async fn create_listed_recipes(db: &SqlitePool) -> (i64, i64, i64) {
+    // Per 100 g: 200 kcal and 12.5 g protein.
+    let food = insert_food(db, "Nötfärs", [200.0, 12.5, 0.0, 10.0]).await;
+
+    let mut full = draft("Köttbullar", 4);
+    full.description =
+        Description::new("Klassiska köttbullar.\n\n  Med <b>gräddsås</b>\r\noch lingon.");
+    full.ingredients = vec![
+        ingredient(None, "500 g nötfärs", Some((food, 500.0))),
+        ingredient(None, "300 g nötfärs", Some((food, 300.0))),
+    ];
+    let full = create(db, &full).await;
+    set_image(db, full, JPEG, (1200, 900), HASH).await;
+
+    let mut partial = draft("Lasagne", 2);
+    partial.ingredients = vec![
+        ingredient(None, "300 g nötfärs", Some((food, 300.0))),
+        ingredient(None, "1 burk krossade tomater", None),
+    ];
+    let partial = create(db, &partial).await;
+
+    let mut unmatched = draft("Pannkakor", 1);
+    unmatched.ingredients = vec![ingredient(None, "3 dl mjölk", None)];
+    let unmatched = create(db, &unmatched).await;
+
+    (full, partial, unmatched)
+}
+
+/// Checks the rows of the recipes from [`create_listed_recipes`].
+#[track_caller]
+fn assert_listed_rows(response: &TestResponse, (full, partial, unmatched): (i64, i64, i64)) {
+    // 800 g at 200 kcal and 12.5 g protein per 100 g, over 4 servings.
+    let row = list_row(response, full);
+    for needle in [
+        list_thumbnail(full),
+        "<h2>Köttbullar</h2>".to_owned(),
+        "<p>Klassiska köttbullar. Med &#60;b&#62;gräddsås&#60;/b&#62; och lingon.</p>".to_owned(),
+        "<li><strong>4</strong> servings</li>".to_owned(),
+        format!("<li>{}", per_serving_fact("400", "kcal")),
+        format!("<li>{}", per_serving_fact("25.0 g", "protein")),
+    ] {
+        assert!(row.contains(&needle), "missing {needle:?} in:\n{row}");
+    }
+    for absent in ["recipe-thumb-empty", "≈", "title="] {
+        assert!(!row.contains(absent), "unexpected {absent:?} in:\n{row}");
+    }
+
+    // 300 g over 2 servings, with one of two ingredients unmatched.
+    let row = list_row(response, partial);
+    for needle in [
+        fallback_tile("L"),
+        "<li><strong>2</strong> servings</li>".to_owned(),
+        format!("{UNMATCHED_TITLE}{}", per_serving_fact("≈ 300", "kcal")),
+        format!(
+            "{UNMATCHED_TITLE}{}",
+            per_serving_fact("≈ 18.8 g", "protein")
+        ),
+    ] {
+        assert!(row.contains(&needle), "missing {needle:?} in:\n{row}");
+    }
+    assert!(!row.contains("<img"), "{row}");
+
+    let row = list_row(response, unmatched);
+    assert!(row.contains("<li><strong>1</strong> serving</li>"), "{row}");
+    for absent in ["kcal", "protein", "≈"] {
+        assert!(!row.contains(absent), "unexpected {absent:?} in:\n{row}");
+    }
+}
+
+#[tokio::test]
+async fn recipe_list_rows_show_thumbnail_description_and_nutrition() {
+    let db = database().await;
+    let ids = create_listed_recipes(&db).await;
+
+    let response = get(app(&db), "/recipes").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_listed_rows(&response, ids);
+}
+
+#[tokio::test]
+async fn recipe_list_has_the_heading_and_buttons_in_one_row() {
+    let db = database().await;
+
+    let response = get(app(&db), "/recipes").await;
+
+    assert_in_order(
+        &response,
+        &[
+            r#"<div class="list-head">"#,
+            "<h1>Recipes</h1>",
+            r#"<div class="actions">"#,
+            r#"<a href="/recipes/new" role="button">New recipe</a>"#,
+            r#"<a href="/recipes/import" role="button" class="secondary">Import from URL</a>"#,
         ],
     );
 }
@@ -573,14 +727,32 @@ async fn archived_list_links_archived_recipes_in_name_order() {
     assert_in_order(
         &response,
         &[
-            &format!(r#"<a href="/recipes/{salad}">Bönsallad</a>"#),
-            "1 serving</small>",
-            &format!(r#"<a href="/recipes/{chili}">chili</a>"#),
-            "6 servings · 1 h 15 min</small>",
-            &format!(r#"<a href="/recipes/{soup}">Ärtsoppa</a>"#),
-            "4 servings</small>",
+            &format!(r#"<a href="/recipes/{salad}">"#),
+            "<h2>Bönsallad</h2>",
+            &format!(r#"<a href="/recipes/{chili}">"#),
+            "<h2>chili</h2>",
+            &format!(r#"<a href="/recipes/{soup}">"#),
+            "<h2>Ärtsoppa</h2>",
         ],
     );
+    assert_plain_rows(&response, salad, chili, soup);
+}
+
+#[tokio::test]
+async fn archived_list_rows_show_thumbnail_description_and_nutrition() {
+    let db = database().await;
+    let ids = create_listed_recipes(&db).await;
+    let (full, partial, unmatched) = ids;
+    for id in [full, partial, unmatched] {
+        recipe_db::archive_recipe(&db, RecipeId::new(id))
+            .await
+            .unwrap();
+    }
+
+    let response = get(app(&db), "/recipes/archived").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_listed_rows(&response, ids);
 }
 
 #[tokio::test]
@@ -941,7 +1113,8 @@ async fn recipe_page_facts_row_shows_times_and_values_per_serving() {
         ingredient(None, "salt", None),
     ];
     let nutrition_only = create(&db, &nutrition_only).await;
-    let per_serving = r#"<li class="per-serving"><strong>82 kcal</strong> · <strong>3.0 g</strong> protein per serving</li>"#;
+    let per_serving =
+        "<li><strong>82 kcal</strong> · <strong>3.0 g</strong> protein per serving</li>";
 
     let response = get(app(&db), &format!("/recipes/{both}")).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -1487,6 +1660,237 @@ async fn image_of_a_missing_recipe_or_image_is_404() {
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
         assert_full_page(&response);
     }
+}
+
+/// A recipe's thumbnail URL with the given `v`.
+fn thumbnail_src(id: i64, v: &str) -> String {
+    format!("/recipes/{id}/thumbnail?v={v}")
+}
+
+/// The `v` of the current thumbnail of an image with [`HASH`].
+const THUMBNAIL_V: &str = "0123456789abcdef-1";
+const THUMBNAIL_ETAG: &str = "\"0123456789abcdef-thumb1\"";
+
+/// Checks that the body is a JPEG of the given size.
+#[track_caller]
+fn assert_jpeg_of_size(body: &[u8], width: u32, height: u32) {
+    assert_eq!(image::guess_format(body).unwrap(), image::ImageFormat::Jpeg);
+    let decoded = image::load_from_memory(body).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (width, height));
+}
+
+#[tokio::test]
+async fn thumbnail_with_the_current_version_is_cached_for_a_year() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(1200, 600, [200, 40, 40]),
+        (1200, 600),
+        HASH,
+    )
+    .await;
+
+    let response = get_image(app(&db), &thumbnail_src(id, THUMBNAIL_V), None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CONTENT_TYPE), "image/jpeg");
+    assert_eq!(response.header(&header::CACHE_CONTROL), IMMUTABLE);
+    assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
+    assert_jpeg_of_size(&response.body, 360, 270);
+}
+
+#[tokio::test]
+async fn thumbnail_without_or_with_another_version_is_revalidated() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(900, 1200, [40, 40, 200]),
+        (900, 1200),
+        HASH,
+    )
+    .await;
+
+    for uri in [
+        format!("/recipes/{id}/thumbnail"),
+        // The full image's `v`, without the thumbnail version.
+        thumbnail_src(id, HASH),
+        thumbnail_src(id, "0123456789abcdef-2"),
+        thumbnail_src(id, "fedcba9876543210-1"),
+        thumbnail_src(id, ""),
+        format!("/recipes/{id}/thumbnail?v={THUMBNAIL_V}&v={THUMBNAIL_V}"),
+        format!("/recipes/{id}/thumbnail?w={THUMBNAIL_V}"),
+    ] {
+        let response = get_image(app(&db), &uri, None).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(response.header(&header::CONTENT_TYPE), "image/jpeg");
+        assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache", "{uri}");
+        assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
+        assert_jpeg_of_size(&response.body, 360, 270);
+    }
+}
+
+#[tokio::test]
+async fn thumbnail_matching_if_none_match_is_not_modified_without_resizing() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    // Bytes that can't be resized: a resize before the check would give a
+    // 500 instead of the 304.
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    for (uri, cache_control) in [
+        (thumbnail_src(id, THUMBNAIL_V), IMMUTABLE),
+        (format!("/recipes/{id}/thumbnail"), "no-cache"),
+    ] {
+        for if_none_match in [
+            THUMBNAIL_ETAG.to_owned(),
+            format!("W/{THUMBNAIL_ETAG}"),
+            format!("\"x\", {THUMBNAIL_ETAG}"),
+        ] {
+            let response = get_image(app(&db), &uri, Some(&if_none_match)).await;
+
+            assert_eq!(response.status, StatusCode::NOT_MODIFIED, "{if_none_match}");
+            assert_eq!(response.header(&header::ETAG), THUMBNAIL_ETAG);
+            assert_eq!(response.header(&header::CACHE_CONTROL), cache_control);
+            assert_eq!(response.body, b"");
+        }
+    }
+}
+
+#[tokio::test]
+async fn thumbnail_and_image_etags_differ() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+
+    let response = get_image(
+        app(&db),
+        &thumbnail_src(id, THUMBNAIL_V),
+        Some(&format!("\"{HASH}\"")),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_jpeg_of_size(&response.body, 360, 270);
+
+    let response = get_image(app(&db), &image_src(id, HASH), Some(THUMBNAIL_ETAG)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::ETAG), format!("\"{HASH}\""));
+}
+
+#[tokio::test]
+async fn thumbnail_of_an_archived_recipe_is_served() {
+    let db = database().await;
+    let id = create(&db, &draft("Gammal", 2)).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    set_image(
+        &db,
+        id,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+
+    let response = get_image(app(&db), &thumbnail_src(id, THUMBNAIL_V), None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CACHE_CONTROL), IMMUTABLE);
+    assert_jpeg_of_size(&response.body, 360, 270);
+}
+
+#[tokio::test]
+async fn thumbnail_follows_a_new_or_removed_image() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(
+        &db,
+        id,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+    let replaced = "fedcba9876543210";
+    set_image(
+        &db,
+        id,
+        &test_jpeg(200, 100, [200, 40, 40]),
+        (200, 100),
+        replaced,
+    )
+    .await;
+
+    // An old `v` gets the current thumbnail, revalidated.
+    let response = get_image(app(&db), &thumbnail_src(id, THUMBNAIL_V), None).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache");
+    assert_eq!(
+        response.header(&header::ETAG),
+        format!("\"{replaced}-thumb1\"")
+    );
+    // A crop smaller than the thumbnail isn't enlarged.
+    assert_jpeg_of_size(&response.body, 133, 100);
+
+    recipe_db::remove_recipe_image(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), &thumbnail_src(id, &format!("{replaced}-1"))).await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn thumbnail_of_a_missing_recipe_or_image_is_404() {
+    let db = database().await;
+    let without = create(&db, &draft("Utan bild", 4)).await;
+    let with = create(&db, &draft("Med bild", 4)).await;
+    set_image(
+        &db,
+        with,
+        &test_jpeg(800, 600, [40, 200, 40]),
+        (800, 600),
+        HASH,
+    )
+    .await;
+
+    for uri in [
+        format!("/recipes/{without}/thumbnail"),
+        thumbnail_src(without, THUMBNAIL_V),
+        thumbnail_src(999, THUMBNAIL_V),
+        format!("/recipes/0{with}/thumbnail"),
+        format!("/recipes/+{with}/thumbnail"),
+        "/recipes/abc/thumbnail".to_owned(),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
+    }
+}
+
+#[tokio::test]
+async fn thumbnail_of_bytes_that_dont_decode_is_500() {
+    let db = database().await;
+    let id = create(&db, &draft("Pasta", 4)).await;
+    set_image(&db, id, JPEG, (1200, 900), HASH).await;
+
+    let response = get(app(&db), &thumbnail_src(id, THUMBNAIL_V)).await;
+
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_full_page(&response);
 }
 
 const BOUNDARY: &str = "----recipe-app-test-boundary";
@@ -2061,7 +2465,7 @@ async fn image_page_with_an_image_shows_it_and_a_remove_button() {
 async fn archiving_a_recipe_moves_it_to_the_archived_list() {
     let db = database().await;
     let id = create(&db, &draft("Chili", 4)).await;
-    let link = format!(r#"<a href="/recipes/{id}">Chili</a>"#);
+    let link = format!(r#"<a href="/recipes/{id}">"#);
 
     let response = post_form(app(&db), &format!("/recipes/{id}/archive"), &[]).await;
 
@@ -2094,7 +2498,7 @@ async fn restoring_a_recipe_moves_it_back_to_the_recipe_list() {
     recipe_db::archive_recipe(&db, RecipeId::new(id))
         .await
         .unwrap();
-    let link = format!(r#"<a href="/recipes/{id}">Chili</a>"#);
+    let link = format!(r#"<a href="/recipes/{id}">"#);
 
     let response = post_form(app(&db), &format!("/recipes/{id}/restore"), &[]).await;
 
@@ -4262,7 +4666,7 @@ async fn creating_a_recipe_stores_it_and_redirects_to_it() {
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     let recipes = recipe_db::list_recipes(&db).await.unwrap();
     assert_eq!(recipes.len(), 1);
-    let id = recipes[0].id;
+    let id = recipes[0].summary.id;
     assert_eq!(
         header(&response, &header::LOCATION),
         format!("/recipes/{}", id.get())
@@ -4969,7 +5373,7 @@ async fn a_saved_import_has_the_steps_and_sections_of_the_page() {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     let recipes = recipe_db::list_recipes(&db).await.unwrap();
     assert_eq!(recipes.len(), 1);
-    let recipe = recipe_db::get_recipe(&db, recipes[0].id)
+    let recipe = recipe_db::get_recipe(&db, recipes[0].summary.id)
         .await
         .unwrap()
         .unwrap()

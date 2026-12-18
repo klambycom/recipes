@@ -45,7 +45,7 @@
       <li>{{ label }} <strong>{{ time }}</strong></li>
       {% endfor %}
       {% if let Some(nutrition) = nutrition %}
-      <li class="per-serving"><strong>{{ nutrition.per_serving.kcal }} kcal</strong> · <strong>{{ nutrition.per_serving.protein }} g</strong> protein per serving</li>
+      <li><strong>{{ nutrition.per_serving.kcal }} kcal</strong> · <strong>{{ nutrition.per_serving.protein }} g</strong> protein per serving</li>
       {% endif %}
     </ul>
     {% endif %}

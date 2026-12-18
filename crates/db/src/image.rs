@@ -11,7 +11,8 @@ use sqlx::{SqliteConnection, SqlitePool};
 use crate::Error;
 use crate::recipe::InvalidRecipe;
 
-/// A recipe's image without its bytes, as [`crate::get_recipe`] reads it.
+/// A recipe's image without its bytes, as [`crate::get_recipe`] and the
+/// recipe lists read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageInfo {
     /// The width in pixels.
@@ -150,6 +151,6 @@ pub(crate) async fn read_image_info(
     }))
 }
 
-fn size(field: &'static str, value: i64) -> Result<u32, InvalidRecipe> {
+pub(crate) fn size(field: &'static str, value: i64) -> Result<u32, InvalidRecipe> {
     u32::try_from(value).map_err(|_| InvalidRecipe::OutOfRange { field, value })
 }

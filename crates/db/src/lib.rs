@@ -26,8 +26,9 @@ pub use livsmedelsverket::{
     sync_livsmedelsverket,
 };
 pub use recipe::{
-    InvalidRecipe, StoredRecipe, archive_recipe, create_recipe, get_recipe, list_archived_recipes,
-    list_recipes, normalize_ingredient_text, restore_recipe, set_ingredient_food, update_recipe,
+    InvalidRecipe, ListedRecipe, StoredRecipe, archive_recipe, create_recipe, get_recipe,
+    list_archived_recipes, list_recipes, normalize_ingredient_text, restore_recipe,
+    set_ingredient_food, update_recipe,
 };
 pub use sqlx::SqlitePool;
 pub use unit::{
