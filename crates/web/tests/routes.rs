@@ -3421,6 +3421,11 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
     for (position, grams) in [(0, "12.04"), (1, "100")] {
         let uri = format!("/recipes/{id}/ingredients/{position}/edit");
         let response = send(app(&db), htmx_request(&uri, None)).await;
+        let next = if position == 0 {
+            next_button(id, 1)
+        } else {
+            NEXT_DISABLED.to_owned()
+        };
 
         assert_eq!(response.status, StatusCode::OK, "{uri}");
         assert_in_order(
@@ -3442,9 +3447,11 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
                     cream.get()
                 ),
                 r#"<button type="submit">Save</button>"#,
+                &next,
                 &format!(
-                    r##"<button type="button" class="secondary" hx-post="/recipes/{id}/ingredients/{position}/remove" hx-target="#match-panel" hx-swap="innerHTML" hx-include="#food-search-{position}">Remove match</button>"##
+                    r##"<button type="button" class="match-remove" hx-post="/recipes/{id}/ingredients/{position}/remove" hx-target="#match-panel" hx-swap="innerHTML" hx-include="#food-search-{position}">Remove match</button>"##
                 ),
+                "</div>",
             ],
         );
         assert_eq!(
@@ -4522,8 +4529,10 @@ async fn saving_a_match_returns_the_panel_the_line_and_the_head() {
             r#"name="q" value="nötfärs" "#,
             &food_radio(beef, true),
             r#"autocomplete="off" value="500" hx-get="#,
-            ">Remove match</button>",
+            r#"<button type="submit">Save</button>"#,
             &next_button(id, 1),
+            r#"<button type="button" class="match-remove" hx-post="#,
+            ">Remove match</button>",
         ],
     );
     assert_line(

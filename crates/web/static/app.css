@@ -990,11 +990,35 @@ article.match-panel {
   margin-bottom: calc(var(--pico-spacing) / 2);
 }
 
-/* Save, Remove match and Next › side by side, as wide as their labels
+/* Save, Next › and Remove match side by side, as wide as their labels
    (Pico makes a submit button full width). */
 .match-panel .form-actions > * {
   flex: 0 1 auto;
   width: auto;
+}
+
+/* Remove match is a button, since it posts, but looks like a link at the
+   right end of the row. */
+.match-panel .form-actions > .match-remove {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--pico-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--pico-primary-underline);
+  text-underline-offset: var(--pico-text-underline-offset);
+}
+
+.match-panel .form-actions > .match-remove:hover {
+  color: var(--pico-primary-hover);
+  text-decoration-color: var(--pico-primary-hover-underline);
+}
+
+.match-panel .form-actions > .match-remove:focus-visible {
+  outline: 2px solid var(--pico-primary-focus);
+  outline-offset: 2px;
 }
 
 .food-error {
