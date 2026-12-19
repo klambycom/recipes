@@ -1037,6 +1037,77 @@ article.match-panel {
   color: var(--pico-del-color);
 }
 
+.match-sheet-handle,
+.match-close,
+.match-backdrop {
+  display: none;
+}
+
+/* Phones: the panel is a sheet from the bottom over a dimmed page, closed
+   until a line is opened. recipe.js toggles `open`. */
+@media (width < 1024px) {
+  article.match-panel {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 10;
+    height: 88vh;
+    border-radius: 1rem 1rem 0 0;
+    background: var(--pico-background-color);
+    box-shadow: 0 -8px 32px rgb(0 0 0 / 0.25);
+  }
+
+  article.match-panel:not(.open) {
+    display: none;
+  }
+
+  .match-panel.open ~ .match-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    background: rgb(0 0 0 / 0.35);
+  }
+
+  .match-panel-top {
+    position: relative;
+  }
+
+  .match-sheet-handle {
+    display: block;
+    width: 2.5rem;
+    height: 0.3rem;
+    margin: calc(var(--pico-spacing) / -2) auto calc(var(--pico-spacing) / 2);
+    border-radius: 1rem;
+    background: var(--pico-muted-border-color);
+  }
+
+  .match-close {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: calc(var(--pico-spacing) / 2);
+    right: calc(var(--pico-spacing) / 2);
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--pico-muted-color);
+    font-size: 1.5rem;
+    line-height: 1;
+  }
+
+  .match-panel-eyebrow,
+  .match-panel h2 {
+    padding-right: 2.25rem;
+  }
+
+  /* The sheet's background, so the header covers the rows under it. */
+  .match-results-head {
+    background: var(--pico-background-color);
+  }
+}
+
 @media (min-width: 1024px) {
   .match-layout {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

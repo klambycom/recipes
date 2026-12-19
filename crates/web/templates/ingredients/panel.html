@@ -1,5 +1,8 @@
 <div class="match-panel-body" data-line="{{ position }}"{% if note.is_some() %} data-saved{% endif %}>
   <div class="match-panel-top">
+    {#- The handle and the close button are only shown on phones. #}
+    <div class="match-sheet-handle" aria-hidden="true"></div>
+    <button type="button" class="match-close" aria-label="Close">×</button>
     <p class="match-panel-eyebrow">Line {{ position + 1 }} of {{ count }}</p>
     <h2>{{ text }}</h2>
     <label for="food-search-{{ position }}" class="visually-hidden">Search foods</label>

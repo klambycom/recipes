@@ -2,6 +2,8 @@
 
 {% block title %}Match ingredients – {{ name }} – Recipe app{% endblock %}
 
+{% block scripts %}<script src="/static/recipe.js" defer></script>{% endblock %}
+
 {% block content %}
 {% let oob = false %}
 {% if let Some(panel) = panel %}
@@ -29,6 +31,9 @@
   <article id="match-panel" class="{% if open %}match-panel open{% else %}match-panel{% endif %}">
     {{ panel|safe }}
   </article>
+  {#- On phones the panel is a sheet over the page, dimmed by this backdrop
+      while it is open. recipe.js closes the sheet when it is tapped. #}
+  <div class="match-backdrop"></div>
 </div>
 {% else %}
 {% include "ingredients/head.html" %}

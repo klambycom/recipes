@@ -1325,7 +1325,6 @@ async fn other_pages_dont_load_the_recipe_script() {
         "/recipes".to_owned(),
         "/recipes/new".to_owned(),
         format!("/recipes/{id}/edit"),
-        format!("/recipes/{id}/ingredients"),
     ] {
         let response = get(app(&db), &uri).await;
 
@@ -1333,6 +1332,42 @@ async fn other_pages_dont_load_the_recipe_script() {
         assert_lacks(&response, "recipe.js");
         assert_lacks(&response, "wake-lock");
     }
+}
+
+#[tokio::test]
+async fn ingredients_page_loads_the_script_with_the_sheet_controls() {
+    let db = database().await;
+    let mut recipe = draft("Gryta", 2);
+    recipe.ingredients = vec![ingredient(None, "salt", None)];
+    let id = create(&db, &recipe).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/ingredients")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<head>",
+            r#"<script src="/static/htmx.min.js" defer></script>"#,
+            RECIPE_SCRIPT,
+            "</head>",
+            r#"<article id="match-panel" class="match-panel">"#,
+            r#"<div class="match-panel-top">"#,
+            r#"<div class="match-sheet-handle" aria-hidden="true"></div>"#,
+            r#"<button type="button" class="match-close" aria-label="Close">×</button>"#,
+            r#"<p class="match-panel-eyebrow">Line 1 of 1</p>"#,
+            "</article>",
+            r#"<div class="match-backdrop"></div>"#,
+        ],
+    );
+    assert_lacks(&response, "wake-lock");
+
+    // The script exits on a page without the layout.
+    let empty = create(&db, &draft("Tom", 1)).await;
+    let response = get(app(&db), &format!("/recipes/{empty}/ingredients")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, RECIPE_SCRIPT);
+    assert_lacks(&response, "match-backdrop");
 }
 
 const RECIPE_MENU_BUTTON: &str =

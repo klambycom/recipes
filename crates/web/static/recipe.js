@@ -41,3 +41,76 @@
     if (box.checked && !lock && document.visibilityState === "visible") acquire();
   });
 })();
+
+// The matching page: fit the panel to the window on desktop, follow the line
+// loaded into it, and open and close it as a sheet on phones. htmx restores
+// Back and Forward by swapping the whole body without running this again, so
+// the listeners are on document and window, and the panel is looked up on
+// each call.
+(() => {
+  if (!document.querySelector(".match-layout")) return;
+  const desktop = matchMedia("(min-width: 1024px)");
+  const panel = () => document.getElementById("match-panel");
+
+  // On desktop the panel ends 1rem above the bottom of the window. Measured
+  // from where it is, or where it sticks, so a panel pushed up at the end of
+  // the page doesn't grow. At least 20rem, so the foot can't cover the list.
+  const fit = () => {
+    const element = panel();
+    if (!element) return;
+    if (!desktop.matches) {
+      element.style.height = "";
+      return;
+    }
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const top = Math.max(
+      element.getBoundingClientRect().top,
+      parseFloat(getComputedStyle(element).top) || 0,
+    );
+    element.style.height = `${Math.max(innerHeight - top - rem, 20 * rem)}px`;
+  };
+  let queued = false;
+  const queueFit = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      fit();
+    });
+  };
+  addEventListener("resize", queueFit);
+  addEventListener("scroll", queueFit, { passive: true });
+  fit();
+
+  document.addEventListener("htmx:after:swap", (event) => {
+    fit();
+    const element = panel();
+    // Only a swap of the whole panel, not the results, amount or preview
+    // inside it.
+    if (!element || event.detail?.ctx?.target !== element) return;
+    const body = element.querySelector(":scope > [data-line]");
+    const saved = body?.hasAttribute("data-saved") ?? false;
+    // The sheet closes after a save, so the updated list shows.
+    element.classList.toggle("open", !saved);
+    // A 409 or an error page has no line: the list and focus stay.
+    if (!body) return;
+    const lines = document.querySelectorAll(".match-line-list [aria-current]");
+    for (const line of lines) line.removeAttribute("aria-current");
+    document
+      .querySelector(`#match-line-${body.dataset.line} > a`)
+      ?.setAttribute("aria-current", "true");
+    // Only when a line was loaded, and not on phones, where the keyboard
+    // would cover the sheet.
+    const failed = body.querySelector("[aria-invalid], [role=alert], .form-errors");
+    if (desktop.matches && !saved && !failed) {
+      body.querySelector('input[type="search"]')?.focus({ preventScroll: true });
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest(".match-close, .match-backdrop")) {
+      panel()?.classList.remove("open");
+    }
+  });
+})();
