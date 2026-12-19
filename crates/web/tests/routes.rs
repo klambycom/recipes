@@ -6644,3 +6644,420 @@ async fn food_page_escapes_unit_names() {
     );
     assert_lacks(&response, "<b>");
 }
+
+/// A row of the foods list, with its values per 100 g and its recipe badge.
+fn food_row(id: FoodId, name: &str, kcal: &str, protein: &str, recipes: u32) -> String {
+    let badge = match recipes {
+        0 => String::new(),
+        1 => r#" <span class="badge">1 recipe</span>"#.to_owned(),
+        n => format!(r#" <span class="badge">{n} recipes</span>"#),
+    };
+    format!(
+        r#"<li><a href="/foods/{}"><span>{name}{badge}</span><span class="num">{kcal}</span><span class="num">{protein} g</span></a></li>"#,
+        id.get()
+    )
+}
+
+/// The header above the foods list.
+fn foods_list_head(label: &str) -> String {
+    format!(
+        r#"<div class="pick-head"><span>{label} · per 100 g</span><span class="num">kcal</span><span class="num">protein</span></div>"#
+    )
+}
+
+/// The "Show more" item, with its link and the URL of the next rows. `&` is
+/// escaped as in the HTML.
+fn more_item(href: &str, fragment: &str, count: usize, total: &str) -> String {
+    format!(
+        r#"<li class="more"><a href="{}" role="button" class="secondary outline more-button" hx-get="{}" hx-target="closest li" hx-swap="outerHTML">Show {count} more of {total}</a></li>"#,
+        href.replace('&', "&#38;"),
+        fragment.replace('&', "&#38;")
+    )
+}
+
+fn food_rows(response: &TestResponse) -> usize {
+    response.body.matches(r#"<li><a href="/foods/"#).count()
+}
+
+async fn remove_food(db: &SqlitePool, food: FoodId) {
+    sqlx::query("UPDATE food SET removed_at = '2026-01-01T00:00:00Z' WHERE id = ?")
+        .bind(food.get())
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+/// Inserts `count` foods named "Mat 001", "Mat 002" and on, in that order
+/// A–Ö, and returns their ids.
+async fn insert_numbered_foods(db: &SqlitePool, count: usize) -> Vec<FoodId> {
+    let mut ids = Vec::new();
+    for n in 1..=count {
+        ids.push(insert_food(db, &format!("Mat {n:03}"), [100.0, 1.0, 1.0, 1.0]).await);
+    }
+    ids
+}
+
+#[tokio::test]
+async fn foods_page_lists_every_food_a_to_o_without_removed_ones() {
+    let db = database().await;
+    let orts = insert_food(&db, "Örtsalt", [0.0, 0.0, 0.0, 0.0]).await;
+    let agg = insert_food(&db, "Ägg", [140.0, 12.0, 0.3, 10.0]).await;
+    let al = insert_food(&db, "Ål rökt", [300.0, 18.25, 0.0, 25.0]).await;
+    let banan = insert_food(&db, "Banan", [95.0, 1.1, 21.0, 0.3]).await;
+    let apelsin = insert_food(&db, "apelsin", [47.0, 0.9, 9.0, 0.1]).await;
+    let removed = insert_food(&db, "Borttagen", [10.0, 1.0, 1.0, 1.0]).await;
+    remove_food(&db, removed).await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<title>Foods – Recipe app</title>");
+    assert_contains(&response, "<h1>Foods</h1>\n  <p>5 foods</p>");
+    assert_contains(
+        &response,
+        r#"<form class="foods-search" method="get" action="/foods">"#,
+    );
+    assert_contains(
+        &response,
+        r##"<input id="food-q" type="search" name="q" value="" placeholder="Search foods, in Swedish or English" aria-label="Search foods" autocomplete="off" hx-get="/foods/list" hx-trigger="input changed delay:300ms, search" hx-target="#food-list">"##,
+    );
+    assert_in_order(
+        &response,
+        &[
+            r#"<div id="food-list">"#,
+            &foods_list_head("All 5 foods, A–Ö"),
+            r#"<ul class="pick-list">"#,
+            &food_row(apelsin, "apelsin", "47", "0.9", 0),
+            &food_row(banan, "Banan", "95", "1.1", 0),
+            &food_row(al, "Ål rökt", "300", "18.2", 0),
+            &food_row(agg, "Ägg", "140", "12.0", 0),
+            &food_row(orts, "Örtsalt", "0", "0.0", 0),
+            "</ul>",
+        ],
+    );
+    assert_lacks(&response, "Borttagen");
+    assert_lacks(&response, "more-button");
+    assert_eq!(food_rows(&response), 5);
+}
+
+#[tokio::test]
+async fn foods_list_badges_count_the_recipes_that_use_a_food() {
+    let db = database().await;
+    let agg = insert_food(&db, "Ägg", [140.0, 12.0, 0.3, 10.0]).await;
+    let mjolk = insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let smor = insert_food(&db, "Smör", [740.0, 0.6, 0.6, 82.0]).await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let recipe = |name: &str, foods: &[FoodId]| {
+        let mut draft = draft(name, 4);
+        draft.ingredients = foods
+            .iter()
+            .map(|&food| ingredient(None, "1 st", Some((food, 50.0))))
+            .collect();
+        draft
+    };
+    create(&db, &recipe("Pannkakor", &[agg, mjolk, agg])).await;
+    create(&db, &recipe("Omelett", &[agg])).await;
+    let archived = create(&db, &recipe("Kaka", &[smor, mjolk])).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(archived))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_contains(&response, &food_row(agg, "Ägg", "140", "12.0", 2));
+    assert_contains(&response, &food_row(mjolk, "Mjölk", "60", "3.5", 1));
+    assert_contains(&response, &food_row(smor, "Smör", "740", "0.6", 0));
+    assert_contains(&response, &food_row(salt, "Salt", "0", "0.0", 0));
+}
+
+#[tokio::test]
+async fn foods_page_searches_and_lists_the_ranked_matches() {
+    let db = database().await;
+    let krossade = insert_food(&db, "Tomater krossade", [24.0, 1.2, 3.5, 0.2]).await;
+    let tomat = insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+    insert_food(&db, "Gurka", [12.0, 0.6, 2.0, 0.1]).await;
+    let removed = insert_food(&db, "Tomat gammal", [18.0, 0.9, 2.6, 0.2]).await;
+    remove_food(&db, removed).await;
+
+    let response = get(app(&db), "/foods?q=tomat").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<p>3 foods</p>");
+    assert_contains(&response, r#"name="q" value="tomat""#);
+    assert_in_order(
+        &response,
+        &[
+            &foods_list_head("2 foods"),
+            &food_row(tomat, "Tomat", "18", "0.9", 0),
+            &food_row(krossade, "Tomater krossade", "24", "1.2", 0),
+        ],
+    );
+    assert_lacks(&response, "Gurka");
+    assert_lacks(&response, "gammal");
+    assert_eq!(food_rows(&response), 2);
+}
+
+#[tokio::test]
+async fn foods_search_with_only_short_words_lists_every_food() {
+    let db = database().await;
+    insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+    insert_food(&db, "Gurka", [12.0, 0.6, 2.0, 0.1]).await;
+
+    for uri in ["/foods?q=", "/foods?q=to+ma", "/foods?q=++"] {
+        let response = get(app(&db), uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_contains(&response, &foods_list_head("All 2 foods, A–Ö"));
+        assert_eq!(food_rows(&response), 2, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn foods_search_without_matches_says_so() {
+    let db = database().await;
+    insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+
+    let response = get(app(&db), "/foods?q=%3Cb%3Ezzz").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(
+        &response,
+        r#"<p class="empty-results">No foods match “&#60;b&#62;zzz”.</p>"#,
+    );
+    assert_lacks(&response, "<b>");
+    assert_lacks(&response, "pick-list");
+}
+
+#[tokio::test]
+async fn foods_page_without_foods_says_so() {
+    let db = database().await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<p>0 foods</p>");
+    assert_contains(
+        &response,
+        r#"<p class="empty-results">There are no foods yet.</p>"#,
+    );
+}
+
+#[tokio::test]
+async fn foods_page_shows_100_foods_and_a_link_to_more() {
+    let db = database().await;
+    let ids = insert_numbered_foods(&db, 250).await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_eq!(food_rows(&response), 100);
+    assert_contains(&response, &foods_list_head("All 250 foods, A–Ö"));
+    assert_in_order(
+        &response,
+        &[
+            &food_row(ids[0], "Mat 001", "100", "1.0", 0),
+            &food_row(ids[99], "Mat 100", "100", "1.0", 0),
+            &more_item(
+                "/foods?shown=200",
+                "/foods/list?offset=100",
+                100,
+                "250 foods",
+            ),
+            "</ul>",
+        ],
+    );
+    assert_lacks(&response, "Mat 101");
+
+    let response = get(app(&db), "/foods?shown=200").await;
+
+    assert_eq!(food_rows(&response), 200);
+    assert_in_order(
+        &response,
+        &[
+            &food_row(ids[199], "Mat 200", "100", "1.0", 0),
+            &more_item(
+                "/foods?shown=300",
+                "/foods/list?offset=200",
+                50,
+                "250 foods",
+            ),
+        ],
+    );
+    assert_lacks(&response, "Mat 201");
+
+    // A `shown` past the end shows every food.
+    for shown in ["250", "1000"] {
+        let response = get(app(&db), &format!("/foods?shown={shown}")).await;
+
+        assert_eq!(food_rows(&response), 250, "{shown}");
+        assert_lacks(&response, "more-button");
+    }
+}
+
+#[tokio::test]
+async fn foods_page_with_an_invalid_shown_shows_100_foods() {
+    let db = database().await;
+    insert_numbered_foods(&db, 150).await;
+
+    for shown in ["", "abc", "-1", "0", "1.5", "99999999999999999999999"] {
+        let response = get(app(&db), &format!("/foods?shown={shown}")).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{shown}");
+        assert_eq!(food_rows(&response), 100, "{shown}");
+        assert_contains(
+            &response,
+            &more_item(
+                "/foods?shown=200",
+                "/foods/list?offset=100",
+                50,
+                "150 foods",
+            ),
+        );
+    }
+}
+
+#[tokio::test]
+async fn foods_list_offset_gives_the_next_rows_and_more_link() {
+    let db = database().await;
+    let ids = insert_numbered_foods(&db, 250).await;
+
+    let response = get(app(&db), "/foods/list?offset=100").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_lacks(&response, "pick-head");
+    assert_lacks(&response, "<ul");
+    assert_eq!(food_rows(&response), 100);
+    assert!(
+        response
+            .body
+            .trim_start()
+            .starts_with(&food_row(ids[100], "Mat 101", "100", "1.0", 0)),
+        "{}",
+        response.body
+    );
+    assert_in_order(
+        &response,
+        &[
+            &food_row(ids[199], "Mat 200", "100", "1.0", 0),
+            &more_item(
+                "/foods?shown=300",
+                "/foods/list?offset=200",
+                50,
+                "250 foods",
+            ),
+        ],
+    );
+
+    let response = get(app(&db), "/foods/list?offset=200").await;
+
+    assert_eq!(food_rows(&response), 50);
+    assert_contains(&response, &food_row(ids[249], "Mat 250", "100", "1.0", 0));
+    assert_lacks(&response, "more-button");
+
+    for offset in ["250", "999"] {
+        let response = get(app(&db), &format!("/foods/list?offset={offset}")).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{offset}");
+        assert_eq!(response.body.trim(), "", "{offset}");
+    }
+}
+
+#[tokio::test]
+async fn foods_list_is_the_list_fragment_for_the_live_search() {
+    let db = database().await;
+    let tomat = insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+    insert_food(&db, "Gurka", [12.0, 0.6, 2.0, 0.1]).await;
+
+    let response = get(app(&db), "/foods/list?q=tomat").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_lacks(&response, "food-q");
+    assert_in_order(
+        &response,
+        &[
+            &foods_list_head("1 food"),
+            r#"<ul class="pick-list">"#,
+            &food_row(tomat, "Tomat", "18", "0.9", 0),
+            "</ul>",
+        ],
+    );
+    assert_lacks(&response, "Gurka");
+
+    for uri in [
+        "/foods/list",
+        "/foods/list?offset=abc",
+        "/foods/list?offset=-1",
+        "/foods/list?offset=99999999999999999999",
+    ] {
+        let response = get(app(&db), uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_fragment(&response);
+        assert_contains(&response, &foods_list_head("All 2 foods, A–Ö"));
+    }
+
+    let response = get(app(&db), "/foods/list?q=zzz").await;
+
+    assert_contains(
+        &response,
+        r#"<p class="empty-results">No foods match “zzz”.</p>"#,
+    );
+}
+
+#[tokio::test]
+async fn foods_search_counts_and_more_links_use_all_matches() {
+    let db = database().await;
+    insert_numbered_foods(&db, 230).await;
+    insert_food(&db, "Gurka", [12.0, 0.6, 2.0, 0.1]).await;
+
+    let response = get(app(&db), "/foods?q=mat+00").await;
+
+    // "00" is too short to search for, so every "Mat" food matches.
+    assert_eq!(food_rows(&response), 100);
+    assert_contains(&response, &foods_list_head("230 foods"));
+    assert_contains(&response, "<p>231 foods</p>");
+    assert_contains(
+        &response,
+        &more_item(
+            "/foods?q=mat+00&shown=200",
+            "/foods/list?q=mat+00&offset=100",
+            100,
+            "230 foods",
+        ),
+    );
+
+    let response = get(app(&db), "/foods/list?q=mat+00&offset=200").await;
+
+    assert_eq!(food_rows(&response), 30);
+    assert_lacks(&response, "more-button");
+
+    let response = get(app(&db), "/foods?q=mat&shown=200").await;
+
+    assert_eq!(food_rows(&response), 200);
+    assert_contains(
+        &response,
+        &more_item(
+            "/foods?q=mat&shown=300",
+            "/foods/list?q=mat&offset=200",
+            30,
+            "230 foods",
+        ),
+    );
+}
+
+#[tokio::test]
+async fn foods_page_with_an_unreadable_query_lists_every_food() {
+    let db = database().await;
+    insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+    insert_food(&db, "Gurka", [12.0, 0.6, 2.0, 0.1]).await;
+
+    for uri in ["/foods?q=tomat&q=gurka", "/foods/list?q=tomat&q=gurka"] {
+        let response = get(app(&db), uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_contains(&response, &foods_list_head("All 2 foods, A–Ö"));
+    }
+}

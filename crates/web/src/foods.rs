@@ -1,15 +1,18 @@
-//! The food page: a food's names and nutrients, and its units with forms to
-//! add, change and delete them (ADR 0011). Plain forms, so the page works
+//! The foods page, which lists and searches every food, and the food page:
+//! a food's names and nutrients, and its units with forms to add, change
+//! and delete them (ADR 0011). Plain links and forms, so both pages work
 //! without JavaScript.
+
+use std::collections::HashMap;
 
 use askama::Template;
 use axum::Form;
-use axum::extract::rejection::FormRejection;
-use axum::extract::{Path, State};
+use axum::extract::rejection::{FormRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_db::StoredFood;
-use recipe_domain::food::FoodId;
+use recipe_domain::food::{Food, FoodId, search_words};
 use recipe_domain::recipe::Grams;
 use recipe_domain::unit::{FoodUnit, FoodUnitId, UnitName, UnitNameError};
 use serde::Deserialize;
@@ -28,6 +31,248 @@ pub(crate) fn parse_food_id(id: &str) -> Result<FoodId, AppError> {
 /// Parses the unit id in a unit URL, see [`parse_url_id`].
 fn parse_unit_id(id: &str) -> Result<FoodUnitId, AppError> {
     parse_url_id(id).map(FoodUnitId::new)
+}
+
+/// How many foods the foods page shows at a time.
+const PAGE_SIZE: usize = 100;
+
+/// The query of `/foods` and `/foods/list`. The fields are strings, so that
+/// a malformed number falls back to its default instead of rejecting the
+/// request.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ListQuery {
+    q: String,
+    shown: String,
+    offset: String,
+}
+
+impl ListQuery {
+    /// The query, or an empty query if it can't be read, such as one with a
+    /// repeated field.
+    fn read(query: Result<Query<Self>, QueryRejection>) -> Self {
+        query.map_or_default(|Query(query)| query)
+    }
+
+    /// How many foods to show from the start of the list: `shown`, or 100
+    /// when it is missing, not a number or 0.
+    fn shown(&self) -> usize {
+        match self.shown.parse() {
+            Ok(shown) if shown > 0 => shown,
+            _ => PAGE_SIZE,
+        }
+    }
+
+    /// Where the next foods for "Show more" start, if `offset` is a number.
+    fn offset(&self) -> Option<usize> {
+        self.offset.parse().ok()
+    }
+}
+
+/// Every food that matches a query, before the shown slice is taken.
+struct Matches {
+    foods: Vec<Food>,
+    /// Whether the query has a word to search for. Without one, every food
+    /// is listed A–Ö.
+    searched: bool,
+}
+
+impl Matches {
+    /// The ranked matches of `q`, or every food A–Ö when `q` has no word of
+    /// at least 3 characters (see [`search_words`]). Removed foods are left
+    /// out.
+    async fn find(state: &AppState, q: &str) -> Result<Self, AppError> {
+        if search_words(q).is_empty() {
+            Ok(Self {
+                foods: recipe_db::list_foods(&state.db).await?,
+                searched: false,
+            })
+        } else {
+            Ok(Self {
+                foods: recipe_db::search_foods(&state.db, q, usize::MAX).await?,
+                searched: true,
+            })
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "foods/index.html")]
+struct Index {
+    q: String,
+    /// The number of foods, as "2,606 foods".
+    all: String,
+    list: List,
+}
+
+/// The list: the count and column labels, the shown rows and "Show more",
+/// or a message when nothing matches.
+#[derive(Template)]
+#[template(path = "foods/list.html")]
+struct List {
+    q: String,
+    searched: bool,
+    /// The count above the rows, as "All 2,606 foods, A–Ö" or "48 foods".
+    label: String,
+    rows: Rows,
+}
+
+impl List {
+    fn new(query: &ListQuery, matches: &Matches, recipes: &HashMap<FoodId, u32>) -> Self {
+        let count = foods_text(matches.foods.len());
+        Self {
+            q: query.q.clone(),
+            searched: matches.searched,
+            label: if matches.searched {
+                count
+            } else {
+                format!("All {count}, A–Ö")
+            },
+            rows: Rows::new(&matches.foods, 0, query.shown(), &query.q, recipes),
+        }
+    }
+}
+
+/// Some rows of the list, and "Show more" if more foods follow them.
+#[derive(Template)]
+#[template(path = "foods/rows.html")]
+struct Rows {
+    rows: Vec<Row>,
+    more: Option<More>,
+}
+
+impl Rows {
+    /// The rows from `start` up to `end` of `foods`, which may be past the
+    /// end. A `start` past the end gives no rows.
+    fn new(
+        foods: &[Food],
+        start: usize,
+        end: usize,
+        q: &str,
+        recipes: &HashMap<FoodId, u32>,
+    ) -> Self {
+        let total = foods.len();
+        let end = end.min(total);
+        let rows = foods
+            .get(start..end)
+            .unwrap_or_default()
+            .iter()
+            .map(|food| Row::new(food, recipes))
+            .collect();
+        let more = (end < total).then(|| More {
+            count: PAGE_SIZE.min(total - end),
+            total: foods_text(total),
+            href: list_url("/foods", q, ("shown", end + PAGE_SIZE)),
+            fragment: list_url("/foods/list", q, ("offset", end)),
+        });
+        Self { rows, more }
+    }
+}
+
+/// A food in the list, with its values per 100 g.
+struct Row {
+    id: i64,
+    name: String,
+    /// The number of recipes that use the food, 0 for none.
+    recipes: u32,
+    kcal: String,
+    protein: String,
+}
+
+impl Row {
+    fn new(food: &Food, recipes: &HashMap<FoodId, u32>) -> Self {
+        Self {
+            id: food.id.get(),
+            name: food.name.clone(),
+            recipes: recipes.get(&food.id).copied().unwrap_or(0),
+            kcal: format_kcal(food.nutrients.kcal()),
+            protein: format_grams(food.nutrients.protein_g()),
+        }
+    }
+}
+
+/// "Show N more of M foods": a link to the page with more foods shown, and
+/// the URL of the next rows for htmx.
+struct More {
+    count: usize,
+    total: String,
+    href: String,
+    fragment: String,
+}
+
+/// `path` with the query `q`, left out when empty, and one more parameter.
+fn list_url(path: &str, q: &str, (key, value): (&str, usize)) -> String {
+    let value = value.to_string();
+    let mut params = Vec::new();
+    if !q.is_empty() {
+        params.push(("q", q));
+    }
+    params.push((key, &value));
+    let query = serde_urlencoded::to_string(params).expect("string pairs always encode");
+    format!("{path}?{query}")
+}
+
+/// A number of foods, with thousands separated by commas: "1 food",
+/// "2,606 foods".
+fn foods_text(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    let noun = if count == 1 { "food" } else { "foods" };
+    format!("{text} {noun}")
+}
+
+/// `GET /foods?q=…&shown=…`: the search field and the list, the first
+/// `shown` foods (100 by default) of the matches of `q`, or of every food
+/// A–Ö when `q` has nothing to search for.
+pub async fn index(
+    State(state): State<AppState>,
+    query: Result<Query<ListQuery>, QueryRejection>,
+) -> Result<Html<String>, AppError> {
+    let query = ListQuery::read(query);
+    let matches = Matches::find(&state, &query.q).await?;
+    let all = if matches.searched {
+        recipe_db::list_foods(&state.db).await?.len()
+    } else {
+        matches.foods.len()
+    };
+    let recipes = recipe_db::count_recipes_by_food(&state.db).await?;
+    let page = Index {
+        q: query.q.clone(),
+        all: foods_text(all),
+        list: List::new(&query, &matches, &recipes),
+    };
+    Ok(Html(page.render()?))
+}
+
+/// `GET /foods/list?q=…&shown=…`: the list for the live search, as on
+/// [`index`]. With `offset=N` it is only the 100 rows from `N` and the next
+/// "Show more", for "Show more" to replace itself with; an offset past the
+/// end gives nothing.
+pub async fn list(
+    State(state): State<AppState>,
+    query: Result<Query<ListQuery>, QueryRejection>,
+) -> Result<Html<String>, AppError> {
+    let query = ListQuery::read(query);
+    let matches = Matches::find(&state, &query.q).await?;
+    let recipes = recipe_db::count_recipes_by_food(&state.db).await?;
+    let html = match query.offset() {
+        Some(offset) => Rows::new(
+            &matches.foods,
+            offset,
+            offset.saturating_add(PAGE_SIZE),
+            &query.q,
+            &recipes,
+        )
+        .render()?,
+        None => List::new(&query, &matches, &recipes).render()?,
+    };
+    Ok(Html(html))
 }
 
 #[derive(Template)]
@@ -266,4 +511,27 @@ pub async fn delete_unit(
         .await
         .map_err(not_found_if_unknown)?;
     Ok(redirect(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn foods_text_separates_thousands_with_commas() {
+        assert_eq!(foods_text(0), "0 foods");
+        assert_eq!(foods_text(1), "1 food");
+        assert_eq!(foods_text(999), "999 foods");
+        assert_eq!(foods_text(2_606), "2,606 foods");
+        assert_eq!(foods_text(1_234_567), "1,234,567 foods");
+    }
+
+    #[test]
+    fn list_url_leaves_out_an_empty_query_and_encodes_it() {
+        assert_eq!(list_url("/foods", "", ("shown", 200)), "/foods?shown=200");
+        assert_eq!(
+            list_url("/foods/list", "röd lök&", ("offset", 100)),
+            "/foods/list?q=r%C3%B6d+l%C3%B6k%26&offset=100"
+        );
+    }
 }

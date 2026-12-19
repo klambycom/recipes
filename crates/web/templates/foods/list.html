@@ -1,0 +1,12 @@
+{% if rows.rows.is_empty() %}
+{% if searched %}
+<p class="empty-results">No foods match “{{ q }}”.</p>
+{% else %}
+<p class="empty-results">There are no foods yet.</p>
+{% endif %}
+{% else %}
+<div class="pick-head"><span>{{ label }} · per 100 g</span><span class="num">kcal</span><span class="num">protein</span></div>
+<ul class="pick-list">
+  {{ rows|safe }}
+</ul>
+{% endif %}

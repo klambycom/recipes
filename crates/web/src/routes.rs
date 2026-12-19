@@ -87,6 +87,8 @@ pub fn router(state: AppState) -> Router {
             "/recipes/{id}/ingredients/{position}/preview",
             get(ingredients::preview),
         )
+        .route("/foods", get(foods::index))
+        .route("/foods/list", get(foods::list))
         .route("/foods/{id}", get(foods::show))
         .route("/foods/{id}/units", post(foods::add_unit))
         .route("/foods/{id}/units/{unit_id}", post(foods::update_unit))

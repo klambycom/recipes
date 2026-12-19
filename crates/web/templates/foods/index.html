@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Foods – Recipe app{% endblock %}
+
+{% block content %}
+<div class="foods-head">
+  <h1>Foods</h1>
+  <p>{{ all }}</p>
+</div>
+{#- Without JavaScript the form is a plain search; with htmx the field
+    fetches the list as you type. #}
+<form class="foods-search" method="get" action="/foods">
+  <input id="food-q" type="search" name="q" value="{{ q }}" placeholder="Search foods, in Swedish or English" aria-label="Search foods" autocomplete="off" hx-get="/foods/list" hx-trigger="input changed delay:300ms, search" hx-target="#food-list">
+</form>
+<div class="food-split">
+  <div id="food-list">
+    {{ list|safe }}
+  </div>
+</div>
+{% endblock %}
