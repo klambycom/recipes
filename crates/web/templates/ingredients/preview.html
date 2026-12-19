@@ -1,0 +1,7 @@
+<p id="amount-preview-{{ position }}" class="amount-preview">
+  {%- if let Some((grams, kcal, protein)) = preview.figures -%}
+  = <strong>{{ grams }} g</strong> · {{ kcal }} kcal · {{ protein }} g protein
+  {%- endif -%}
+  {%- if let Some(food_id) = preview.food_id %} <a href="/foods/{{ food_id }}">Units for this food</a>
+  {%- endif -%}
+</p>

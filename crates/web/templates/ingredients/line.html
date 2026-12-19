@@ -1,0 +1,11 @@
+<li id="match-line-{{ line.position }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <a href="/recipes/{{ id }}/ingredients?line={{ line.position }}" hx-get="/recipes/{{ id }}/ingredients/{{ line.position }}/edit" hx-target="#match-panel" hx-push-url="/recipes/{{ id }}/ingredients?line={{ line.position }}" hx-status:4xx="push:false"{% if line.position == selected %} aria-current="true"{% endif %}>
+    {%- if let Some(food) = line.food %}
+    <span class="match-status">{% include "icons/matched.html" %}<span class="visually-hidden">Matched</span></span>
+    <span class="match-line-text">{{ line.text }}<small>{{ food }}</small></span>
+    {%- else %}
+    <span class="match-status">{% include "icons/unmatched.html" %}<span class="visually-hidden">Not matched</span></span>
+    <span class="match-line-text">{{ line.text }}<small>Not matched</small></span>
+    {%- endif %}
+  </a>
+</li>

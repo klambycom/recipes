@@ -4,9 +4,10 @@
 {% endif %}
 {% else %}
 <fieldset hx-target:inherited="#food-amount-{{ position }}"{% if let Some(described_by) = results.described_by %} aria-describedby="{{ described_by }}"{% endif %}>
-  <legend>Food</legend>
+  <legend class="visually-hidden">Food</legend>
+  <div class="match-results-head" aria-hidden="true"><span></span><span>{{ results.foods.len() }} {% if results.foods.len() == 1 %}food{% else %}foods{% endif %} · per 100 g</span><span class="num">kcal</span><span class="num">protein</span></div>
   {% for food in results.foods %}
-  <label><input type="radio" hx-get="/recipes/{{ id }}/ingredients/{{ position }}/amount?food_id={{ food.id }}" name="food_id" value="{{ food.id }}"{% if food.checked %} checked{% endif %}> {{ food.name }} <small>{{ food.kcal }} kcal · {{ food.protein }} g protein per 100 g</small></label>
+  <label><input type="radio" form="match-form-{{ position }}" hx-get="/recipes/{{ id }}/ingredients/{{ position }}/amount?food_id={{ food.id }}" name="food_id" value="{{ food.id }}"{% if food.checked %} checked{% endif %}><span class="name">{{ food.name }}</span><span class="num">{{ food.kcal }}</span><span class="num">{{ food.protein }} g</span></label>
   {% endfor %}
 </fieldset>
 {% endif %}
