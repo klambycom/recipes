@@ -124,6 +124,9 @@
     // An error page has no food: the sheet, the list and the form stay.
     const body = element.querySelector(":scope > [data-food]");
     if (!body) return;
+    // The panel scrolls on its own, and keeps its scroll position when its
+    // content is swapped: start a new food at its name.
+    element.scrollTop = 0;
     const food = body.dataset.food;
     // `open` only shows on phones; on desktop the panel is always there.
     element.classList.add("open");
