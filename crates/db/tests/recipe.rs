@@ -2,12 +2,14 @@
 //! and read back, with the unchecked query functions: `just prepare`
 //! doesn't cover test code.
 
+use std::collections::HashMap;
+
 use jiff::Timestamp;
 use recipe_db::{
-    Error, ImageInfo, InvalidFood, InvalidRecipe, ListedRecipe, SqlitePool, StoredRecipe,
-    archive_recipe, create_recipe, get_recipe, list_archived_recipes, list_recipes,
-    normalize_ingredient_text, restore_recipe, set_ingredient_food, set_recipe_image,
-    update_recipe,
+    Error, ImageInfo, InvalidFood, InvalidRecipe, ListedRecipe, RecipeRef, SqlitePool,
+    StoredRecipe, archive_recipe, count_recipes_by_food, create_recipe, get_recipe,
+    list_archived_recipes, list_recipes, list_recipes_using_food, normalize_ingredient_text,
+    restore_recipe, set_ingredient_food, set_recipe_image, update_recipe,
 };
 use recipe_domain::food::{Food, FoodId, FoodSource, Nutrients};
 use recipe_domain::recipe::{
@@ -1610,4 +1612,165 @@ async fn archived_recipe_can_be_matched_and_stays_archived() {
     assert_eq!(stored.archived_at, Some(old()));
     assert!(stored.updated_at > old());
     assert_eq!(listed(&pool).await, []);
+}
+
+#[sqlx::test]
+async fn counts_distinct_recipes_per_food_without_archived_ones() {
+    let pool = pool().await;
+    let milk = insert_food(&pool, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let flour = insert_food(&pool, "Vetemjöl", [340.0, 10.0, 70.0, 1.5]).await;
+    let salt = insert_food(&pool, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    insert_food(&pool, "Vatten", [0.0, 0.0, 0.0, 0.0]).await;
+
+    create_recipe(
+        &pool,
+        &draft(
+            "Pannkakor",
+            vec![
+                ingredient(None, "6 dl mjölk", Some((&milk, 600.0))),
+                ingredient(Some("Till stekning"), "1 dl mjölk", Some((&milk, 100.0))),
+                ingredient(None, "2,5 dl vetemjöl", Some((&flour, 150.0))),
+                ingredient(None, "salt", None),
+            ],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    create_recipe(
+        &pool,
+        &draft(
+            "Bröd",
+            vec![ingredient(None, "1 l vetemjöl", Some((&flour, 600.0)))],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    let archived = create_recipe(
+        &pool,
+        &draft(
+            "Gammal gröt",
+            vec![
+                ingredient(None, "5 dl mjölk", Some((&milk, 500.0))),
+                ingredient(None, "1 krm salt", Some((&salt, 1.0))),
+            ],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+
+    let counts = count_recipes_by_food(&pool).await.unwrap();
+
+    assert_eq!(
+        counts,
+        HashMap::from([(milk.id, 1), (flour.id, 2)]),
+        "salt is only in an archived recipe, and water in none"
+    );
+}
+
+#[sqlx::test]
+async fn counts_nothing_without_recipes() {
+    let pool = pool().await;
+    insert_food(&pool, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+
+    assert_eq!(count_recipes_by_food(&pool).await.unwrap(), HashMap::new());
+}
+
+#[sqlx::test]
+async fn lists_the_recipes_using_a_food_once_each_sorted_by_name() {
+    let pool = pool().await;
+    let milk = insert_food(&pool, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let flour = insert_food(&pool, "Vetemjöl", [340.0, 10.0, 70.0, 1.5]).await;
+
+    let pancakes = create_recipe(
+        &pool,
+        &draft(
+            "pannkakor",
+            vec![
+                ingredient(None, "6 dl mjölk", Some((&milk, 600.0))),
+                ingredient(None, "1 dl mjölk", Some((&milk, 100.0))),
+            ],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    let sauce = create_recipe(
+        &pool,
+        &draft(
+            "Ölsås",
+            vec![ingredient(None, "2 dl mjölk", Some((&milk, 200.0)))],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    let porridge = create_recipe(
+        &pool,
+        &draft(
+            "Gröt",
+            vec![ingredient(None, "5 dl mjölk", Some((&milk, 500.0)))],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    create_recipe(
+        &pool,
+        &draft(
+            "Bröd",
+            vec![ingredient(None, "1 l vetemjöl", Some((&flour, 600.0)))],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    let archived = create_recipe(
+        &pool,
+        &draft(
+            "Arkiverad gröt",
+            vec![ingredient(None, "5 dl mjölk", Some((&milk, 500.0)))],
+            Vec::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    archive_recipe(&pool, archived).await.unwrap();
+
+    let recipes = list_recipes_using_food(&pool, milk.id).await.unwrap();
+
+    assert_eq!(
+        recipes,
+        [
+            RecipeRef {
+                id: porridge,
+                name: RecipeName::new("Gröt").unwrap(),
+            },
+            RecipeRef {
+                id: pancakes,
+                name: RecipeName::new("pannkakor").unwrap(),
+            },
+            RecipeRef {
+                id: sauce,
+                name: RecipeName::new("Ölsås").unwrap(),
+            },
+        ]
+    );
+}
+
+#[sqlx::test]
+async fn lists_no_recipes_for_an_unused_or_unknown_food() {
+    let pool = pool().await;
+    let water = insert_food(&pool, "Vatten", [0.0, 0.0, 0.0, 0.0]).await;
+
+    assert_eq!(list_recipes_using_food(&pool, water.id).await.unwrap(), []);
+    assert_eq!(
+        list_recipes_using_food(&pool, FoodId::new(999))
+            .await
+            .unwrap(),
+        []
+    );
 }

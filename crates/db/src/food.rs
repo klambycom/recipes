@@ -1,8 +1,9 @@
-//! Reading a food by id, and searching foods by name through the FTS5
-//! trigram index `food_search`.
+//! Reading a food by id, listing foods, reading a source's version, and
+//! searching foods by name through the FTS5 trigram index `food_search`.
 
 use recipe_domain::food::{
     Food, FoodId, FoodSource, InvalidNutrients, Nutrients, UnknownFoodSource, rank, search_words,
+    sort_by_name,
 };
 use sqlx::SqlitePool;
 
@@ -60,11 +61,38 @@ pub async fn search_foods(
     Ok(rank(foods, &words, limit))
 }
 
-/// A food and whether it is removed from its source.
+/// Lists every food that isn't removed, sorted by name in Swedish order
+/// with [`sort_by_name`].
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails, and [`Error::InvalidFood`]
+/// if a stored food has an unknown source or invalid nutrients.
+pub async fn list_foods(pool: &SqlitePool) -> Result<Vec<Food>, Error> {
+    let rows = sqlx::query_as!(
+        FoodRow,
+        r#"SELECT id, source, name, name_en, kcal, protein_g, carbs_g, fat_g
+           FROM food WHERE removed_at IS NULL"#
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut foods = rows
+        .into_iter()
+        .map(FoodRow::into_food)
+        .collect::<Result<Vec<_>, Error>>()?;
+    sort_by_name(&mut foods);
+    Ok(foods)
+}
+
+/// A food, its id in its source and whether it is removed from its source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredFood {
     /// The food with its latest values.
     pub food: Food,
+    /// The food's id in its source, for example Livsmedelsverket's food
+    /// number.
+    pub source_id: String,
     /// Whether the food is missing from its source's latest version, so it
     /// isn't offered in search any more.
     pub removed: bool,
@@ -80,7 +108,7 @@ pub struct StoredFood {
 pub async fn get_food(pool: &SqlitePool, id: FoodId) -> Result<Option<StoredFood>, Error> {
     let food_id = id.get();
     let Some(row) = sqlx::query!(
-        r#"SELECT id, source, name, name_en, kcal, protein_g, carbs_g, fat_g,
+        r#"SELECT id, source, source_id, name, name_en, kcal, protein_g, carbs_g, fat_g,
                   removed_at IS NOT NULL AS "removed!: bool"
            FROM food WHERE id = ?"#,
         food_id
@@ -104,8 +132,27 @@ pub async fn get_food(pool: &SqlitePool, id: FoodId) -> Result<Option<StoredFood
     .into_food()?;
     Ok(Some(StoredFood {
         food,
+        source_id: row.source_id,
         removed: row.removed,
     }))
+}
+
+/// Reads the version of `source` that was last loaded, for example
+/// Livsmedelsverket's dataset version. Returns `None` if the source was
+/// never loaded.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails.
+pub async fn get_food_source_version(
+    pool: &SqlitePool,
+    source: FoodSource,
+) -> Result<Option<String>, Error> {
+    let source = source.as_str();
+    let version = sqlx::query_scalar!("SELECT version FROM food_source WHERE source = ?", source)
+        .fetch_optional(pool)
+        .await?;
+    Ok(version)
 }
 
 /// The columns of a stored food.

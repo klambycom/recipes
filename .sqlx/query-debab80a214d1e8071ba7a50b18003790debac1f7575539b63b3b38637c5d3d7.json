@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id, r.name\n           FROM recipe r\n           WHERE r.archived_at IS NULL\n             AND EXISTS (SELECT 1 FROM recipe_ingredient i\n                         WHERE i.recipe_id = r.id AND i.food_id = ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recipe",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "debab80a214d1e8071ba7a50b18003790debac1f7575539b63b3b38637c5d3d7"
+}
