@@ -461,7 +461,7 @@ pub async fn index(
     let query = ListQuery::read(query);
     let matches = Matches::find(&state, &query.q).await?;
     let all = if matches.searched {
-        recipe_db::list_foods(&state.db).await?.len()
+        recipe_db::count_foods(&state.db).await?
     } else {
         matches.foods.len()
     };

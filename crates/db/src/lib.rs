@@ -20,7 +20,8 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub use food::{
-    InvalidFood, StoredFood, get_food, get_food_source_version, list_foods, search_foods,
+    InvalidFood, StoredFood, count_foods, get_food, get_food_source_version, list_foods,
+    search_foods,
 };
 pub use image::{ImageInfo, StoredImage, get_recipe_image, remove_recipe_image, set_recipe_image};
 pub use livsmedelsverket::{

@@ -85,6 +85,19 @@ pub async fn list_foods(pool: &SqlitePool) -> Result<Vec<Food>, Error> {
     Ok(foods)
 }
 
+/// Counts the foods that aren't removed, the foods [`list_foods`] lists,
+/// without reading them.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails.
+pub async fn count_foods(pool: &SqlitePool) -> Result<usize, Error> {
+    let count = sqlx::query_scalar!("SELECT COUNT(*) AS count FROM food WHERE removed_at IS NULL")
+        .fetch_one(pool)
+        .await?;
+    Ok(usize::try_from(count).unwrap_or(usize::MAX))
+}
+
 /// A food, its id in its source and whether it is removed from its source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredFood {

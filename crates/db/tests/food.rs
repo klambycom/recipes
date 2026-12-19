@@ -1,8 +1,10 @@
-//! Tests of `list_foods` and `get_food_source_version`. Foods are inserted
-//! and changed with the unchecked query functions: `just prepare` doesn't
-//! cover test code.
+//! Tests of `list_foods`, `count_foods` and `get_food_source_version`.
+//! Foods are inserted and changed with the unchecked query functions:
+//! `just prepare` doesn't cover test code.
 
-use recipe_db::{SqlitePool, get_food, get_food_source_version, list_foods, sync_livsmedelsverket};
+use recipe_db::{
+    SqlitePool, count_foods, get_food, get_food_source_version, list_foods, sync_livsmedelsverket,
+};
 use recipe_domain::food::{Food, FoodId, FoodSource};
 
 const HEADER: &str = "number,name,name_en,kcal,protein_g,carbs_g,fat_g,version\n";
@@ -109,6 +111,21 @@ async fn list_foods_is_empty_without_foods() {
     let pool = pool().await;
 
     assert_eq!(list_foods(&pool).await.unwrap(), Vec::<Food>::new());
+
+    pool.close().await;
+}
+
+#[sqlx::test]
+async fn count_foods_leaves_out_removed_foods() {
+    let pool = pool().await;
+    assert_eq!(count_foods(&pool).await.unwrap(), 0);
+
+    insert(&pool, "Mjölk").await;
+    insert(&pool, "Ost").await;
+    let removed = insert(&pool, "Vatten").await;
+    remove(&pool, removed).await;
+
+    assert_eq!(count_foods(&pool).await.unwrap(), 2);
 
     pool.close().await;
 }
