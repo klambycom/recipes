@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.food_id AS \"food_id!\", COUNT(DISTINCT i.recipe_id) AS \"recipes!: i64\"\n           FROM recipe_ingredient i JOIN recipe r ON r.id = i.recipe_id\n           WHERE r.archived_at IS NULL AND i.food_id IS NOT NULL\n           GROUP BY i.food_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "food_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recipe_ingredient",
+            "name": "food_id"
+          }
+        }
+      },
+      {
+        "name": "recipes!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "0943000b2338447125594b42e19ea685a072c3dcc9594a8688253d85f248d16e"
+}

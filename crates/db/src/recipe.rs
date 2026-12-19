@@ -362,6 +362,80 @@ fn listed_recipe(row: ListRow, lines: Vec<ListLine>) -> Result<ListedRecipe, Err
     })
 }
 
+/// A recipe's id and name, for linking to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipeRef {
+    /// The recipe's internal id.
+    pub id: RecipeId,
+    /// The recipe's name.
+    pub name: RecipeName,
+}
+
+/// Counts, for every food, the recipes that aren't archived and have at
+/// least one ingredient matched to it. A recipe that uses a food on several
+/// lines counts once. Foods in no such recipe are left out.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails.
+pub async fn count_recipes_by_food(pool: &SqlitePool) -> Result<HashMap<FoodId, u32>, Error> {
+    let rows = sqlx::query!(
+        r#"SELECT i.food_id AS "food_id!", COUNT(DISTINCT i.recipe_id) AS "recipes!: i64"
+           FROM recipe_ingredient i JOIN recipe r ON r.id = i.recipe_id
+           WHERE r.archived_at IS NULL AND i.food_id IS NOT NULL
+           GROUP BY i.food_id"#
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let recipes = u32::try_from(row.recipes).unwrap_or(u32::MAX);
+            (FoodId::new(row.food_id), recipes)
+        })
+        .collect())
+}
+
+/// Lists the recipes that aren't archived and have at least one ingredient
+/// matched to `food`, each once, sorted by name without case, then by id, as
+/// [`list_recipes`] sorts.
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidRecipe`] if a recipe's name is invalid, and
+/// [`Error::Query`] if the query fails.
+pub async fn list_recipes_using_food(
+    pool: &SqlitePool,
+    food: FoodId,
+) -> Result<Vec<RecipeRef>, Error> {
+    let food_id = food.get();
+    let rows = sqlx::query!(
+        r#"SELECT r.id, r.name
+           FROM recipe r
+           WHERE r.archived_at IS NULL
+             AND EXISTS (SELECT 1 FROM recipe_ingredient i
+                         WHERE i.recipe_id = r.id AND i.food_id = ?)"#,
+        food_id
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut recipes = rows
+        .into_iter()
+        .map(|row| {
+            let id = RecipeId::new(row.id);
+            let name = RecipeName::new(&row.name).map_err(|err| Error::InvalidRecipe {
+                id,
+                reason: err.into(),
+            })?;
+            Ok(RecipeRef { id, name })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    recipes.sort_by_cached_key(|recipe| (recipe.name.as_str().to_lowercase(), recipe.id.get()));
+    Ok(recipes)
+}
+
 /// Replaces a recipe's fields and its whole ingredient and step lists, and
 /// sets `updated_at`. An archived recipe can be updated and stays archived.
 ///

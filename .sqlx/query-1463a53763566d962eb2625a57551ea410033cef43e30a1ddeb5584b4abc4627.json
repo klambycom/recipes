@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, source, name, name_en, kcal, protein_g, carbs_g, fat_g,\n                  removed_at IS NOT NULL AS \"removed!: bool\"\n           FROM food WHERE id = ?",
+  "query": "SELECT id, source, name, name_en, kcal, protein_g, carbs_g, fat_g\n           FROM food WHERE removed_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -90,16 +90,10 @@
             "name": "fat_g"
           }
         }
-      },
-      {
-        "name": "removed!: bool",
-        "ordinal": 8,
-        "type_info": "Integer",
-        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       false,
@@ -109,9 +103,8 @@
       false,
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "fac9b884237e983ca63a7394e7f2b39329aa7e09c73f101f21a8591464e4dc4b"
+  "hash": "1463a53763566d962eb2625a57551ea410033cef43e30a1ddeb5584b4abc4627"
 }

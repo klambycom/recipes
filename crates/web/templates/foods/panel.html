@@ -1,0 +1,69 @@
+{#- The foods page's panel. `data-food` tells recipe.js which row to mark
+    after the panel is swapped in. #}
+<div class="food-panel-body" data-food="{{ id }}">
+  {#- The handle and the close button are only shown on phones, in a bar
+      that stays at the top while the sheet scrolls. #}
+  <div class="food-panel-top">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <button type="button" class="sheet-close" aria-label="Close">×</button>
+  </div>
+  <h2>{{ name }}</h2>
+  {% if let Some(name_en) = name_en %}
+  <p class="name-en" lang="en">{{ name_en }}</p>
+  {% endif %}
+  <ul class="recipe-facts">
+    <li><strong>{{ kcal }}</strong> kcal</li>
+    <li><strong>{{ protein }} g</strong> protein</li>
+    {% if let Some(density) = protein_per_100_kcal %}
+    <li><strong>{{ density }} g</strong> protein / 100 kcal</li>
+    {% endif %}
+  </ul>
+  {% if let Some(split) = split %}
+  <span class="energy-bar" role="img" aria-label="{{ split.label }}" title="{{ split.label }}"><span class="e-protein" style="width: {{ split.protein.width }}%"></span><span class="e-carbs" style="width: {{ split.carbs.width }}%"></span><span class="e-fat" style="width: {{ split.fat.width }}%"></span></span>
+  <div class="energy-split">
+    <span><i class="e-protein"></i>{{ split.protein.percent }} % protein</span>
+    <span><i class="e-carbs"></i>{{ split.carbs.percent }} % carbs</span>
+    <span><i class="e-fat"></i>{{ split.fat.percent }} % fat</span>
+  </div>
+  {% endif %}
+
+  <h3>Nutrients</h3>
+  <div class="overflow-auto">
+    <table class="nutrition">
+      <thead><tr><th></th><th>100 g</th>{% for unit in units %}<th>1 {{ unit.name }} ({{ unit.grams }} g)</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in nutrients %}
+        <tr><th scope="row">{{ row.label }}</th>{% for value in row.values %}<td>{{ value }} {{ row.unit }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Units</h3>
+  {% if units.is_empty() %}
+  <p class="food-panel-note">No units yet. g, hg and kg work for every food.</p>
+  <a href="/foods/{{ id }}">Add a unit</a>
+  {% else %}
+  <ul class="unit-chips">
+    {% for unit in units %}
+    <li>1 {{ unit.name }} <span>= {{ unit.grams }} g</span></li>
+    {% endfor %}
+  </ul>
+  <a href="/foods/{{ id }}">Edit units</a>
+  {% endif %}
+
+  <h3>In your recipes{% if !recipes.is_empty() %} <small>({{ recipes.len() }})</small>{% endif %}</h3>
+  {% if recipes.is_empty() %}
+  <p class="food-panel-note">Not used in any recipe.</p>
+  {% else %}
+  <ul class="plain">
+    {% for recipe in recipes %}
+    <li><a href="/recipes/{{ recipe.id }}">{{ recipe.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if let Some(credit) = credit %}
+  <p class="source">Source: <a href="{{ credit.source_url }}">{{ credit.source }}</a>, food no. {{ credit.number }}{% if let Some(version) = credit.version %}, version {{ version }}{% endif %} · <a href="{{ credit.licence_url }}">{{ credit.licence }}</a></p>
+  {% endif %}
+</div>

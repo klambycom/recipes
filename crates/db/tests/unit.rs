@@ -474,6 +474,7 @@ async fn get_food_reads_an_active_food() {
                 name_en: Some("Crushed tomatoes".to_owned()),
                 nutrients: Nutrients::new(24.0, 1.2, 3.5, 0.2).unwrap(),
             },
+            source_id: "1".to_owned(),
             removed: false,
         })
     );

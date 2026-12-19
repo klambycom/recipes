@@ -113,6 +113,56 @@ impl Nutrients {
     pub const fn fat_g(&self) -> f64 {
         self.fat_g
     }
+
+    /// How the energy from protein, carbs and fat is split, counting 4 kcal
+    /// per gram of protein and carbs and 9 per gram of fat. Each share is
+    /// of the sum of the three, not of [`Self::kcal`], so the shares add up
+    /// to 1. `None` when the sum is 0.
+    #[must_use]
+    pub fn energy_split(&self) -> Option<EnergySplit> {
+        let protein = self.protein_g * KCAL_PER_G_PROTEIN;
+        let carbs = self.carbs_g * KCAL_PER_G_CARBS;
+        let fat = self.fat_g * KCAL_PER_G_FAT;
+        let total = protein + carbs + fat;
+        if total == 0.0 {
+            return None;
+        }
+        Some(EnergySplit {
+            protein: protein / total,
+            carbs: carbs / total,
+            fat: fat / total,
+        })
+    }
+
+    /// Grams of protein per 100 kcal. `None` when [`Self::kcal`] is 0.
+    #[must_use]
+    pub fn protein_per_100_kcal(&self) -> Option<f64> {
+        if self.kcal == 0.0 {
+            return None;
+        }
+        Some(self.protein_g / self.kcal * 100.0)
+    }
+}
+
+/// Energy per gram of protein, in kcal.
+const KCAL_PER_G_PROTEIN: f64 = 4.0;
+
+/// Energy per gram of carbohydrates, in kcal.
+const KCAL_PER_G_CARBS: f64 = 4.0;
+
+/// Energy per gram of fat, in kcal.
+const KCAL_PER_G_FAT: f64 = 9.0;
+
+/// The shares of energy from protein, carbs and fat, each from 0 to 1, that
+/// add up to 1. See [`Nutrients::energy_split`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnergySplit {
+    /// The share from protein.
+    pub protein: f64,
+    /// The share from carbohydrates.
+    pub carbs: f64,
+    /// The share from fat.
+    pub fat: f64,
 }
 
 /// One of the values in [`Nutrients`].
@@ -194,6 +244,48 @@ pub struct Food {
     pub name_en: Option<String>,
     /// Energy and macronutrients per 100 g.
     pub nutrients: Nutrients,
+}
+
+/// Sorts foods by their Swedish name in Swedish alphabetical order.
+///
+/// Names are compared without case. `å`, `ä` and `ö` are letters of their
+/// own after `z`, in that order. Other accented letters sort as their base
+/// letter: `é` and `è` as `e`, so "Friséesallat" sorts with "Frisee…", not
+/// after "Frisz…". Names that are equal this way are ordered by their
+/// lowercased name, then by id.
+pub fn sort_by_name(foods: &mut [Food]) {
+    foods.sort_by_cached_key(|food| {
+        let name = food.name.to_lowercase();
+        (
+            name.chars().map(swedish_order).collect::<Vec<u32>>(),
+            name,
+            food.id.get(),
+        )
+    });
+}
+
+/// The sort key of a lowercase character in Swedish order.
+///
+/// Characters up to `z` keep their code point, `å`, `ä` and `ö` follow `z`,
+/// and other characters after `z` are moved up to make room for them.
+fn swedish_order(c: char) -> u32 {
+    const AFTER_Z: u32 = 'z' as u32 + 1;
+    let c = match c {
+        'å' => return AFTER_Z,
+        'ä' => return AFTER_Z + 1,
+        'ö' => return AFTER_Z + 2,
+        'à' | 'á' | 'â' | 'ã' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        c => c,
+    };
+    let code = u32::from(c);
+    if code < AFTER_Z { code } else { code + 3 }
 }
 
 /// The shortest word, in characters, that a search uses.
@@ -721,5 +813,148 @@ mod tests {
     fn rank_with_limit_zero_is_empty() {
         let foods = vec![food(1, "Mjölk", None)];
         assert_eq!(rank(foods, &search_words("mjölk"), 0), Vec::new());
+    }
+
+    fn sorted_names(names: &[&str]) -> Vec<String> {
+        let mut foods: Vec<Food> = names
+            .iter()
+            .zip(1..)
+            .map(|(name, id)| food(id, name, None))
+            .collect();
+        sort_by_name(&mut foods);
+        foods.into_iter().map(|food| food.name).collect()
+    }
+
+    #[test]
+    fn sort_by_name_puts_a_ring_a_umlaut_o_umlaut_after_z_in_that_order() {
+        assert_eq!(
+            sorted_names(&["Ört", "Ägg", "Ål", "Zucchini", "Ost", "Aubergine"]),
+            ["Aubergine", "Ost", "Zucchini", "Ål", "Ägg", "Ört"]
+        );
+        assert_eq!(
+            sorted_names(&["Blöt", "Blät", "Blåt", "Blzt"]),
+            ["Blzt", "Blåt", "Blät", "Blöt"]
+        );
+    }
+
+    #[test]
+    fn sort_by_name_ignores_case() {
+        assert_eq!(
+            sorted_names(&["ägg", "Banan", "ÅL", "apelsin", "Ört", "äpple"]),
+            ["apelsin", "Banan", "ÅL", "ägg", "äpple", "Ört"]
+        );
+    }
+
+    #[test]
+    fn sort_by_name_sorts_other_accented_letters_as_their_base_letter() {
+        assert_eq!(
+            sorted_names(&["Frisz", "Friséesallat", "Frisea", "Friseg"]),
+            ["Frisea", "Friséesallat", "Friseg", "Frisz"]
+        );
+        assert_eq!(
+            sorted_names(&["Crème fraiche", "Crema", "Cremf"]),
+            ["Crema", "Crème fraiche", "Cremf"]
+        );
+        assert_eq!(sorted_names(&["Müsli", "Mz", "Mt"]), ["Mt", "Müsli", "Mz"]);
+    }
+
+    #[test]
+    fn sort_by_name_breaks_ties_by_lowercased_name_then_id() {
+        let mut foods = vec![
+            food(3, "Ost", None),
+            food(4, "Ostë", None),
+            food(1, "OST", None),
+            food(2, "Oste", None),
+        ];
+        sort_by_name(&mut foods);
+        // "Oste" and "Ostë" have the same key; "oste" comes before "ostë" by
+        // code point. "Ost" and "OST" are equal without case, so the id
+        // decides.
+        assert_eq!(
+            foods.iter().map(|f| f.id.get()).collect::<Vec<_>>(),
+            [1, 3, 2, 4]
+        );
+    }
+
+    #[test]
+    fn sort_by_name_keeps_characters_after_z_after_o_umlaut() {
+        assert_eq!(sorted_names(&["A{", "Aö", "Az"]), ["Az", "Aö", "A{"]);
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "{actual} is not {expected}"
+        );
+    }
+
+    #[test]
+    fn energy_split_weighs_fat_at_nine_kcal_per_gram() {
+        // 10 g protein = 40 kcal, 20 g carbs = 80 kcal, 4 g fat = 36 kcal;
+        // 156 kcal in all. The stated kcal is not used.
+        let split = Nutrients::new(999.0, 10.0, 20.0, 4.0)
+            .unwrap()
+            .energy_split()
+            .unwrap();
+        assert_close(split.protein, 40.0 / 156.0);
+        assert_close(split.carbs, 80.0 / 156.0);
+        assert_close(split.fat, 36.0 / 156.0);
+        assert_close(split.protein + split.carbs + split.fat, 1.0);
+    }
+
+    #[test]
+    fn energy_split_with_only_fat_is_all_fat() {
+        let split = Nutrients::new(884.0, 0.0, 0.0, 100.0)
+            .unwrap()
+            .energy_split()
+            .unwrap();
+        assert_eq!(
+            split,
+            EnergySplit {
+                protein: 0.0,
+                carbs: 0.0,
+                fat: 1.0
+            }
+        );
+    }
+
+    #[test]
+    fn energy_split_is_none_when_the_sum_is_zero() {
+        assert_eq!(
+            Nutrients::new(0.0, 0.0, 0.0, 0.0).unwrap().energy_split(),
+            None
+        );
+        assert_eq!(
+            Nutrients::new(20.0, 0.0, 0.0, 0.0).unwrap().energy_split(),
+            None
+        );
+        assert_eq!(
+            Nutrients::new(0.0, -0.0, 0.0, -0.0).unwrap().energy_split(),
+            None
+        );
+    }
+
+    #[test]
+    fn protein_per_100_kcal_divides_by_the_stated_kcal() {
+        let n = Nutrients::new(200.0, 25.0, 0.0, 0.0).unwrap();
+        assert_close(n.protein_per_100_kcal().unwrap(), 12.5);
+        let n = Nutrients::new(50.0, 0.0, 12.0, 0.0).unwrap();
+        assert_eq!(n.protein_per_100_kcal(), Some(0.0));
+    }
+
+    #[test]
+    fn protein_per_100_kcal_is_none_when_kcal_is_zero() {
+        assert_eq!(
+            Nutrients::new(0.0, 5.0, 0.0, 0.0)
+                .unwrap()
+                .protein_per_100_kcal(),
+            None
+        );
+        assert_eq!(
+            Nutrients::new(-0.0, 0.0, 0.0, 0.0)
+                .unwrap()
+                .protein_per_100_kcal(),
+            None
+        );
     }
 }

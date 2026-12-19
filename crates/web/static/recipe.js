@@ -43,7 +43,7 @@
 })();
 
 // The matching page: fit the panel to the window on desktop, follow the line
-// loaded into it, and open and close it as a sheet on phones. htmx restores
+// loaded into it, and open it as a sheet on phones. htmx restores
 // Back and Forward by swapping the whole body without running this again, so
 // the listeners are on document and window, and the panel is looked up on
 // each call.
@@ -108,11 +108,46 @@
       body.querySelector('input[type="search"]')?.focus({ preventScroll: true });
     }
   });
+})();
 
-  document.addEventListener("click", (event) => {
-    const target = event.target;
-    if (target instanceof Element && target.closest(".match-close, .match-backdrop")) {
-      panel()?.classList.remove("open");
+// The foods page: when a food's panel is loaded, open it as a sheet on
+// phones, mark the food's row, and keep the food in the search form, so
+// live search and a plain search keep it picked. Delegated on document and
+// looked up on each call, like the matching page, for Back and Forward.
+(() => {
+  if (!document.getElementById("food-panel")) return;
+
+  document.addEventListener("htmx:after:swap", (event) => {
+    const element = document.getElementById("food-panel");
+    // Only a swap of the whole panel, not of the list or "Show more".
+    if (!element || event.detail?.ctx?.target !== element) return;
+    // An error page has no food: the sheet, the list and the form stay.
+    const body = element.querySelector(":scope > [data-food]");
+    if (!body) return;
+    // `open` only shows on phones; on desktop the panel is always there.
+    element.classList.add("open");
+    // The panel scrolls on its own, and keeps its scroll position when its
+    // content is swapped: start a new food at its name. After `open`: a
+    // closed sheet is hidden and ignores the scroll position.
+    element.scrollTop = 0;
+    const food = body.dataset.food;
+    const input = document.querySelector('.foods-search input[name="food"]');
+    if (input) input.value = food;
+    for (const row of document.querySelectorAll("#food-list [aria-current]")) {
+      row.removeAttribute("aria-current");
     }
+    document
+      .querySelector(`#food-list a[hx-get="/foods/${food}/panel"]`)
+      ?.setAttribute("aria-current", "true");
   });
 })();
+
+// Phone sheets: the close button or the backdrop closes any open sheet.
+// Each page's script opens its own. Delegated on document, so it still works
+// after htmx swaps the body on Back and Forward.
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (target instanceof Element && target.closest(".sheet-close, .sheet-backdrop")) {
+    for (const sheet of document.querySelectorAll(".sheet.open")) sheet.classList.remove("open");
+  }
+});

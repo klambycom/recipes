@@ -19,16 +19,19 @@ use recipe_domain::unit::{FoodUnitId, UnitName};
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
-pub use food::{InvalidFood, StoredFood, get_food, search_foods};
+pub use food::{
+    InvalidFood, StoredFood, count_foods, get_food, get_food_source_version, list_foods,
+    search_foods,
+};
 pub use image::{ImageInfo, StoredImage, get_recipe_image, remove_recipe_image, set_recipe_image};
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,
 };
 pub use recipe::{
-    InvalidRecipe, ListedRecipe, StoredRecipe, archive_recipe, create_recipe, get_recipe,
-    list_archived_recipes, list_recipes, normalize_ingredient_text, restore_recipe,
-    set_ingredient_food, update_recipe,
+    InvalidRecipe, ListedRecipe, RecipeRef, StoredRecipe, archive_recipe, count_recipes_by_food,
+    create_recipe, get_recipe, list_archived_recipes, list_recipes, list_recipes_using_food,
+    normalize_ingredient_text, restore_recipe, set_ingredient_food, update_recipe,
 };
 pub use sqlx::SqlitePool;
 pub use unit::{

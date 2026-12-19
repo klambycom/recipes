@@ -1064,30 +1064,31 @@ article.match-panel {
   color: var(--pico-del-color);
 }
 
-.match-sheet-handle,
-.match-close,
-.match-backdrop {
+.sheet-handle,
+.sheet-close,
+.sheet-backdrop {
   display: none;
 }
 
-/* Phones: the panel is a sheet from the bottom over a dimmed page, closed
-   until a line is opened. recipe.js toggles `open`. */
+/* Phones: a panel with `sheet` is a sheet from the bottom over a dimmed
+   page, closed until the page's script adds `open`. The backdrop follows
+   the sheet, and the handle and the close button are inside it. Each page
+   sets the sheet's height and overflow. */
 @media (width < 1024px) {
-  article.match-panel {
+  .sheet {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 10;
-    height: 88vh;
     border-radius: 1rem 1rem 0 0;
     background: var(--pico-background-color);
     box-shadow: 0 -8px 32px rgb(0 0 0 / 0.25);
   }
 
-  article.match-panel:not(.open) {
+  .sheet:not(.open) {
     display: none;
   }
 
-  .match-panel.open ~ .match-backdrop {
+  .sheet.open ~ .sheet-backdrop {
     display: block;
     position: fixed;
     inset: 0;
@@ -1095,11 +1096,7 @@ article.match-panel {
     background: rgb(0 0 0 / 0.35);
   }
 
-  .match-panel-top {
-    position: relative;
-  }
-
-  .match-sheet-handle {
+  .sheet-handle {
     display: block;
     width: 2.5rem;
     height: 0.3rem;
@@ -1108,7 +1105,7 @@ article.match-panel {
     background: var(--pico-muted-border-color);
   }
 
-  .match-close {
+  .sheet-close {
     display: grid;
     place-items: center;
     position: absolute;
@@ -1122,6 +1119,17 @@ article.match-panel {
     color: var(--pico-muted-color);
     font-size: 1.5rem;
     line-height: 1;
+  }
+}
+
+/* Phones: the match panel's sheet, with a fixed height for its flex body. */
+@media (width < 1024px) {
+  article.match-panel {
+    height: 88vh;
+  }
+
+  .match-panel-top {
+    position: relative;
   }
 
   .match-panel-eyebrow,
@@ -1193,6 +1201,363 @@ ul.food-units > li:last-child {
 
 ul.food-units .form-actions {
   margin-bottom: var(--pico-spacing);
+}
+
+/* The foods page: the title and the search across the full width, then
+   the list, and on desktop the picked food's panel beside it. */
+.foods-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--pico-spacing);
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.foods-head h1 {
+  margin: 0;
+}
+
+.foods-head p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.foods-search input#food-q {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.food-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--pico-spacing) * 2.5);
+  align-items: start;
+}
+
+/* The list: the name with its recipe badge, then kcal and protein per
+   100 g in their own columns, under a header with the count. The picked
+   food's row is raised. */
+.pick-head,
+.pick-list > li:not(.more) > a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3rem 3.75rem;
+  gap: calc(var(--pico-spacing) / 2);
+}
+
+.pick-head {
+  margin-bottom: 0.3rem;
+  padding: 0 0 0.3rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+.pick-head .num {
+  text-align: right;
+}
+
+ul.pick-list {
+  margin: 0;
+  padding: 0;
+}
+
+ul.pick-list > li {
+  list-style: none;
+  margin: 0 calc(var(--pico-spacing) / -2);
+}
+
+.pick-list > li:not(.more) > a {
+  --pico-color: inherit;
+  align-items: baseline;
+  padding: 0.45rem calc(var(--pico-spacing) / 2);
+  border-radius: var(--pico-border-radius);
+  color: inherit;
+  font-size: 0.925rem;
+  text-decoration: none;
+}
+
+.pick-list > li:not(.more) > a:hover {
+  background: color-mix(in srgb, var(--pico-muted-border-color) 50%, transparent);
+}
+
+.pick-list > li:not(.more) > a[aria-current] {
+  background: var(--pico-card-background-color);
+  box-shadow: inset 3px 0 0 var(--pico-primary-background), var(--pico-card-box-shadow);
+  font-weight: 600;
+}
+
+.pick-list .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  font-weight: normal;
+  color: var(--pico-muted-color);
+}
+
+.badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--pico-primary-background) 15%, transparent);
+  color: var(--pico-primary);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: 0.1rem;
+  white-space: nowrap;
+}
+
+/* "Show 100 more" is the list's last item, but a full-width button rather
+   than a row. */
+ul.pick-list > li.more {
+  margin: var(--pico-spacing) 0;
+}
+
+.more-button {
+  display: block;
+  width: 100%;
+}
+
+.empty-results {
+  padding: calc(var(--pico-spacing) * 2) 0;
+  text-align: center;
+  color: var(--pico-muted-color);
+}
+
+/* The panel: the names, the facts and the energy split, then the
+   nutrients, the units, the recipes and the source's credit. */
+article.food-panel {
+  --e-protein: #4f86d9;
+  --e-carbs: #e2a73c;
+  --e-fat: #d5654f;
+  margin: 0;
+}
+
+.food-panel h2 {
+  margin: 0 0 0.15rem;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.food-panel .name-en {
+  margin: 0 0 var(--pico-spacing);
+  color: var(--pico-muted-color);
+}
+
+.food-panel h3 {
+  margin: calc(var(--pico-spacing) * 1.25) 0 calc(var(--pico-spacing) / 2);
+  font-size: 0.95rem;
+}
+
+.food-panel h3 small {
+  color: var(--pico-muted-color);
+}
+
+.food-panel ul.recipe-facts {
+  margin-bottom: calc(var(--pico-spacing) * 0.75);
+}
+
+.energy-bar {
+  display: flex;
+  height: 0.6rem;
+  margin-bottom: 0.4rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--pico-muted-border-color);
+}
+
+.energy-bar > span {
+  display: block;
+  height: 100%;
+}
+
+.e-protein {
+  background: var(--e-protein);
+}
+
+.e-carbs {
+  background: var(--e-carbs);
+}
+
+.e-fat {
+  background: var(--e-fat);
+}
+
+.energy-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pico-spacing);
+  font-size: 0.8rem;
+  color: var(--pico-muted-color);
+}
+
+.energy-split i {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.3rem;
+  border-radius: 50%;
+}
+
+.food-panel table {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.food-panel th,
+.food-panel td {
+  padding: 0.35rem 0.5rem;
+}
+
+.food-panel td,
+.food-panel thead th:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.food-panel thead th {
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+ul.unit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+ul.unit-chips li {
+  list-style: none;
+  margin: 0;
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
+  font-size: 0.85rem;
+}
+
+ul.unit-chips li span {
+  color: var(--pico-muted-color);
+}
+
+.food-panel ul.unit-chips + a,
+.food-panel .food-panel-note + a {
+  font-size: 0.875rem;
+}
+
+.food-panel ul.plain {
+  margin: 0;
+  padding: 0;
+}
+
+.food-panel ul.plain li {
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--pico-muted-border-color) 60%, transparent);
+}
+
+.food-panel ul.plain li:last-child {
+  border-bottom: 0;
+}
+
+.food-panel-note,
+.food-panel-empty {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.food-panel-empty {
+  margin: 0;
+}
+
+.food-panel p.source {
+  margin: calc(var(--pico-spacing) * 1.25) 0 0;
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+.food-panel p.source a {
+  color: inherit;
+}
+
+/* Phones: the panel is a sheet that scrolls on its own, with room for the
+   close button beside the name. The handle and the close button sit in a
+   bar that reaches the sheet's edges and sticks to its top, so the button
+   stays in reach after scrolling down. */
+@media (width < 1024px) {
+  article.food-panel {
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+
+  .food-panel-top {
+    position: sticky;
+    top: calc(var(--pico-block-spacing-vertical) * -1);
+    z-index: 1;
+    margin: calc(var(--pico-block-spacing-vertical) * -1) calc(var(--pico-block-spacing-horizontal) * -1) 0;
+    padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal) 0;
+    background: var(--pico-background-color);
+  }
+
+  /* Once the sheet scrolls, a line and a soft shadow under the bar mark
+     where the content passes under it. Driven by the sheet's scroll
+     position; without support the bar has no shadow. */
+  @supports (animation-timeline: scroll()) {
+    .food-panel-top {
+      animation: food-panel-top-stuck linear both;
+      animation-timeline: scroll();
+      animation-range: 0 0.75rem;
+    }
+  }
+
+  /* The button reaches below the bar: the bar's background keeps it
+     legible over the content scrolling under it. Inherited, because Pico
+     sets `--pico-background-color` to the button color on buttons. */
+  .food-panel-top .sheet-close {
+    border-radius: 50%;
+    background: inherit;
+  }
+
+  .food-panel h2 {
+    padding-right: 2.25rem;
+  }
+}
+
+@keyframes food-panel-top-stuck {
+  from {
+    box-shadow: none;
+  }
+
+  to {
+    box-shadow:
+      0 1px 0 var(--pico-muted-border-color),
+      0 6px 8px -6px rgb(0 0 0 / 0.25);
+  }
+}
+
+/* Desktop: the panel sticks beside the list. It is never taller than the
+   window and scrolls on its own, so its bottom is always in reach. Its
+   scrolling isn't contained: in Chrome `overscroll-behavior: contain`
+   blocks scrolling the page over the panel even when its content fits. */
+@media (min-width: 1024px) {
+  .food-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    margin-top: calc(var(--pico-spacing) / 2);
+  }
+
+  article.food-panel {
+    position: sticky;
+    top: var(--pico-spacing);
+    max-height: calc(100vh - var(--pico-spacing) * 2);
+    overflow-y: auto;
+  }
 }
 
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
