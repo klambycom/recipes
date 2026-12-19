@@ -1,0 +1,37 @@
+<div class="match-panel-body" data-line="{{ position }}"{% if note.is_some() %} data-saved{% endif %}>
+  <div class="match-panel-top">
+    <p class="match-panel-eyebrow">Line {{ position + 1 }} of {{ count }}</p>
+    <h2>{{ text }}</h2>
+    <label for="food-search-{{ position }}" class="visually-hidden">Search foods</label>
+    <input id="food-search-{{ position }}" type="search" name="q" value="{{ q }}" autocomplete="off" hx-get="/recipes/{{ id }}/ingredients/{{ position }}/foods" hx-trigger="input changed delay:300ms, search" hx-target="#food-results-{{ position }}" hx-swap="innerHTML swapEmpty:true">
+  </div>
+  {#- The radios are outside the form, and belong to it with `form`. #}
+  <div id="food-results-{{ position }}" class="match-results">
+    {% include "ingredients/results.html" %}
+  </div>
+  <div class="match-panel-foot">
+    <form id="match-form-{{ position }}" hx-post="/recipes/{{ id }}/ingredients/{{ position }}" hx-target="#match-panel" hx-swap="innerHTML" hx-include="#food-search-{{ position }}">
+      <input type="hidden" name="text" value="{{ text }}">
+      <div id="food-amount-{{ position }}">
+        {% include "ingredients/amount.html" %}
+      </div>
+      {% if let Some(message) = food_error %}
+      <small id="food-error-{{ position }}" class="form-errors food-error">{{ message }}</small>
+      {% endif %}
+      {% if let Some(note) = note %}
+      <p class="match-note" role="status">{{ note }}</p>
+      {% endif %}
+      <div class="form-actions">
+        <button type="submit">Save</button>
+        {% if matched %}
+        <button type="button" class="secondary" hx-post="/recipes/{{ id }}/ingredients/{{ position }}/remove" hx-target="#match-panel" hx-swap="innerHTML">Remove match</button>
+        {% endif %}
+        {% if let Some(next) = next %}
+        <button type="button" class="secondary outline" hx-get="/recipes/{{ id }}/ingredients/{{ next }}/edit" hx-target="#match-panel" hx-push-url="/recipes/{{ id }}/ingredients?line={{ next }}" hx-status:4xx="push:false">Next ›</button>
+        {% else %}
+        <button type="button" class="secondary outline" disabled>Next ›</button>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>

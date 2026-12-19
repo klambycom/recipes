@@ -1,0 +1,13 @@
+<header id="match-head" class="match-head"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <a href="/recipes/{{ id }}" class="match-back">‹ {{ name }}</a>
+  <h1>Match ingredients</h1>
+  {% if head.lines > 0 %}
+  <ul class="recipe-facts">
+    <li><strong>{{ head.matched }} of {{ head.lines }}</strong> matched</li>
+    {% if let Some(nutrition) = head.nutrition %}
+    <li><strong>{% if head.approximate %}≈ {% endif %}{{ nutrition.per_serving.kcal }} kcal</strong> · <strong>{{ nutrition.per_serving.protein }} g</strong> protein per serving</li>
+    {% endif %}
+  </ul>
+  <div class="match-progress" role="presentation"><span style="width: {{ head.percent }}%"></span></div>
+  {% endif %}
+</header>

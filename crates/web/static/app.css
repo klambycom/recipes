@@ -736,75 +736,221 @@ article.recipe-nutrition .nutrition-note {
   }
 }
 
-/* The matched food under an ingredient line. */
-.ingredient-food,
-.ingredient-unmatched {
-  display: block;
-  color: var(--pico-muted-color);
+/* The matching page: the head and the lines in the left column, and the
+   selected line's panel on the right, starting beside the title. The panel
+   is sticky and as tall as the window, with the results scrolling between
+   the search and the pinned foot. */
+.match-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--pico-spacing) * 2.5);
+  align-items: start;
 }
 
-/* The matching page: one row per line, with its button beside the text on
-   wider screens and below it on narrow phones. */
-ul.ingredient-rows {
+.match-layout .recipe-ingredients {
+  grid-area: auto;
+}
+
+.match-head {
+  margin-bottom: calc(var(--pico-spacing) * 1.5);
+}
+
+.match-back {
+  display: inline-block;
+  margin-bottom: calc(var(--pico-spacing) / 3);
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+
+.match-head h1 {
+  margin: 0 0 calc(var(--pico-spacing) / 2);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.match-head ul.recipe-facts {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.match-progress {
+  height: 0.35rem;
+  border-radius: 1rem;
+  background: var(--pico-muted-border-color);
+  overflow: hidden;
+}
+
+.match-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pico-primary-background);
+}
+
+/* Matched: a filled check in the primary colour. Not matched: the dashed
+   "?" from the recipe page. */
+.match-status {
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+}
+
+.matched-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--pico-primary-background);
+}
+
+.matched-icon path {
+  stroke: var(--pico-primary-inverse);
+}
+
+.match-status .unmatched-icon {
+  color: color-mix(in srgb, var(--pico-muted-color) 80%, transparent);
+}
+
+/* The lines: each is a link that opens it in the panel, with its food and
+   grams below. The selected line is raised. */
+.match-lines h3 {
+  margin: var(--pico-spacing) 0 calc(var(--pico-spacing) / 3);
+  padding-bottom: calc(var(--pico-spacing) / 3);
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  font-size: 1rem;
+}
+
+ul.match-line-list {
+  margin: 0;
   padding: 0;
 }
 
-ul.ingredient-rows > li {
+ul.match-line-list li {
   list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
-  padding: calc(var(--pico-spacing) / 2) 0;
-  border-bottom: 1px solid var(--pico-muted-border-color);
+  margin: 0 calc(var(--pico-spacing) / -2);
 }
 
-.ingredient-line {
-  flex: 1 1 12rem;
+ul.match-line-list a {
+  --pico-color: inherit;
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: calc(var(--pico-spacing) / 2);
+  padding: calc(var(--pico-spacing) / 2);
+  border-radius: var(--pico-border-radius);
+  color: inherit;
+  text-decoration: none;
 }
 
-.ingredient-row > button {
-  flex: 0 0 auto;
-  width: auto;
-  margin-bottom: 0;
+ul.match-line-list a:hover {
+  background: color-mix(in srgb, var(--pico-muted-border-color) 50%, transparent);
 }
 
-.ingredient-unmatched {
-  font-style: italic;
+ul.match-line-list a[aria-current] {
+  background: var(--pico-card-background-color);
+  box-shadow: inset 3px 0 0 var(--pico-primary-background), var(--pico-card-box-shadow);
 }
 
-/* The editor that replaces a row: the fields stack, full width. */
-ul.ingredient-rows > li.ingredient-editor {
+ul.match-line-list small {
   display: block;
+  font-size: 0.8rem;
+  color: var(--pico-muted-color);
 }
 
-.ingredient-editor .ingredient-line {
+/* The panel: the line and the search on top, the results in the middle,
+   and the amount and the buttons in the foot. */
+article.match-panel {
+  margin: 0;
+  padding: 0;
+}
+
+.match-panel-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.match-panel-top {
+  padding: var(--pico-spacing) var(--pico-spacing) 0;
+}
+
+.match-panel-top input {
   margin-bottom: calc(var(--pico-spacing) / 2);
-  font-weight: bold;
 }
 
-/* The found foods: one radio button per line, with its values below the
-   name on narrow phones. */
-.food-results fieldset {
-  margin-bottom: var(--pico-spacing);
+.match-panel-eyebrow {
+  margin: 0 0 0.15rem;
+  font-size: 0.8rem;
+  color: var(--pico-muted-color);
 }
 
-.food-results label {
+.match-panel h2 {
+  margin: 0 0 calc(var(--pico-spacing) / 2);
+  font-size: 1.35rem;
+}
+
+.match-results {
+  flex: 1 1 auto;
+  min-height: 6rem;
+  margin: 0 var(--pico-spacing) calc(var(--pico-spacing) / 2);
+  padding: calc(var(--pico-spacing) / 2) calc(var(--pico-spacing) * 0.75);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+}
+
+.match-results fieldset {
+  margin: 0;
+}
+
+.match-results label {
   margin-bottom: calc(var(--pico-spacing) / 2);
 }
 
-.food-results small {
+.match-results small {
   display: inline-block;
   color: var(--pico-muted-color);
 }
 
 .food-results-empty {
+  margin: 0;
   color: var(--pico-muted-color);
+}
+
+.match-panel-foot {
+  padding: calc(var(--pico-spacing) * 0.75) var(--pico-spacing) var(--pico-spacing);
+  border-top: 1px solid var(--pico-muted-border-color);
+  box-shadow: 0 -6px 12px -8px rgb(0 0 0 / 0.4);
+}
+
+.match-panel-foot form {
+  margin: 0;
+}
+
+.match-panel-foot .ingredient-amount label {
+  margin-bottom: 0.2rem;
+  font-size: 0.875rem;
+}
+
+.match-panel-foot input,
+.match-panel-foot select {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.match-panel .form-actions > * {
+  flex: 0 1 auto;
 }
 
 .food-error {
   display: block;
-  margin-bottom: var(--pico-spacing);
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.match-note {
+  margin: 0 0 calc(var(--pico-spacing) / 2);
+  font-size: 0.875rem;
+  color: var(--pico-ins-color);
 }
 
 /* The amount and its unit side by side, even on narrow phones. */
@@ -815,17 +961,33 @@ ul.ingredient-rows > li.ingredient-editor {
 }
 
 .ingredient-units-link {
-  margin-bottom: var(--pico-spacing);
+  margin: 0 0 calc(var(--pico-spacing) / 2);
+  font-size: 0.875rem;
 }
 
-/* Shown over a row when the recipe changed since the page was loaded. */
-.ingredient-changed p {
+/* Shown in the panel when the recipe changed since the page was loaded. */
+.match-changed {
+  padding: var(--pico-spacing);
+}
+
+.match-changed p {
   margin-bottom: 0;
   color: var(--pico-del-color);
 }
 
-.nutrition-summary {
-  margin-bottom: var(--pico-spacing);
+@media (min-width: 1024px) {
+  .match-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  /* The panel starts 6.5rem down (the nav and main's padding, both in
+     rem), so it ends at the bottom of the window. */
+  article.match-panel {
+    position: sticky;
+    top: var(--pico-spacing);
+    height: calc(100vh - 6.5rem);
+    overflow: hidden;
+  }
 }
 
 .nutrition td {

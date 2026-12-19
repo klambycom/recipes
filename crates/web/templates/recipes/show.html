@@ -96,7 +96,7 @@
             {%- if let Some(food) = item.food -%}
             <details{% if scaled_from.is_some() %} open{% endif %}><summary class="recipe-ingredient-line"><span id="ingredient-{{ item.position }}">{{ item.text }}</span><span class="recipe-ingredient-mark recipe-ingredient-chevron" aria-hidden="true"></span></summary><p class="recipe-ingredient-detail"><a href="/foods/{{ food.id }}">{{ food.name }}</a> · {{ food.weight }} g</p></details>
             {%- else -%}
-            <div><div class="recipe-ingredient-line"><span id="ingredient-{{ item.position }}">{{ item.text }}</span><span class="recipe-ingredient-mark"><svg class="unmatched-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2.2 1.8"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.5 1.6c-.5.2-.8.6-.8 1.1v.3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".8" fill="currentColor"/></svg><span class="visually-hidden">Not matched</span></span></div>
+            <div><div class="recipe-ingredient-line"><span id="ingredient-{{ item.position }}">{{ item.text }}</span><span class="recipe-ingredient-mark">{% include "icons/unmatched.html" %}<span class="visually-hidden">Not matched</span></span></div>
               {%- if scaled_from.is_some() %}<p class="recipe-ingredient-detail">Not scaled</p>{% endif -%}
             </div>
             {%- endif -%}

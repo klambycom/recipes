@@ -225,7 +225,7 @@ pub(crate) struct Group<T> {
 }
 
 /// The nutrition of a recipe with at least one matched ingredient, shown on
-/// the recipe page and in the matching page's summary.
+/// the recipe page and in the matching page's head.
 pub(crate) struct Nutrition {
     pub(crate) per_serving: Totals,
     pub(crate) total: Totals,

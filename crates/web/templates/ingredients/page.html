@@ -3,25 +3,35 @@
 {% block title %}Match ingredients – {{ name }} – Recipe app{% endblock %}
 
 {% block content %}
-<h1>Match ingredients</h1>
-<p><a href="/recipes/{{ id }}">Back to {{ name }}</a></p>
-
-{% if rows.is_empty() %}
-<p>This recipe has no ingredients yet. Add them with <a href="/recipes/{{ id }}/edit">Edit</a>.</p>
-{% else %}
 {% let oob = false %}
-{% include "ingredients/summary.html" %}
-{% for group in rows %}
-<div class="{% if group.section.is_none() && group.follows_section %}recipe-group recipe-group-after-section{% else %}recipe-group{% endif %}">
-  {% if let Some(section) = group.section %}
-  <h2>{{ section }}</h2>
-  {% endif %}
-  <ul class="ingredient-rows">
-    {% for row in group.items %}
-    {% include "ingredients/row.html" %}
-    {% endfor %}
-  </ul>
+{% if let Some(panel) = panel %}
+{#- On desktop the head and the lines are on the left, and the selected
+    line's panel on the right. #}
+<div class="match-layout">
+  <div class="match-col">
+    {% include "ingredients/head.html" %}
+    <section class="recipe-ingredients match-lines">
+      <h2>Ingredients <small>({{ head.lines }})</small></h2>
+      {% for group in lines %}
+      <div class="{% if group.section.is_none() && group.follows_section %}recipe-group recipe-group-after-section{% else %}recipe-group{% endif %}">
+        {% if let Some(section) = group.section %}
+        <h3>{{ section }}</h3>
+        {% endif %}
+        <ul class="match-line-list">
+          {% for line in group.items %}
+          {% include "ingredients/line.html" %}
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </section>
+  </div>
+  <article id="match-panel" class="{% if open %}match-panel open{% else %}match-panel{% endif %}">
+    {{ panel|safe }}
+  </article>
 </div>
-{% endfor %}
+{% else %}
+{% include "ingredients/head.html" %}
+<p>This recipe has no ingredients yet. Add them with <a href="/recipes/{{ id }}/edit">Edit</a>.</p>
 {% endif %}
 {% endblock %}

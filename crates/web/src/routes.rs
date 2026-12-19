@@ -65,7 +65,7 @@ pub fn router(state: AppState) -> Router {
         .route("/recipes/{id}/ingredients", get(ingredients::page))
         .route(
             "/recipes/{id}/ingredients/{position}",
-            get(ingredients::row).post(ingredients::save),
+            post(ingredients::save),
         )
         .route(
             "/recipes/{id}/ingredients/{position}/remove",
