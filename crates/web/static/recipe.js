@@ -43,7 +43,7 @@
 })();
 
 // The matching page: fit the panel to the window on desktop, follow the line
-// loaded into it, and open and close it as a sheet on phones. htmx restores
+// loaded into it, and open it as a sheet on phones. htmx restores
 // Back and Forward by swapping the whole body without running this again, so
 // the listeners are on document and window, and the panel is looked up on
 // each call.
@@ -108,11 +108,14 @@
       body.querySelector('input[type="search"]')?.focus({ preventScroll: true });
     }
   });
-
-  document.addEventListener("click", (event) => {
-    const target = event.target;
-    if (target instanceof Element && target.closest(".match-close, .match-backdrop")) {
-      panel()?.classList.remove("open");
-    }
-  });
 })();
+
+// Phone sheets: the close button or the backdrop closes any open sheet.
+// Each page's script opens its own. Delegated on document, so it still works
+// after htmx swaps the body on Back and Forward.
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (target instanceof Element && target.closest(".sheet-close, .sheet-backdrop")) {
+    for (const sheet of document.querySelectorAll(".sheet.open")) sheet.classList.remove("open");
+  }
+});

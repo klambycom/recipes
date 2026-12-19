@@ -1064,30 +1064,31 @@ article.match-panel {
   color: var(--pico-del-color);
 }
 
-.match-sheet-handle,
-.match-close,
-.match-backdrop {
+.sheet-handle,
+.sheet-close,
+.sheet-backdrop {
   display: none;
 }
 
-/* Phones: the panel is a sheet from the bottom over a dimmed page, closed
-   until a line is opened. recipe.js toggles `open`. */
+/* Phones: a panel with `sheet` is a sheet from the bottom over a dimmed
+   page, closed until the page's script adds `open`. The backdrop follows
+   the sheet, and the handle and the close button are inside it. Each page
+   sets the sheet's height and overflow. */
 @media (width < 1024px) {
-  article.match-panel {
+  .sheet {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 10;
-    height: 88vh;
     border-radius: 1rem 1rem 0 0;
     background: var(--pico-background-color);
     box-shadow: 0 -8px 32px rgb(0 0 0 / 0.25);
   }
 
-  article.match-panel:not(.open) {
+  .sheet:not(.open) {
     display: none;
   }
 
-  .match-panel.open ~ .match-backdrop {
+  .sheet.open ~ .sheet-backdrop {
     display: block;
     position: fixed;
     inset: 0;
@@ -1095,11 +1096,7 @@ article.match-panel {
     background: rgb(0 0 0 / 0.35);
   }
 
-  .match-panel-top {
-    position: relative;
-  }
-
-  .match-sheet-handle {
+  .sheet-handle {
     display: block;
     width: 2.5rem;
     height: 0.3rem;
@@ -1108,7 +1105,7 @@ article.match-panel {
     background: var(--pico-muted-border-color);
   }
 
-  .match-close {
+  .sheet-close {
     display: grid;
     place-items: center;
     position: absolute;
@@ -1122,6 +1119,17 @@ article.match-panel {
     color: var(--pico-muted-color);
     font-size: 1.5rem;
     line-height: 1;
+  }
+}
+
+/* Phones: the match panel's sheet, with a fixed height for its flex body. */
+@media (width < 1024px) {
+  article.match-panel {
+    height: 88vh;
+  }
+
+  .match-panel-top {
+    position: relative;
   }
 
   .match-panel-eyebrow,

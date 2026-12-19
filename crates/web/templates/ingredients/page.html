@@ -28,12 +28,12 @@
       {% endfor %}
     </section>
   </div>
-  <article id="match-panel" class="{% if open %}match-panel open{% else %}match-panel{% endif %}">
+  <article id="match-panel" class="{% if open %}match-panel sheet open{% else %}match-panel sheet{% endif %}">
     {{ panel|safe }}
   </article>
   {#- On phones the panel is a sheet over the page, dimmed by this backdrop
       while it is open. recipe.js closes the sheet when it is tapped. #}
-  <div class="match-backdrop"></div>
+  <div class="sheet-backdrop"></div>
 </div>
 {% else %}
 {% include "ingredients/head.html" %}

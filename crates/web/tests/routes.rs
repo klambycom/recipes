@@ -1351,13 +1351,13 @@ async fn ingredients_page_loads_the_script_with_the_sheet_controls() {
             r#"<script src="/static/htmx.min.js" defer></script>"#,
             RECIPE_SCRIPT,
             "</head>",
-            r#"<article id="match-panel" class="match-panel">"#,
+            r#"<article id="match-panel" class="match-panel sheet">"#,
             r#"<div class="match-panel-top">"#,
-            r#"<div class="match-sheet-handle" aria-hidden="true"></div>"#,
-            r#"<button type="button" class="match-close" aria-label="Close">×</button>"#,
+            r#"<div class="sheet-handle" aria-hidden="true"></div>"#,
+            r#"<button type="button" class="sheet-close" aria-label="Close">×</button>"#,
             r#"<p class="match-panel-eyebrow">Line 1 of 1</p>"#,
             "</article>",
-            r#"<div class="match-backdrop"></div>"#,
+            r#"<div class="sheet-backdrop"></div>"#,
         ],
     );
     assert_lacks(&response, "wake-lock");
@@ -1367,7 +1367,7 @@ async fn ingredients_page_loads_the_script_with_the_sheet_controls() {
     let response = get(app(&db), &format!("/recipes/{empty}/ingredients")).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_contains(&response, RECIPE_SCRIPT);
-    assert_lacks(&response, "match-backdrop");
+    assert_lacks(&response, "sheet-backdrop");
 }
 
 const RECIPE_MENU_BUTTON: &str =
@@ -2981,7 +2981,7 @@ async fn ingredients_page_shows_the_head_and_the_lines_under_sections() {
             r#"<div class="recipe-group recipe-group-after-section">"#,
             r#"<li id="match-line-3">"#,
             "</section>",
-            r#"<article id="match-panel" class="match-panel">"#,
+            r#"<article id="match-panel" class="match-panel sheet">"#,
             r#"<div class="match-panel-body" data-line="1">"#,
             "</article>",
         ],
@@ -3128,7 +3128,7 @@ async fn ingredients_page_selects_the_first_unmatched_line_or_the_first_line() {
             &response,
             &[
                 &line_link(id, selected, true),
-                r#"<article id="match-panel" class="match-panel">"#,
+                r#"<article id="match-panel" class="match-panel sheet">"#,
                 &panel_root(selected, false),
             ],
         );
@@ -3155,7 +3155,7 @@ async fn ingredients_page_with_a_line_query_selects_it_and_opens_the_panel() {
     assert_in_order(
         &response,
         &[
-            r#"<article id="match-panel" class="match-panel open">"#,
+            r#"<article id="match-panel" class="match-panel sheet open">"#,
             &panel_root(2, false),
             "<h2>vatten</h2>",
         ],
@@ -3190,7 +3190,7 @@ async fn ingredients_page_with_a_bad_line_query_selects_the_default_line() {
         assert_in_order(
             &response,
             &[
-                r#"<article id="match-panel" class="match-panel">"#,
+                r#"<article id="match-panel" class="match-panel sheet">"#,
                 &panel_root(1, false),
             ],
         );
