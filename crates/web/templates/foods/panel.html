@@ -1,9 +1,12 @@
 {#- The foods page's panel. `data-food` tells recipe.js which row to mark
     after the panel is swapped in. #}
 <div class="food-panel-body" data-food="{{ id }}">
-  {#- The handle and the close button are only shown on phones. #}
-  <div class="sheet-handle" aria-hidden="true"></div>
-  <button type="button" class="sheet-close" aria-label="Close">×</button>
+  {#- The handle and the close button are only shown on phones, in a bar
+      that stays at the top while the sheet scrolls. #}
+  <div class="food-panel-top">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <button type="button" class="sheet-close" aria-label="Close">×</button>
+  </div>
   <h2>{{ name }}</h2>
   {% if let Some(name_en) = name_en %}
   <p class="name-en" lang="en">{{ name_en }}</p>

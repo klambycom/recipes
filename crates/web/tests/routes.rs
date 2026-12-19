@@ -1407,6 +1407,7 @@ async fn foods_page_loads_the_script_with_the_panel_and_sheet_controls() {
                 r#"<div class="food-panel-body" data-food="{}">"#,
                 food.get()
             ),
+            r#"<div class="food-panel-top">"#,
             r#"<div class="sheet-handle" aria-hidden="true"></div>"#,
             r#"<button type="button" class="sheet-close" aria-label="Close">×</button>"#,
             "</article>",
@@ -7707,6 +7708,7 @@ async fn food_panel_shows_values_units_recipes_and_credit() {
                 r#"<div class="food-panel-body" data-food="{}">"#,
                 food.get()
             ),
+            r#"<div class="food-panel-top">"#,
             r#"<div class="sheet-handle" aria-hidden="true"></div>"#,
             r#"<button type="button" class="sheet-close" aria-label="Close">×</button>"#,
             "<h2>Krossade tomater</h2>",

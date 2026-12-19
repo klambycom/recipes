@@ -1488,11 +1488,30 @@ ul.unit-chips li span {
 }
 
 /* Phones: the panel is a sheet that scrolls on its own, with room for the
-   close button beside the name. */
+   close button beside the name. The handle and the close button sit in a
+   bar that reaches the sheet's edges and sticks to its top, so the button
+   stays in reach after scrolling down. */
 @media (width < 1024px) {
   article.food-panel {
     max-height: 85vh;
     overflow-y: auto;
+  }
+
+  .food-panel-top {
+    position: sticky;
+    top: calc(var(--pico-block-spacing-vertical) * -1);
+    z-index: 1;
+    margin: calc(var(--pico-block-spacing-vertical) * -1) calc(var(--pico-block-spacing-horizontal) * -1) 0;
+    padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal) 0;
+    background: var(--pico-background-color);
+  }
+
+  /* The button reaches below the bar: the bar's background keeps it
+     legible over the content scrolling under it. Inherited, because Pico
+     sets `--pico-background-color` to the button color on buttons. */
+  .food-panel-top .sheet-close {
+    border-radius: 50%;
+    background: inherit;
   }
 
   .food-panel h2 {
