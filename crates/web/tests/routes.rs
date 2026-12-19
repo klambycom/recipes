@@ -6645,33 +6645,45 @@ async fn food_page_escapes_unit_names() {
     assert_lacks(&response, "<b>");
 }
 
-/// A row of the foods list from its panel request on, with its values per
-/// 100 g and its recipe badge. Its link is checked with [`food_link`].
-fn food_row(id: FoodId, name: &str, kcal: &str, protein: &str, recipes: u32) -> String {
-    let badge = match recipes {
-        0 => String::new(),
-        1 => r#" <span class="badge">1 recipe</span>"#.to_owned(),
-        n => format!(r#" <span class="badge">{n} recipes</span>"#),
-    };
-    format!(
-        r#"hx-get="/foods/{}/panel"><span>{name}{badge}</span><span class="num">{kcal}</span><span class="num">{protein} g</span></a></li>"#,
-        id.get()
-    )
-}
-
-/// The start of a row of the foods list, up to its panel request: the link
-/// to the page with the food picked, which htmx pushes, and `aria-current`
-/// on the picked food. `&` is escaped as in the HTML.
-fn food_link(href: &str, current: bool) -> String {
+/// A row of the foods list: its link to the page with the food picked,
+/// which htmx pushes, its panel request, `aria-current` on the picked food,
+/// its values per 100 g and its recipe badge. `&` is escaped as in the
+/// HTML.
+fn food_row(
+    href: &str,
+    current: bool,
+    id: FoodId,
+    name: &str,
+    kcal: &str,
+    protein: &str,
+    recipes: u32,
+) -> String {
     let href = href.replace('&', "&#38;");
     let current = if current {
         r#" aria-current="true""#
     } else {
         ""
     };
+    let badge = match recipes {
+        0 => String::new(),
+        1 => r#" <span class="badge">1 recipe</span>"#.to_owned(),
+        n => format!(r#" <span class="badge">{n} recipes</span>"#),
+    };
     format!(
-        r##"<li><a href="{href}"{current} hx-push-url="{href}" hx-status:4xx="push:false" hx-target="#food-panel" "##
+        r##"<li><a href="{href}" hx-get="/foods/{}/panel" hx-target="#food-panel" hx-push-url="{href}" hx-status:4xx="push:false"{current}><span>{name}{badge}</span><span class="num">{kcal}</span><span class="num">{protein} g</span></a></li>"##,
+        id.get()
     )
+}
+
+/// The link of a food's row on the page with `shown` foods and the query
+/// `q`, with the food picked.
+fn food_href(q: &str, id: FoodId, shown: usize) -> String {
+    let q = if q.is_empty() {
+        String::new()
+    } else {
+        format!("q={q}&")
+    };
+    format!("/foods?{q}food={}&shown={shown}", id.get())
 }
 
 /// The header above the foods list.
@@ -6751,11 +6763,51 @@ async fn foods_page_lists_every_food_a_to_o_without_removed_ones() {
             r#"<div id="food-list">"#,
             &foods_list_head("All 5 foods, A–Ö"),
             r#"<ul class="pick-list">"#,
-            &food_row(apelsin, "apelsin", "47", "0.9", 0),
-            &food_row(banan, "Banan", "95", "1.1", 0),
-            &food_row(al, "Ål rökt", "300", "18.2", 0),
-            &food_row(agg, "Ägg", "140", "12.0", 0),
-            &food_row(orts, "Örtsalt", "0", "0.0", 0),
+            &food_row(
+                &food_href("", apelsin, 100),
+                true,
+                apelsin,
+                "apelsin",
+                "47",
+                "0.9",
+                0,
+            ),
+            &food_row(
+                &food_href("", banan, 100),
+                false,
+                banan,
+                "Banan",
+                "95",
+                "1.1",
+                0,
+            ),
+            &food_row(
+                &food_href("", al, 100),
+                false,
+                al,
+                "Ål rökt",
+                "300",
+                "18.2",
+                0,
+            ),
+            &food_row(
+                &food_href("", agg, 100),
+                false,
+                agg,
+                "Ägg",
+                "140",
+                "12.0",
+                0,
+            ),
+            &food_row(
+                &food_href("", orts, 100),
+                false,
+                orts,
+                "Örtsalt",
+                "0",
+                "0.0",
+                0,
+            ),
             "</ul>",
         ],
     );
@@ -6788,10 +6840,54 @@ async fn foods_list_badges_count_the_recipes_that_use_a_food() {
 
     let response = get(app(&db), "/foods").await;
 
-    assert_contains(&response, &food_row(agg, "Ägg", "140", "12.0", 2));
-    assert_contains(&response, &food_row(mjolk, "Mjölk", "60", "3.5", 1));
-    assert_contains(&response, &food_row(smor, "Smör", "740", "0.6", 0));
-    assert_contains(&response, &food_row(salt, "Salt", "0", "0.0", 0));
+    assert_contains(
+        &response,
+        &food_row(
+            &food_href("", agg, 100),
+            false,
+            agg,
+            "Ägg",
+            "140",
+            "12.0",
+            2,
+        ),
+    );
+    assert_contains(
+        &response,
+        &food_row(
+            &food_href("", mjolk, 100),
+            true,
+            mjolk,
+            "Mjölk",
+            "60",
+            "3.5",
+            1,
+        ),
+    );
+    assert_contains(
+        &response,
+        &food_row(
+            &food_href("", smor, 100),
+            false,
+            smor,
+            "Smör",
+            "740",
+            "0.6",
+            0,
+        ),
+    );
+    assert_contains(
+        &response,
+        &food_row(
+            &food_href("", salt, 100),
+            false,
+            salt,
+            "Salt",
+            "0",
+            "0.0",
+            0,
+        ),
+    );
 }
 
 #[tokio::test]
@@ -6813,8 +6909,24 @@ async fn foods_page_searches_and_lists_the_ranked_matches() {
         &response,
         &[
             &foods_list_head("2 foods"),
-            &food_row(tomat, "Tomat", "18", "0.9", 0),
-            &food_row(krossade, "Tomater krossade", "24", "1.2", 0),
+            &food_row(
+                &food_href("tomat", tomat, 100),
+                true,
+                tomat,
+                "Tomat",
+                "18",
+                "0.9",
+                0,
+            ),
+            &food_row(
+                &food_href("tomat", krossade, 100),
+                false,
+                krossade,
+                "Tomater krossade",
+                "24",
+                "1.2",
+                0,
+            ),
         ],
     );
     assert_lacks(&response, "Gurka");
@@ -6880,8 +6992,24 @@ async fn foods_page_shows_100_foods_and_a_link_to_more() {
     assert_in_order(
         &response,
         &[
-            &food_row(ids[0], "Mat 001", "100", "1.0", 0),
-            &food_row(ids[99], "Mat 100", "100", "1.0", 0),
+            &food_row(
+                &food_href("", ids[0], 100),
+                true,
+                ids[0],
+                "Mat 001",
+                "100",
+                "1.0",
+                0,
+            ),
+            &food_row(
+                &food_href("", ids[99], 100),
+                false,
+                ids[99],
+                "Mat 100",
+                "100",
+                "1.0",
+                0,
+            ),
             &more_item(
                 &format!("/foods?food={first}&shown=200"),
                 &format!("/foods/list?food={first}&offset=100"),
@@ -6899,7 +7027,15 @@ async fn foods_page_shows_100_foods_and_a_link_to_more() {
     assert_in_order(
         &response,
         &[
-            &food_row(ids[199], "Mat 200", "100", "1.0", 0),
+            &food_row(
+                &food_href("", ids[199], 200),
+                false,
+                ids[199],
+                "Mat 200",
+                "100",
+                "1.0",
+                0,
+            ),
             &more_item(
                 &format!("/foods?food={first}&shown=300"),
                 &format!("/foods/list?food={first}&offset=200"),
@@ -6954,10 +7090,14 @@ async fn foods_list_offset_gives_the_next_rows_and_more_link() {
     assert_lacks(&response, "<ul");
     assert_eq!(food_rows(&response), 100);
     assert!(
-        response.body.trim_start().starts_with(&format!(
-            "{}{}",
-            food_link(&format!("/foods?food={}&shown=200", ids[100].get()), false),
-            food_row(ids[100], "Mat 101", "100", "1.0", 0)
+        response.body.trim_start().starts_with(&food_row(
+            &food_href("", ids[100], 200),
+            false,
+            ids[100],
+            "Mat 101",
+            "100",
+            "1.0",
+            0
         )),
         "{}",
         response.body
@@ -6965,7 +7105,15 @@ async fn foods_list_offset_gives_the_next_rows_and_more_link() {
     assert_in_order(
         &response,
         &[
-            &food_row(ids[199], "Mat 200", "100", "1.0", 0),
+            &food_row(
+                &food_href("", ids[199], 200),
+                false,
+                ids[199],
+                "Mat 200",
+                "100",
+                "1.0",
+                0,
+            ),
             &more_item(
                 "/foods?shown=300",
                 "/foods/list?offset=200",
@@ -6978,7 +7126,18 @@ async fn foods_list_offset_gives_the_next_rows_and_more_link() {
     let response = get(app(&db), "/foods/list?offset=200").await;
 
     assert_eq!(food_rows(&response), 50);
-    assert_contains(&response, &food_row(ids[249], "Mat 250", "100", "1.0", 0));
+    assert_contains(
+        &response,
+        &food_row(
+            &food_href("", ids[249], 300),
+            false,
+            ids[249],
+            "Mat 250",
+            "100",
+            "1.0",
+            0,
+        ),
+    );
     assert_lacks(&response, "more-button");
 
     for offset in ["250", "999"] {
@@ -7005,7 +7164,15 @@ async fn foods_list_is_the_list_fragment_for_the_live_search() {
         &[
             &foods_list_head("1 food"),
             r#"<ul class="pick-list">"#,
-            &food_row(tomat, "Tomat", "18", "0.9", 0),
+            &food_row(
+                &food_href("tomat", tomat, 100),
+                false,
+                tomat,
+                "Tomat",
+                "18",
+                "0.9",
+                0,
+            ),
             "</ul>",
         ],
     );
@@ -7047,8 +7214,24 @@ async fn foods_list_without_an_offset_shows_the_first_shown_foods() {
         &[
             &foods_list_head("All 250 foods, A–Ö"),
             r#"<ul class="pick-list">"#,
-            &food_row(ids[0], "Mat 001", "100", "1.0", 0),
-            &food_row(ids[199], "Mat 200", "100", "1.0", 0),
+            &food_row(
+                &food_href("", ids[0], 200),
+                false,
+                ids[0],
+                "Mat 001",
+                "100",
+                "1.0",
+                0,
+            ),
+            &food_row(
+                &food_href("", ids[199], 200),
+                false,
+                ids[199],
+                "Mat 200",
+                "100",
+                "1.0",
+                0,
+            ),
             &more_item(
                 "/foods?shown=300",
                 "/foods/list?offset=200",
@@ -7164,18 +7347,26 @@ async fn foods_page_with_a_listed_food_shows_its_panel_open() {
     assert_contains(&response, &hidden_food_input(&tomat.get().to_string()));
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(&format!("/foods?food={}&shown=100", tomat.get()), true),
-            food_row(tomat, "Tomat", "18", "0.9", 0)
+        &food_row(
+            &food_href("", tomat, 100),
+            true,
+            tomat,
+            "Tomat",
+            "18",
+            "0.9",
+            0,
         ),
     );
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(&format!("/foods?food={}&shown=100", gurka.get()), false),
-            food_row(gurka, "Gurka", "12", "0.6", 0)
+        &food_row(
+            &food_href("", gurka, 100),
+            false,
+            gurka,
+            "Gurka",
+            "12",
+            "0.6",
+            0,
         ),
     );
     assert_eq!(response.body.matches("aria-current").count(), 1);
@@ -7246,10 +7437,14 @@ async fn foods_page_panel_can_have_a_matching_food_past_the_shown_rows() {
 
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(&format!("/foods?food={}&shown=200", ids[120].get()), true),
-            food_row(ids[120], "Mat 121", "100", "1.0", 0)
+        &food_row(
+            &food_href("", ids[120], 200),
+            true,
+            ids[120],
+            "Mat 121",
+            "100",
+            "1.0",
+            0,
         ),
     );
     assert_eq!(response.body.matches("aria-current").count(), 1);
@@ -7286,24 +7481,26 @@ async fn foods_rows_link_to_the_page_with_the_query_food_and_shown() {
 
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(
-                &format!("/foods?q=mat&food={}&shown=200", ids[0].get()),
-                false
-            ),
-            food_row(ids[0], "Mat 001", "100", "1.0", 0)
+        &food_row(
+            &food_href("mat", ids[0], 200),
+            false,
+            ids[0],
+            "Mat 001",
+            "100",
+            "1.0",
+            0,
         ),
     );
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(
-                &format!("/foods?q=mat&food={}&shown=200", ids[5].get()),
-                true
-            ),
-            food_row(ids[5], "Mat 006", "100", "1.0", 0)
+        &food_row(
+            &food_href("mat", ids[5], 200),
+            true,
+            ids[5],
+            "Mat 006",
+            "100",
+            "1.0",
+            0,
         ),
     );
     assert_contains(
@@ -7325,13 +7522,14 @@ async fn foods_rows_link_to_the_page_with_the_query_food_and_shown() {
 
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(
-                &format!("/foods?q=mat&food={}&shown=300", ids[200].get()),
-                false
-            ),
-            food_row(ids[200], "Mat 201", "100", "1.0", 0)
+        &food_row(
+            &food_href("mat", ids[200], 300),
+            false,
+            ids[200],
+            "Mat 201",
+            "100",
+            "1.0",
+            0,
         ),
     );
 }
@@ -7355,13 +7553,14 @@ async fn foods_list_replaces_the_url_and_marks_the_picked_food() {
     );
     assert_contains(
         &response,
-        &format!(
-            "{}{}",
-            food_link(
-                &format!("/foods?q=tomat&food={}&shown=100", tomat.get()),
-                true
-            ),
-            food_row(tomat, "Tomat", "18", "0.9", 0)
+        &food_row(
+            &food_href("tomat", tomat, 100),
+            true,
+            tomat,
+            "Tomat",
+            "18",
+            "0.9",
+            0,
         ),
     );
 
@@ -7380,9 +7579,14 @@ async fn foods_list_replaces_the_url_and_marks_the_picked_food() {
     assert_lacks(&response, "aria-current");
     assert_contains(
         &response,
-        &food_link(
-            &format!("/foods?q=tomat&food={}&shown=100", tomat.get()),
+        &food_row(
+            &food_href("tomat", tomat, 100),
             false,
+            tomat,
+            "Tomat",
+            "18",
+            "0.9",
+            0,
         ),
     );
 

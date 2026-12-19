@@ -36,6 +36,9 @@ fn parse_unit_id(id: &str) -> Result<FoodUnitId, AppError> {
 /// How many foods the foods page shows at a time.
 const PAGE_SIZE: usize = 100;
 
+/// The header that has htmx replace the URL in the address bar.
+const HX_REPLACE_URL: HeaderName = HeaderName::from_static("hx-replace-url");
+
 /// The query of `/foods` and `/foods/list`. The fields are strings, so that
 /// a malformed number falls back to its default instead of rejecting the
 /// request.
@@ -167,24 +170,25 @@ struct Rows {
 }
 
 impl Rows {
-    /// The rows from `start` up to `end` of `foods`, which may be past the
+    /// The rows from `start` up to `shown` of `foods`, which may be past the
     /// end. A `start` past the end gives no rows. The rows link to the page
-    /// with `end` foods shown, and the picked food's row is marked.
+    /// with `shown` foods shown, as asked even past the end, and the picked
+    /// food's row is marked.
     fn new(
         foods: &[Food],
         start: usize,
-        end: usize,
+        shown: usize,
         state: ListState<'_>,
         recipes: &HashMap<FoodId, u32>,
     ) -> Self {
         let total = foods.len();
+        let end = shown.min(total);
         let rows = foods
-            .get(start..end.min(total))
+            .get(start..end)
             .unwrap_or_default()
             .iter()
-            .map(|food| Row::new(food, state, end, recipes))
+            .map(|food| Row::new(food, state, shown, recipes))
             .collect();
-        let end = end.min(total);
         let more = (end < total).then(|| More {
             count: PAGE_SIZE.min(total - end),
             total: foods_text(total),
@@ -524,8 +528,6 @@ pub async fn list(
     let list = List::new(&query, list_state, &matches, &recipes);
     Ok(([(HX_REPLACE_URL, url)], Html(list.render()?)).into_response())
 }
-
-const HX_REPLACE_URL: HeaderName = HeaderName::from_static("hx-replace-url");
 
 /// `GET /foods/{id}/panel`: the panel for the foods page. An unknown or a
 /// removed food is a 404, since the page never lists removed foods.
