@@ -221,15 +221,14 @@ async fn nav_links_to_foods_after_recipes() {
     let response = get(app(&db), "/").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert!(
-        response.body.contains(concat!(
-            r#"<li><a href="/recipes">Recipes</a></li>"#,
-            "\n        ",
-            r#"<li><a href="/foods">Foods</a></li>"#,
-        )),
-        "{}",
-        response.body
-    );
+    let recipes = response
+        .body
+        .find(r#"<li><a href="/recipes">Recipes</a></li>"#);
+    let foods = response.body.find(r#"<li><a href="/foods">Foods</a></li>"#);
+    let (Some(recipes), Some(foods)) = (recipes, foods) else {
+        panic!("{}", response.body);
+    };
+    assert!(recipes < foods, "{}", response.body);
 }
 
 #[tokio::test]
