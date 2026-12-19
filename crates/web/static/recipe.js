@@ -90,8 +90,10 @@
     if (!element || event.detail?.ctx?.target !== element) return;
     const body = element.querySelector(":scope > [data-line]");
     const saved = body?.hasAttribute("data-saved") ?? false;
-    // The sheet closes after a save, so the updated list shows.
-    element.classList.toggle("open", !saved);
+    // The sheet closes after a save, so the updated list shows. Only a line
+    // opens it: an error page has no close button.
+    if (saved) element.classList.remove("open");
+    else if (body) element.classList.add("open");
     // A 409 or an error page has no line: the list and focus stay.
     if (!body) return;
     const lines = document.querySelectorAll(".match-line-list [aria-current]");
