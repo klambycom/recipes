@@ -7008,6 +7008,35 @@ async fn foods_list_is_the_list_fragment_for_the_live_search() {
 }
 
 #[tokio::test]
+async fn foods_list_without_an_offset_shows_the_first_shown_foods() {
+    let db = database().await;
+    let ids = insert_numbered_foods(&db, 250).await;
+
+    let response = get(app(&db), "/foods/list?shown=200").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_eq!(food_rows(&response), 200);
+    assert_in_order(
+        &response,
+        &[
+            &foods_list_head("All 250 foods, A–Ö"),
+            r#"<ul class="pick-list">"#,
+            &food_row(ids[0], "Mat 001", "100", "1.0", 0),
+            &food_row(ids[199], "Mat 200", "100", "1.0", 0),
+            &more_item(
+                "/foods?shown=300",
+                "/foods/list?offset=200",
+                50,
+                "250 foods",
+            ),
+            "</ul>",
+        ],
+    );
+    assert_lacks(&response, "Mat 201");
+}
+
+#[tokio::test]
 async fn foods_search_counts_and_more_links_use_all_matches() {
     let db = database().await;
     insert_numbered_foods(&db, 230).await;
