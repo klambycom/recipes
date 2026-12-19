@@ -215,6 +215,24 @@ async fn nav_links_to_recipes() {
 }
 
 #[tokio::test]
+async fn nav_links_to_foods_after_recipes() {
+    let db = database().await;
+
+    let response = get(app(&db), "/").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(
+        response.body.contains(concat!(
+            r#"<li><a href="/recipes">Recipes</a></li>"#,
+            "\n        ",
+            r#"<li><a href="/foods">Foods</a></li>"#,
+        )),
+        "{}",
+        response.body
+    );
+}
+
+#[tokio::test]
 async fn db_status_fragment_shows_sqlite_version_and_migrations() {
     let db = database().await;
     let version = recipe_db::sqlite_version(&db).await.unwrap();
