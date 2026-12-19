@@ -24,7 +24,7 @@
       <div class="form-actions">
         <button type="submit">Save</button>
         {% if matched %}
-        <button type="button" class="secondary" hx-post="/recipes/{{ id }}/ingredients/{{ position }}/remove" hx-target="#match-panel" hx-swap="innerHTML">Remove match</button>
+        <button type="button" class="secondary" hx-post="/recipes/{{ id }}/ingredients/{{ position }}/remove" hx-target="#match-panel" hx-swap="innerHTML" hx-include="#food-search-{{ position }}">Remove match</button>
         {% endif %}
         {% if let Some(next) = next %}
         <button type="button" class="secondary outline" hx-get="/recipes/{{ id }}/ingredients/{{ next }}/edit" hx-target="#match-panel" hx-push-url="/recipes/{{ id }}/ingredients?line={{ next }}" hx-status:4xx="push:false">Next ›</button>

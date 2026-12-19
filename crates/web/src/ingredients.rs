@@ -537,11 +537,13 @@ pub struct SaveForm {
 }
 
 /// The Remove request. Remove posts the whole editor form, so the other
-/// fields are sent too and ignored.
+/// fields are sent too and ignored. The query is sent like for Save, and
+/// is missing when the request doesn't come from the panel.
 #[derive(Deserialize)]
 pub struct RemoveForm {
     #[serde(default)]
     text: String,
+    q: Option<String>,
 }
 
 const CHOOSE_A_FOOD: &str = "Choose a food.";
@@ -748,8 +750,9 @@ pub async fn save(
 }
 
 /// `POST /recipes/{id}/ingredients/{position}/remove`: removes the line's
-/// match, and returns the panel with "Removed" and the query guessed from
-/// the line, with its line and the head out of band. The checks are the
+/// match, and returns the panel with "Removed" and the posted query (or the
+/// query guessed from the line without one), with its line and the head out
+/// of band. The checks are the
 /// same as for [`save`], without the food and grams.
 pub async fn remove(
     State(state): State<AppState>,
@@ -767,7 +770,7 @@ pub async fn remove(
     }
 
     match recipe_db::set_ingredient_food(&state.db, recipe.id, position, &form.text, None).await {
-        Ok(()) => saved(&state, recipe.id, position, None, "Removed").await,
+        Ok(()) => saved(&state, recipe.id, position, form.q, "Removed").await,
         Err(recipe_db::Error::IngredientChanged { .. }) => changed(recipe.id),
         Err(error) => Err(error.into()),
     }

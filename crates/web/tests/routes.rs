@@ -3407,7 +3407,7 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
                 ),
                 r#"<button type="submit">Save</button>"#,
                 &format!(
-                    r##"<button type="button" class="secondary" hx-post="/recipes/{id}/ingredients/{position}/remove" hx-target="#match-panel" hx-swap="innerHTML">Remove match</button>"##
+                    r##"<button type="button" class="secondary" hx-post="/recipes/{id}/ingredients/{position}/remove" hx-target="#match-panel" hx-swap="innerHTML" hx-include="#food-search-{position}">Remove match</button>"##
                 ),
             ],
         );
@@ -4194,6 +4194,7 @@ async fn saving_changes_only_the_line_at_its_position() {
 async fn removing_a_match_returns_the_panel_the_unmatched_line_and_the_head() {
     let db = database().await;
     let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let flakes = insert_food(&db, "Flingsalt", [0.0, 0.0, 0.0, 0.0]).await;
     let mut draft = draft("Gryta", 2);
     draft.ingredients = vec![
         ingredient(None, "1 tsk salt", Some((salt, 5.0))),
@@ -4202,27 +4203,29 @@ async fn removing_a_match_returns_the_panel_the_unmatched_line_and_the_head() {
     let id = create(&db, &draft).await;
     let salt_id = salt.get().to_string();
     let uri = format!("/recipes/{id}/ingredients/0/remove");
-    // htmx sends the whole form, but not the query.
+    // htmx sends the whole form and the query.
     let fields = [
         ("text", "1 tsk salt"),
         ("food_id", salt_id.as_str()),
         ("amount", "5"),
         ("unit", "g"),
+        ("q", "flingsalt"),
     ];
 
     let response = send(app(&db), htmx_post(&uri, &fields)).await;
 
     assert_saved(&response, id, 0, "Removed");
-    // The panel has the query guessed from the line, no food checked, and
-    // no Remove match.
+    // The panel keeps the posted query and its results, with no food
+    // checked and no Remove match.
     assert_in_order(
         &response,
         &[
-            r#"name="q" value="salt" "#,
-            &food_radio(salt, false),
+            r#"name="q" value="flingsalt" "#,
+            &food_radio(flakes, false),
             r#"autocomplete="off" value="">"#,
         ],
     );
+    assert_lacks(&response, &food_radio(salt, false));
     assert_lacks(&response, " checked");
     assert_lacks(&response, "Remove match");
     assert_line(&response, id, 0, true, "1 tsk salt", None);
@@ -4242,10 +4245,15 @@ async fn removing_a_match_returns_the_panel_the_unmatched_line_and_the_head() {
     assert_eq!(stored_match(&db, id, 1).await, Some((salt, 10.0)));
 
     // Without htmx, the last match is removed and the fragment returned.
+    // Without a query, the panel has the one guessed from the line.
     let uri = format!("/recipes/{id}/ingredients/1/remove");
     let response = post_form(app(&db), &uri, &[("text", "2 tsk salt")]).await;
 
     assert_saved(&response, id, 1, "Removed");
+    assert_in_order(
+        &response,
+        &[r#"name="q" value="salt" "#, &food_radio(salt, false)],
+    );
     assert_line(&response, id, 1, true, "2 tsk salt", None);
     assert_head(
         &response,
