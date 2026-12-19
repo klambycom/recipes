@@ -752,8 +752,8 @@ pub async fn save(
 /// `POST /recipes/{id}/ingredients/{position}/remove`: removes the line's
 /// match, and returns the panel with "Removed" and the posted query (or the
 /// query guessed from the line without one), with its line and the head out
-/// of band. The checks are the
-/// same as for [`save`], without the food and grams.
+/// of band. The checks are the same as for [`save`], without the food and
+/// grams.
 pub async fn remove(
     State(state): State<AppState>,
     Path((id, position)): Path<(String, String)>,
