@@ -6676,12 +6676,12 @@ fn food_row(
 }
 
 /// The link of a food's row on the page with `shown` foods and the query
-/// `q`, with the food picked.
+/// `q`, with the food picked. `q` is URL-encoded as in the app.
 fn food_href(q: &str, id: FoodId, shown: usize) -> String {
     let q = if q.is_empty() {
         String::new()
     } else {
-        format!("q={q}&")
+        format!("{}&", serde_urlencoded::to_string([("q", q)]).unwrap())
     };
     format!("/foods?{q}food={}&shown={shown}", id.get())
 }
