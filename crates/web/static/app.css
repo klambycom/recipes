@@ -990,8 +990,11 @@ article.match-panel {
   margin-bottom: calc(var(--pico-spacing) / 2);
 }
 
+/* Save, Remove match and Next › side by side, as wide as their labels
+   (Pico makes a submit button full width). */
 .match-panel .form-actions > * {
   flex: 0 1 auto;
+  width: auto;
 }
 
 .food-error {
