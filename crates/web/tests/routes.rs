@@ -3572,10 +3572,13 @@ async fn food_results_list_at_most_20_foods_besides_the_stored_food() {
     for n in 0..25 {
         insert_food(&db, &format!("Mjölk {n:02}"), [60.0, 3.4, 4.8, 3.0]).await;
     }
+    // The search ranks it first.
+    let milk = insert_food(&db, "Mjölk", [62.0, 3.5, 4.8, 3.0]).await;
     let mut draft = draft("Gröt", 2);
     draft.ingredients = vec![
         ingredient(None, "3 dl mjölk", None),
         ingredient(None, "1 dl mjölk", Some((cream, 100.0))),
+        ingredient(None, "2 dl mjölk", Some((milk, 200.0))),
     ];
     let id = create(&db, &draft).await;
 
@@ -3603,6 +3606,28 @@ async fn food_results_list_at_most_20_foods_besides_the_stored_food() {
             &food_radio(cream, true),
             r#"<span class="name">Grädde</span><span class="num">300</span><span class="num">2.0 g</span></label>"#,
             r#"<span class="name">Mjölk "#,
+        ],
+    );
+
+    // A stored food the search finds is one of the 20, listed once.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 2, "mjölk"), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body.matches(r#"type="radio""#).count(), 20);
+    assert_eq!(response.body.matches(&food_radio(milk, true)).count(), 1);
+    assert_eq!(
+        response
+            .body
+            .matches(&format!(r#"value="{}""#, milk.get()))
+            .count(),
+        1
+    );
+    assert_contains(&response, "<span>20 foods · per 100 g</span>");
+    assert_in_order(
+        &response,
+        &[
+            &food_radio(milk, true),
+            r#"<span class="name">Mjölk</span><span class="num">62</span><span class="num">3.5 g</span></label>"#,
+            r#"<span class="name">Mjölk 00</span>"#,
         ],
     );
 
