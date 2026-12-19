@@ -1012,9 +1012,19 @@ article.match-panel {
   gap: 0 var(--pico-spacing);
 }
 
-.ingredient-units-link {
+/* "= 200 g · 320 kcal · 6.0 g protein" and the link to the food's units. */
+.amount-preview {
   margin: 0 0 calc(var(--pico-spacing) / 2);
   font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.amount-preview strong {
+  color: var(--pico-color);
+}
+
+.amount-preview a:not(:first-child) {
+  margin-left: calc(var(--pico-spacing) / 2);
 }
 
 /* Shown in the panel when the recipe changed since the page was loaded. */

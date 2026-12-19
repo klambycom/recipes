@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use crate::error::AppError;
 use crate::foods::parse_food_id;
-use crate::ingredient_match::{parse_grams, search_guess};
+use crate::ingredient_match::{format_weight, parse_grams, search_guess};
 use crate::recipe_form::{format_grams, format_kcal};
 use crate::recipes::{Group, Nutrition, food_label, groups, parse_id};
 use crate::routes::AppState;
@@ -150,7 +150,7 @@ fn selected_line(ingredients: &[Ingredient], line: Option<&str>) -> (u32, bool) 
 
 /// A known food with its units, chosen in the editor.
 struct ChosenFood {
-    id: FoodId,
+    food: Food,
     units: Vec<FoodUnit>,
 }
 
@@ -161,11 +161,12 @@ impl ChosenFood {
         let Some(id) = id else {
             return Ok(None);
         };
-        if recipe_db::get_food(&state.db, id).await?.is_none() {
+        let Some(recipe_db::StoredFood { food, .. }) = recipe_db::get_food(&state.db, id).await?
+        else {
             return Ok(None);
-        }
+        };
         let units = recipe_db::list_food_units(&state.db, id).await?;
-        Ok(Some(Self { id, units }))
+        Ok(Some(Self { food, units }))
     }
 
     /// The weight in grams of the unit chosen as `value` in the editor: a
@@ -184,16 +185,49 @@ impl ChosenFood {
     }
 }
 
-/// The editor's amount and unit fields, and the link to the chosen food's
-/// units. They are swapped when another food is chosen and after a new
-/// search.
+/// The editor's amount and unit fields, and the grams preview. They are
+/// swapped when another food is chosen and after a new search.
 struct Amount {
-    /// The chosen food, for the link to its page.
-    food_id: Option<i64>,
     value: String,
     units: Vec<UnitOption>,
     value_error: Option<&'static str>,
     unit_error: Option<&'static str>,
+    preview: Preview,
+}
+
+/// The grams of the amount in the chosen unit, with their kcal and protein,
+/// and the link to the chosen food's units.
+struct Preview {
+    /// The chosen food, for the link to its page.
+    food_id: Option<i64>,
+    /// The grams, kcal and protein, see [`preview_figures`]. `None` without
+    /// a food, a valid amount or a unit of the food.
+    figures: Option<(String, String, String)>,
+}
+
+impl Preview {
+    /// The preview of `amount` in `unit` of `food`, with the same checks
+    /// as a save, see [`checked_grams`].
+    fn new(food: Option<&ChosenFood>, amount: &str, unit: &str) -> Self {
+        Self {
+            food_id: food.map(|food| food.food.id.get()),
+            figures: food.and_then(|food| {
+                let grams = checked_grams(amount, unit, food).ok()?;
+                Some(preview_figures(&food.food, grams))
+            }),
+        }
+    }
+}
+
+/// The weight, kcal and protein of `grams` of `food`, formatted like the
+/// rest of the app: "200", "320" and "6.0".
+fn preview_figures(food: &Food, grams: Grams) -> (String, String, String) {
+    let factor = grams.get() / 100.0;
+    (
+        format_weight(grams),
+        format_kcal(factor * food.nutrients.kcal()),
+        format_grams(factor * food.nutrients.protein_g()),
+    )
 }
 
 /// A unit in the editor's list. Its value is the name of a built-in unit,
@@ -237,7 +271,7 @@ impl Amount {
             "g"
         };
         Self {
-            food_id: food.map(|food| food.id.get()),
+            preview: Preview::new(food, &value, selected),
             value,
             units: options
                 .into_iter()
@@ -274,8 +308,17 @@ impl Amount {
 #[derive(Template)]
 #[template(path = "ingredients/amount.html")]
 struct AmountFragment {
+    /// The recipe id and position, for the URL of the preview.
+    id: i64,
     position: u32,
     amount: Amount,
+}
+
+#[derive(Template)]
+#[template(path = "ingredients/preview.html")]
+struct PreviewFragment {
+    position: u32,
+    preview: Preview,
 }
 
 /// The foods to choose from in the editor.
@@ -357,6 +400,16 @@ pub struct Search {
 pub struct AmountQuery {
     #[serde(default)]
     food_id: String,
+}
+
+#[derive(Deserialize)]
+pub struct PreviewQuery {
+    #[serde(default)]
+    food_id: String,
+    #[serde(default)]
+    amount: String,
+    #[serde(default)]
+    unit: String,
 }
 
 async fn recipe(state: &AppState, id: &str) -> Result<Recipe, AppError> {
@@ -514,8 +567,32 @@ pub async fn amount(
     let food = parse_food_id(&query.food_id).ok();
     let chosen = ChosenFood::load(&state, food).await?;
     let fragment = AmountFragment {
+        id: recipe.id.get(),
         position,
         amount: Amount::prefilled(chosen.as_ref(), ingredient.text()),
+    };
+    Ok(Html(fragment.render()?))
+}
+
+/// `GET /recipes/{id}/ingredients/{position}/preview?food_id=…&amount=…&unit=…`:
+/// the grams of the amount in the unit of the food, with their kcal and
+/// protein, parsed like a [`save`]. Without a known food, a valid amount
+/// or a unit of the food, the figures are left out, with no message. The
+/// link to the food's units is there whenever the food is known. A position
+/// past the end is a 404.
+pub async fn preview(
+    State(state): State<AppState>,
+    Path((id, position)): Path<(String, String)>,
+    Query(query): Query<PreviewQuery>,
+) -> Result<Html<String>, AppError> {
+    let position = parse_position(&position)?;
+    let recipe = recipe(&state, &id).await?;
+    ingredient_at(&recipe, position)?;
+    let food = query.food_id.parse().ok().map(FoodId::new);
+    let chosen = ChosenFood::load(&state, food).await?;
+    let fragment = PreviewFragment {
+        position,
+        preview: Preview::new(chosen.as_ref(), &query.amount, &query.unit),
     };
     Ok(Html(fragment.render()?))
 }
@@ -571,12 +648,12 @@ fn grams(amount: Grams, weight: f64) -> Option<Grams> {
     Grams::new(grams).ok()
 }
 
-/// The grams of the typed amount in the chosen unit of `food`, or the first
-/// invalid field: the amount, then the unit, then the amount again if the
-/// grams aren't finite and greater than 0.
-fn checked_grams(form: &SaveForm, food: &ChosenFood) -> Result<Grams, Invalid> {
-    let amount = parse_grams(&form.amount).ok_or(Invalid::Amount)?;
-    let weight = food.unit_grams(&form.unit).ok_or(Invalid::Unit)?;
+/// The grams of the typed `amount` in the chosen `unit` of `food`, or the
+/// first invalid field: the amount, then the unit, then the amount again if
+/// the grams aren't finite and greater than 0.
+fn checked_grams(amount: &str, unit: &str, food: &ChosenFood) -> Result<Grams, Invalid> {
+    let amount = parse_grams(amount).ok_or(Invalid::Amount)?;
+    let weight = food.unit_grams(unit).ok_or(Invalid::Unit)?;
     grams(amount, weight).ok_or(Invalid::Amount)
 }
 
@@ -642,7 +719,7 @@ async fn invalid(
     food: Option<&ChosenFood>,
     field: Invalid,
 ) -> Result<Response, AppError> {
-    let checked = food.map(|food| food.id);
+    let checked = food.map(|food| food.food.id);
     let mut results = Results::search(state, &form.q, ingredient, checked).await?;
     let food_error = matches!(field, Invalid::Food).then_some(CHOOSE_A_FOOD);
     if food_error.is_some() {
@@ -706,7 +783,7 @@ pub async fn save(
         )
         .await;
     };
-    let grams = match checked_grams(&form, &chosen) {
+    let grams = match checked_grams(&form.amount, &form.unit, &chosen) {
         Ok(grams) => grams,
         Err(field) => {
             return invalid(
@@ -727,7 +804,7 @@ pub async fn save(
         recipe.id,
         position,
         &form.text,
-        Some((chosen.id, grams)),
+        Some((chosen.food.id, grams)),
     )
     .await
     {
@@ -795,6 +872,27 @@ mod tests {
             nutrients: Nutrients::new(0.0, 0.0, 0.0, 0.0).unwrap(),
         };
         Ingredient::new(None, text, Some((food, Grams::new(5.0).unwrap()))).unwrap()
+    }
+
+    #[test]
+    fn preview_figures_scale_the_values_per_100_g_to_the_grams() {
+        let food = Food {
+            id: FoodId::new(1),
+            source: FoodSource::Livsmedelsverket,
+            name: "Mjöl".to_owned(),
+            name_en: None,
+            nutrients: Nutrients::new(160.0, 3.0, 0.0, 0.0).unwrap(),
+        };
+        let figures = |grams: f64| preview_figures(&food, Grams::new(grams).unwrap());
+
+        assert_eq!(
+            figures(200.0),
+            ("200".to_owned(), "320".to_owned(), "6.0".to_owned())
+        );
+        assert_eq!(
+            figures(12.5),
+            ("12.5".to_owned(), "20".to_owned(), "0.4".to_owned())
+        );
     }
 
     #[test]

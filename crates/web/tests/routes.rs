@@ -3340,8 +3340,8 @@ async fn ingredient_editor_prefills_the_guess_and_its_results() {
             ),
             r#"<input type="hidden" name="text" value="500 g nötfärs">"#,
             r#"<div id="food-amount-1">"#,
-            r#"<input id="amount-1" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500">"#,
-            r#"<select id="unit-1" name="unit">"#,
+            r#"<input id="amount-1" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500" hx-get="#,
+            r#"<select id="unit-1" name="unit" hx-get="#,
             r#"<option value="g" selected>g</option>"#,
             r#"<option value="hg">hg</option>"#,
             r#"<option value="kg">kg</option>"#,
@@ -3395,7 +3395,7 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
                 r#"<span class="name">Grädde</span><span class="num">300</span><span class="num">2.0 g</span></label>"#,
                 &food_radio(whipping, false),
                 &format!(
-                    r#"name="amount" type="text" inputmode="decimal" autocomplete="off" value="{grams}">"#
+                    r#"name="amount" type="text" inputmode="decimal" autocomplete="off" value="{grams}" hx-get="#
                 ),
                 r#"<option value="g" selected>g</option>"#,
                 r#"<option value="hg">hg</option>"#,
@@ -3866,9 +3866,11 @@ fn assert_amount_fields(
     food: Option<FoodId>,
 ) {
     let mut needles = vec![format!(
-        r#"<input id="amount-{position}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{amount}">"#
+        r#"<input id="amount-{position}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{amount}" hx-get="#
     )];
-    needles.push(format!(r#"<select id="unit-{position}" name="unit">"#));
+    needles.push(format!(
+        r#"<select id="unit-{position}" name="unit" hx-get="#
+    ));
     for (value, name) in units {
         let attribute = if *value == selected { " selected" } else { "" };
         needles.push(format!(
@@ -4069,6 +4071,300 @@ async fn amount_fragment_returns_404_for_unknown_recipe_or_position() {
     }
 }
 
+/// The grams preview of line `position`, with the figures (an empty string
+/// for none) and the link to the units of `food`.
+fn preview(position: u32, figures: &str, food: Option<FoodId>) -> String {
+    let link = food.map_or(String::new(), |food| {
+        format!(
+            r#" <a href="/foods/{}">Units for this food</a>"#,
+            food.get()
+        )
+    });
+    format!(r#"<p id="amount-preview-{position}" class="amount-preview">{figures}{link}</p>"#)
+}
+
+#[tokio::test]
+async fn amount_fragment_has_the_preview_and_its_triggers() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let paket = add_unit(&db, beef, "paket", 500.0).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "500 g nötfärs", None),
+        ingredient(None, "nötfärs", None),
+        ingredient(None, "1 paket nötfärs", None),
+    ];
+    let id = create(&db, &draft).await;
+    let food_id = beef.get().to_string();
+    let triggers = |position: u32, trigger: &str| {
+        format!(
+            r##"hx-get="/recipes/{id}/ingredients/{position}/preview" hx-trigger="{trigger}" hx-include="#food-results-{position}, #food-amount-{position}" hx-target="#amount-preview-{position}" hx-swap="outerHTML">"##
+        )
+    };
+
+    let response = send(app(&db), htmx_request(&amount_uri(id, 0, &food_id), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            &format!(
+                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500" {}"#,
+                triggers(0, "input changed delay:300ms")
+            ),
+            &format!(
+                r#"<select id="unit-0" name="unit" {}"#,
+                triggers(0, "change")
+            ),
+            "</select>",
+            &preview(
+                0,
+                "= <strong>500 g</strong> · 1000 kcal · 100.0 g protein",
+                Some(beef),
+            ),
+        ],
+    );
+    assert_eq!(
+        response.body.matches(r#"<p id="amount-preview-"#).count(),
+        1
+    );
+
+    // A food unit, prefilled from the line.
+    let response = send(app(&db), htmx_request(&amount_uri(id, 2, &food_id), None)).await;
+    assert_contains(&response, &format!(r#"<option value="u{paket}" selected>"#));
+    assert_contains(
+        &response,
+        &preview(
+            2,
+            "= <strong>500 g</strong> · 1000 kcal · 100.0 g protein",
+            Some(beef),
+        ),
+    );
+
+    // Without an amount, only the link.
+    let response = send(app(&db), htmx_request(&amount_uri(id, 1, &food_id), None)).await;
+    assert_contains(&response, &preview(1, "", Some(beef)));
+
+    // Without a food, an empty preview.
+    let response = send(app(&db), htmx_request(&amount_uri(id, 0, ""), None)).await;
+    assert_contains(&response, &preview(0, "", None));
+}
+
+#[tokio::test]
+async fn panel_and_search_have_the_preview_for_the_stored_food() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "500 g nötfärs", Some((beef, 12.5))),
+        ingredient(None, "500 g nötfärs", None),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = send(
+        app(&db),
+        htmx_request(&format!("/recipes/{id}/ingredients/0/edit"), None),
+    )
+    .await;
+    assert_in_order(
+        &response,
+        &[
+            r#"<div id="food-amount-0">"#,
+            &preview(
+                0,
+                "= <strong>12.5 g</strong> · 25 kcal · 2.5 g protein",
+                Some(beef),
+            ),
+            r#"<button type="submit">Save</button>"#,
+        ],
+    );
+
+    // An unmatched line has no food yet, so the preview is empty.
+    let response = send(
+        app(&db),
+        htmx_request(&format!("/recipes/{id}/ingredients/1/edit"), None),
+    )
+    .await;
+    assert_contains(&response, &preview(1, "", None));
+
+    // A new search resets the preview with the amount.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, "nötfärs"), None)).await;
+    assert_in_order(
+        &response,
+        &[
+            r#"<div id="food-amount-0" hx-swap-oob="true">"#,
+            &preview(
+                0,
+                "= <strong>500 g</strong> · 1000 kcal · 100.0 g protein",
+                Some(beef),
+            ),
+        ],
+    );
+}
+
+/// The URI of a line's grams preview.
+fn preview_uri(id: i64, position: u32, food_id: &str, amount: &str, unit: &str) -> String {
+    let query =
+        serde_urlencoded::to_string([("food_id", food_id), ("amount", amount), ("unit", unit)])
+            .unwrap();
+    format!("/recipes/{id}/ingredients/{position}/preview?{query}")
+}
+
+#[tokio::test]
+async fn preview_shows_the_grams_kcal_and_protein_like_a_save() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let paket = add_unit(&db, beef, "paket", 500.0).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![
+        ingredient(None, "salt", None),
+        ingredient(None, "nötfärs", None),
+    ];
+    let id = create(&db, &draft).await;
+    let food_id = beef.get().to_string();
+    let paket = format!("u{paket}");
+
+    for (amount, unit, figures) in [
+        (
+            "200",
+            "g",
+            "= <strong>200 g</strong> · 400 kcal · 40.0 g protein",
+        ),
+        (
+            " 1,5 ",
+            "hg",
+            "= <strong>150 g</strong> · 300 kcal · 30.0 g protein",
+        ),
+        (
+            "0.07",
+            "hg",
+            "= <strong>7 g</strong> · 14 kcal · 1.4 g protein",
+        ),
+        (
+            "2",
+            "kg",
+            "= <strong>2000 g</strong> · 4000 kcal · 400.0 g protein",
+        ),
+        ("1/2", "g", ""),
+        (
+            "2",
+            paket.as_str(),
+            "= <strong>1000 g</strong> · 2000 kcal · 200.0 g protein",
+        ),
+    ] {
+        let uri = preview_uri(id, 1, &food_id, amount, unit);
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert!(header(&response, &header::CONTENT_TYPE).starts_with("text/html"));
+        assert_fragment(&response);
+        assert_eq!(
+            response.body.trim(),
+            preview(1, figures, Some(beef)),
+            "{uri}"
+        );
+    }
+
+    // Without htmx, the fragment is returned too.
+    let response = get(app(&db), &preview_uri(id, 0, &food_id, "100", "g")).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.body.trim(),
+        preview(
+            0,
+            "= <strong>100 g</strong> · 200 kcal · 20.0 g protein",
+            Some(beef)
+        )
+    );
+}
+
+#[tokio::test]
+async fn preview_without_a_valid_amount_or_unit_has_only_the_link() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let pork = insert_food(&db, "Fläskfärs", [250.0, 17.0, 0.0, 20.0]).await;
+    let other = add_unit(&db, pork, "paket", 500.0).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![ingredient(None, "nötfärs", None)];
+    let id = create(&db, &draft).await;
+    let food_id = beef.get().to_string();
+    let other = format!("u{other}");
+
+    for (amount, unit) in [
+        ("", "g"),
+        ("   ", "g"),
+        ("abc", "g"),
+        ("0", "g"),
+        ("-1", "g"),
+        ("NaN", "g"),
+        ("1,5,3", "g"),
+        // The grams aren't finite.
+        ("1e308", "kg"),
+        ("200", ""),
+        ("200", "dl"),
+        ("200", "u"),
+        ("200", "uabc"),
+        // A unit of another food, like a save.
+        ("200", other.as_str()),
+    ] {
+        let uri = preview_uri(id, 0, &food_id, amount, unit);
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(response.body.trim(), preview(0, "", Some(beef)), "{uri}");
+    }
+
+    // Without any query, no food either.
+    let uri = format!("/recipes/{id}/ingredients/0/preview");
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body.trim(), preview(0, "", None));
+}
+
+#[tokio::test]
+async fn preview_without_a_known_food_is_empty() {
+    let db = database().await;
+    let beef = insert_food(&db, "Nötfärs", [200.0, 20.0, 0.0, 13.0]).await;
+    let mut draft = draft("Köttbullar", 4);
+    draft.ingredients = vec![ingredient(None, "nötfärs", None)];
+    let id = create(&db, &draft).await;
+    let unknown = (beef.get() + 1).to_string();
+
+    for food_id in ["", "abc", "-1", unknown.as_str()] {
+        let uri = preview_uri(id, 0, food_id, "200", "g");
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(response.body.trim(), preview(0, "", None), "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn preview_returns_404_for_unknown_recipe_or_position() {
+    let db = database().await;
+    let salt = insert_food(&db, "Salt", [0.0, 0.0, 0.0, 0.0]).await;
+    let mut draft = draft("Gryta", 2);
+    draft.ingredients = vec![ingredient(None, "1 tsk salt", None)];
+    let id = create(&db, &draft).await;
+    let food_id = salt.get().to_string();
+    let query = format!("food_id={food_id}&amount=5&unit=g");
+
+    for uri in [
+        preview_uri(999, 0, &food_id, "5", "g"),
+        preview_uri(id, 1, &food_id, "5", "g"),
+        format!("/recipes/0{id}/ingredients/0/preview?{query}"),
+        format!("/recipes/abc/ingredients/0/preview?{query}"),
+        format!("/recipes/{id}/ingredients/abc/preview?{query}"),
+        format!("/recipes/{id}/ingredients/01/preview?{query}"),
+        format!("/recipes/{id}/ingredients/-1/preview?{query}"),
+    ] {
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_fragment(&response);
+        assert_contains(&response, "<h2>404 Not Found</h2>");
+    }
+}
+
 /// Posts the fields as a URL-encoded form with the `HX-Request` header, like
 /// htmx.
 fn htmx_post(uri: &str, fields: &[(&str, &str)]) -> Request<Body> {
@@ -4190,7 +4486,7 @@ async fn saving_a_match_returns_the_panel_the_line_and_the_head() {
             r#"<p class="match-panel-eyebrow">Line 1 of 2</p>"#,
             r#"name="q" value="nötfärs" "#,
             &food_radio(beef, true),
-            r#"autocomplete="off" value="500">"#,
+            r#"autocomplete="off" value="500" hx-get="#,
             ">Remove match</button>",
             &next_button(id, 1),
         ],
@@ -4304,7 +4600,7 @@ async fn removing_a_match_returns_the_panel_the_unmatched_line_and_the_head() {
         &[
             r#"name="q" value="flingsalt" "#,
             &food_radio(flakes, false),
-            r#"autocomplete="off" value="">"#,
+            r#"autocomplete="off" value="" hx-get="#,
         ],
     );
     assert_lacks(&response, &food_radio(salt, false));
@@ -4446,8 +4742,8 @@ async fn saving_without_a_food_shows_the_editor_again() {
                 &food_radio(organic, false),
                 "</fieldset>",
                 r#"<input type="hidden" name="text" value="500 g nötfärs">"#,
-                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500,5">"#,
-                r#"<select id="unit-0" name="unit">"#,
+                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="500,5" hx-get="#,
+                r#"<select id="unit-0" name="unit" hx-get="#,
                 r#"<option value="g" selected>g</option>"#,
                 "</select>",
                 r#"<small id="food-error-0" class="form-errors food-error">Choose a food.</small>"#,
@@ -4505,10 +4801,10 @@ async fn saving_an_invalid_amount_shows_the_editor_again() {
                 &food_radio(cream, false),
                 &food_radio(whipping, true),
                 &format!(
-                    r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{amount}" aria-invalid="true" aria-describedby="amount-error-0">"#
+                    r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{amount}" aria-invalid="true" aria-describedby="amount-error-0" hx-get="#
                 ),
                 r#"<small id="amount-error-0">Amount must be a number greater than 0.</small>"#,
-                r#"<select id="unit-0" name="unit">"#,
+                r#"<select id="unit-0" name="unit" hx-get="#,
                 &format!(r#"<option value="{dl_value}" selected>dl</option>"#),
                 &format!(r#"<a href="/foods/{whipping_id}">Units for this food</a>"#),
                 ">Remove match</button>",
@@ -4565,7 +4861,7 @@ async fn saving_an_invalid_amount_shows_the_editor_again() {
         &[
             r##"<fieldset hx-target:inherited="#food-amount-0" aria-describedby="food-error-0">"##,
             &food_radio(cream, false),
-            r#"autocomplete="off" value="x">"#,
+            r#"autocomplete="off" value="x" hx-get="#,
             "Choose a food.",
         ],
     );
@@ -4605,7 +4901,7 @@ async fn saving_an_unknown_food_shows_the_editor_again() {
             r#"name="q" value="nötfärs" "#,
             r##"<fieldset hx-target:inherited="#food-amount-0" aria-describedby="food-error-0">"##,
             &food_radio(beef, false),
-            r#"autocomplete="off" value="500">"#,
+            r#"autocomplete="off" value="500" hx-get="#,
             "Choose a food.",
         ],
     );
@@ -4686,7 +4982,7 @@ async fn saving_change_unchanged_rounds_the_stored_grams() {
             &editor,
             &[
                 &format!(
-                    r#"<input id="amount-{position}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{shown}">"#
+                    r#"<input id="amount-{position}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{shown}" hx-get="#
                 ),
                 r#"<option value="g" selected>g</option>"#,
             ],
@@ -4779,8 +5075,8 @@ async fn saving_a_unit_the_food_doesnt_have_shows_the_editor_again() {
             &[
                 &food_radio(tomatoes, false),
                 &food_radio(passata, true),
-                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="2">"#,
-                r#"<select id="unit-0" name="unit" aria-invalid="true" aria-describedby="unit-error-0">"#,
+                r#"<input id="amount-0" name="amount" type="text" inputmode="decimal" autocomplete="off" value="2" hx-get="#,
+                r#"<select id="unit-0" name="unit" aria-invalid="true" aria-describedby="unit-error-0" hx-get="#,
                 r#"<option value="g" selected>g</option>"#,
                 r#"<option value="hg">hg</option>"#,
                 r#"<option value="kg">kg</option>"#,
@@ -4829,7 +5125,7 @@ async fn saving_an_invalid_amount_and_unit_shows_only_the_amount_message() {
         &[
             r#"value="abc" aria-invalid="true""#,
             "Amount must be a number greater than 0.",
-            r#"<select id="unit-0" name="unit">"#,
+            r#"<select id="unit-0" name="unit" hx-get="#,
         ],
     );
     assert_lacks(&response, "Choose a unit.");
@@ -4867,7 +5163,7 @@ async fn saving_an_unknown_food_with_a_food_unit_asks_for_a_food() {
         &response,
         &[
             &food_radio(tomatoes, false),
-            r#"autocomplete="off" value="abc">"#,
+            r#"autocomplete="off" value="abc" hx-get="#,
             r#"<option value="g" selected>g</option>"#,
             "Choose a food.",
         ],

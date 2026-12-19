@@ -1,14 +1,14 @@
 <div class="ingredient-amount">
   <div>
     <label for="amount-{{ position }}">Amount</label>
-    <input id="amount-{{ position }}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{{ amount.value }}"{% if amount.value_error.is_some() %} aria-invalid="true" aria-describedby="amount-error-{{ position }}"{% endif %}>
+    <input id="amount-{{ position }}" name="amount" type="text" inputmode="decimal" autocomplete="off" value="{{ amount.value }}"{% if amount.value_error.is_some() %} aria-invalid="true" aria-describedby="amount-error-{{ position }}"{% endif %} hx-get="/recipes/{{ id }}/ingredients/{{ position }}/preview" hx-trigger="input changed delay:300ms" hx-include="#food-results-{{ position }}, #food-amount-{{ position }}" hx-target="#amount-preview-{{ position }}" hx-swap="outerHTML">
     {% if let Some(message) = amount.value_error %}
     <small id="amount-error-{{ position }}">{{ message }}</small>
     {% endif %}
   </div>
   <div>
     <label for="unit-{{ position }}">Unit</label>
-    <select id="unit-{{ position }}" name="unit"{% if amount.unit_error.is_some() %} aria-invalid="true" aria-describedby="unit-error-{{ position }}"{% endif %}>
+    <select id="unit-{{ position }}" name="unit"{% if amount.unit_error.is_some() %} aria-invalid="true" aria-describedby="unit-error-{{ position }}"{% endif %} hx-get="/recipes/{{ id }}/ingredients/{{ position }}/preview" hx-trigger="change" hx-include="#food-results-{{ position }}, #food-amount-{{ position }}" hx-target="#amount-preview-{{ position }}" hx-swap="outerHTML">
       {% for unit in amount.units %}
       <option value="{{ unit.value }}"{% if unit.selected %} selected{% endif %}>{{ unit.name }}</option>
       {% endfor %}
@@ -18,6 +18,5 @@
     {% endif %}
   </div>
 </div>
-{% if let Some(food_id) = amount.food_id %}
-<p class="ingredient-units-link"><a href="/foods/{{ food_id }}">Units for this food</a></p>
-{% endif %}
+{% let preview = amount.preview %}
+{% include "ingredients/preview.html" %}
