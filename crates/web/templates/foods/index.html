@@ -8,13 +8,25 @@
   <p>{{ all }}</p>
 </div>
 {#- Without JavaScript the form is a plain search; with htmx the field
-    fetches the list as you type. #}
+    fetches the list as you type. Both send the panel's food, so it stays
+    picked. #}
 <form class="foods-search" method="get" action="/foods">
-  <input id="food-q" type="search" name="q" value="{{ q }}" placeholder="Search foods, in Swedish or English" aria-label="Search foods" autocomplete="off" hx-get="/foods/list" hx-trigger="input changed delay:300ms, search" hx-target="#food-list">
+  <input id="food-q" type="search" name="q" value="{{ q }}" placeholder="Search foods, in Swedish or English" aria-label="Search foods" autocomplete="off" hx-get="/foods/list" hx-trigger="input changed delay:300ms, search" hx-target="#food-list" hx-include="closest form">
+  <input type="hidden" name="food" value="{% if let Some(food) = food %}{{ food }}{% endif %}">
 </form>
 <div class="food-split">
   <div id="food-list">
     {{ list|safe }}
   </div>
+  <article id="food-panel" class="{% if open %}food-panel sheet open{% else %}food-panel sheet{% endif %}">
+    {% if let Some(panel) = panel %}
+    {{ panel|safe }}
+    {% else %}
+    <p class="food-panel-empty">Pick a food to see its values, units and recipes.</p>
+    {% endif %}
+  </article>
+  {#- On phones the panel is a sheet over the page, dimmed by this backdrop
+      while it is open. recipe.js closes the sheet when it is tapped. #}
+  <div class="sheet-backdrop"></div>
 </div>
 {% endblock %}

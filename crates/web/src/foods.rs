@@ -9,16 +9,16 @@ use askama::Template;
 use axum::Form;
 use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use recipe_db::StoredFood;
-use recipe_domain::food::{Food, FoodId, search_words};
+use recipe_db::{RecipeRef, StoredFood};
+use recipe_domain::food::{Food, FoodId, FoodSource, search_words};
 use recipe_domain::recipe::Grams;
 use recipe_domain::unit::{FoodUnit, FoodUnitId, UnitName, UnitNameError};
 use serde::Deserialize;
 
 use crate::error::AppError;
-use crate::ingredient_match::parse_grams;
+use crate::ingredient_match::{format_weight, parse_grams};
 use crate::recipe_form::{format_grams, format_kcal};
 use crate::recipes::parse_url_id;
 use crate::routes::AppState;
@@ -43,6 +43,7 @@ const PAGE_SIZE: usize = 100;
 #[serde(default)]
 pub struct ListQuery {
     q: String,
+    food: String,
     shown: String,
     offset: String,
 }
@@ -67,6 +68,18 @@ impl ListQuery {
     fn offset(&self) -> Option<usize> {
         self.offset.parse().ok()
     }
+
+    /// The picked food, if `food` is a number. It may not be in the list.
+    fn food(&self) -> Option<FoodId> {
+        self.food.parse().ok().map(FoodId::new)
+    }
+}
+
+/// What the links in the list keep: the query and the picked food.
+#[derive(Clone, Copy)]
+struct ListState<'a> {
+    q: &'a str,
+    food: Option<FoodId>,
 }
 
 /// Every food that matches a query, before the shown slice is taken.
@@ -103,6 +116,13 @@ struct Index {
     /// The number of foods, as "2,606 foods".
     all: String,
     list: List,
+    /// The food in the panel, for the search form to keep.
+    food: Option<i64>,
+    /// The panel, or `None` when nothing matches.
+    panel: Option<Panel>,
+    /// Whether the phone sheet starts open: only when `food` named a food
+    /// in the list.
+    open: bool,
 }
 
 /// The list: the count and column labels, the shown rows and "Show more",
@@ -118,7 +138,12 @@ struct List {
 }
 
 impl List {
-    fn new(query: &ListQuery, matches: &Matches, recipes: &HashMap<FoodId, u32>) -> Self {
+    fn new(
+        query: &ListQuery,
+        state: ListState<'_>,
+        matches: &Matches,
+        recipes: &HashMap<FoodId, u32>,
+    ) -> Self {
         let count = foods_text(matches.foods.len());
         Self {
             q: query.q.clone(),
@@ -128,7 +153,7 @@ impl List {
             } else {
                 format!("All {count}, A–Ö")
             },
-            rows: Rows::new(&matches.foods, 0, query.shown(), &query.q, recipes),
+            rows: Rows::new(&matches.foods, 0, query.shown(), state, recipes),
         }
     }
 }
@@ -143,27 +168,28 @@ struct Rows {
 
 impl Rows {
     /// The rows from `start` up to `end` of `foods`, which may be past the
-    /// end. A `start` past the end gives no rows.
+    /// end. A `start` past the end gives no rows. The rows link to the page
+    /// with `end` foods shown, and the picked food's row is marked.
     fn new(
         foods: &[Food],
         start: usize,
         end: usize,
-        q: &str,
+        state: ListState<'_>,
         recipes: &HashMap<FoodId, u32>,
     ) -> Self {
         let total = foods.len();
-        let end = end.min(total);
         let rows = foods
-            .get(start..end)
+            .get(start..end.min(total))
             .unwrap_or_default()
             .iter()
-            .map(|food| Row::new(food, recipes))
+            .map(|food| Row::new(food, state, end, recipes))
             .collect();
+        let end = end.min(total);
         let more = (end < total).then(|| More {
             count: PAGE_SIZE.min(total - end),
             total: foods_text(total),
-            href: list_url("/foods", q, ("shown", end + PAGE_SIZE)),
-            fragment: list_url("/foods/list", q, ("offset", end)),
+            href: list_url("/foods", state, Some(("shown", end + PAGE_SIZE))),
+            fragment: list_url("/foods/list", state, Some(("offset", end))),
         });
         Self { rows, more }
     }
@@ -173,6 +199,10 @@ impl Rows {
 struct Row {
     id: i64,
     name: String,
+    /// The page with this food picked.
+    href: String,
+    /// Whether this is the picked food.
+    current: bool,
     /// The number of recipes that use the food, 0 for none.
     recipes: u32,
     kcal: String,
@@ -180,10 +210,21 @@ struct Row {
 }
 
 impl Row {
-    fn new(food: &Food, recipes: &HashMap<FoodId, u32>) -> Self {
+    fn new(
+        food: &Food,
+        state: ListState<'_>,
+        shown: usize,
+        recipes: &HashMap<FoodId, u32>,
+    ) -> Self {
+        let picked = ListState {
+            food: Some(food.id),
+            ..state
+        };
         Self {
             id: food.id.get(),
             name: food.name.clone(),
+            href: list_url("/foods", picked, Some(("shown", shown))),
+            current: state.food == Some(food.id),
             recipes: recipes.get(&food.id).copied().unwrap_or(0),
             kcal: format_kcal(food.nutrients.kcal()),
             protein: format_grams(food.nutrients.protein_g()),
@@ -200,14 +241,24 @@ struct More {
     fragment: String,
 }
 
-/// `path` with the query `q`, left out when empty, and one more parameter.
-fn list_url(path: &str, q: &str, (key, value): (&str, usize)) -> String {
-    let value = value.to_string();
+/// `path` with the query `q` and the picked food, each left out when there
+/// is none, and maybe one more parameter.
+fn list_url(path: &str, state: ListState<'_>, param: Option<(&str, usize)>) -> String {
+    let food = state.food.map(|food| food.get().to_string());
+    let param = param.map(|(key, value)| (key, value.to_string()));
     let mut params = Vec::new();
-    if !q.is_empty() {
-        params.push(("q", q));
+    if !state.q.is_empty() {
+        params.push(("q", state.q));
     }
-    params.push((key, &value));
+    if let Some(food) = &food {
+        params.push(("food", food));
+    }
+    if let Some((key, value)) = &param {
+        params.push((key, value));
+    }
+    if params.is_empty() {
+        return path.to_owned();
+    }
     let query = serde_urlencoded::to_string(params).expect("string pairs always encode");
     format!("{path}?{query}")
 }
@@ -227,9 +278,178 @@ fn foods_text(count: usize) -> String {
     format!("{text} {noun}")
 }
 
-/// `GET /foods?q=…&shown=…`: the search field and the list, the first
-/// `shown` foods (100 by default) of the matches of `q`, or of every food
-/// A–Ö when `q` has nothing to search for.
+/// The panel: everything the app has on a food.
+#[derive(Template)]
+#[template(path = "foods/panel.html")]
+struct Panel {
+    id: i64,
+    name: String,
+    name_en: Option<String>,
+    kcal: String,
+    protein: String,
+    /// Grams of protein per 100 kcal, `None` for a food without energy.
+    protein_per_100_kcal: Option<String>,
+    split: Option<Split>,
+    units: Vec<PanelUnit>,
+    /// The nutrients per 100 g and per unit.
+    nutrients: Vec<NutrientRow>,
+    recipes: Vec<RecipeLink>,
+    credit: Option<Credit>,
+}
+
+/// The share of energy from protein, carbs and fat, as widths in percent
+/// for the bar and as rounded percentages.
+struct Split {
+    label: String,
+    protein: Share,
+    carbs: Share,
+    fat: Share,
+}
+
+struct Share {
+    width: String,
+    percent: String,
+}
+
+impl Share {
+    fn new(share: f64) -> Self {
+        let percent = share * 100.0;
+        Self {
+            width: format!("{percent:.1}"),
+            percent: format!("{percent:.0}"),
+        }
+    }
+}
+
+struct PanelUnit {
+    name: String,
+    grams: String,
+}
+
+/// A nutrient's values: per 100 g first, then per unit.
+struct NutrientRow {
+    label: &'static str,
+    unit: &'static str,
+    values: Vec<String>,
+}
+
+struct RecipeLink {
+    id: i64,
+    name: String,
+}
+
+/// The credit a food's source asks for.
+struct Credit {
+    source: &'static str,
+    source_url: &'static str,
+    /// The food's id in the source, as "food no. 123".
+    number: String,
+    /// The source's loaded version, if known.
+    version: Option<String>,
+    licence: &'static str,
+    licence_url: &'static str,
+}
+
+impl Credit {
+    /// The credit for a food from `source`, or `None` for a source that
+    /// asks for none.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the only source asks for a credit, but other sources may not"
+    )]
+    fn new(source: FoodSource, source_id: &str, version: Option<String>) -> Option<Self> {
+        match source {
+            FoodSource::Livsmedelsverket => Some(Self {
+                source: "Livsmedelsverket",
+                source_url: "https://www.livsmedelsverket.se/",
+                number: source_id.to_owned(),
+                version,
+                licence: "CC BY 4.0",
+                licence_url: "https://creativecommons.org/licenses/by/4.0/",
+            }),
+        }
+    }
+}
+
+impl Panel {
+    /// The panel for a stored food, with its units, the recipes that use
+    /// it and its source's credit.
+    async fn load(state: &AppState, stored: &StoredFood) -> Result<Self, AppError> {
+        let food = &stored.food;
+        let units = recipe_db::list_food_units(&state.db, food.id).await?;
+        let recipes = recipe_db::list_recipes_using_food(&state.db, food.id).await?;
+        let version = recipe_db::get_food_source_version(&state.db, food.source).await?;
+        Ok(Self::new(stored, &units, &recipes, version))
+    }
+
+    fn new(
+        stored: &StoredFood,
+        units: &[FoodUnit],
+        recipes: &[RecipeRef],
+        version: Option<String>,
+    ) -> Self {
+        let food = &stored.food;
+        let nutrients = &food.nutrients;
+        let row = |label, unit, value: f64, format: fn(f64) -> String| NutrientRow {
+            label,
+            unit,
+            values: std::iter::once(format(value))
+                .chain(units.iter().map(|u| format(value * u.grams.get() / 100.0)))
+                .collect(),
+        };
+        Self {
+            id: food.id.get(),
+            name: food.name.clone(),
+            name_en: food.name_en.clone(),
+            kcal: format_kcal(nutrients.kcal()),
+            protein: format_grams(nutrients.protein_g()),
+            protein_per_100_kcal: nutrients.protein_per_100_kcal().map(format_grams),
+            split: nutrients.energy_split().map(|split| {
+                let (protein, carbs, fat) = (
+                    Share::new(split.protein),
+                    Share::new(split.carbs),
+                    Share::new(split.fat),
+                );
+                Split {
+                    label: format!(
+                        "Energy: {} % protein, {} % carbs, {} % fat",
+                        protein.percent, carbs.percent, fat.percent
+                    ),
+                    protein,
+                    carbs,
+                    fat,
+                }
+            }),
+            units: units
+                .iter()
+                .map(|unit| PanelUnit {
+                    name: unit.name.as_str().to_owned(),
+                    grams: format_weight(unit.grams),
+                })
+                .collect(),
+            nutrients: vec![
+                row("Energy", "kcal", nutrients.kcal(), format_kcal),
+                row("Protein", "g", nutrients.protein_g(), format_grams),
+                row("Carbs", "g", nutrients.carbs_g(), format_grams),
+                row("Fat", "g", nutrients.fat_g(), format_grams),
+            ],
+            recipes: recipes
+                .iter()
+                .map(|recipe| RecipeLink {
+                    id: recipe.id.get(),
+                    name: recipe.name.as_str().to_owned(),
+                })
+                .collect(),
+            credit: Credit::new(food.source, &stored.source_id, version),
+        }
+    }
+}
+
+/// `GET /foods?q=…&food=…&shown=…`: the search field and the list, the
+/// first `shown` foods (100 by default) of the matches of `q`, or of every
+/// food A–Ö when `q` has nothing to search for, and the panel of the food
+/// `food`. When `food` isn't in the list, the panel has the list's first
+/// food, and the phone sheet starts closed.
 pub async fn index(
     State(state): State<AppState>,
     query: Result<Query<ListQuery>, QueryRejection>,
@@ -241,38 +461,84 @@ pub async fn index(
     } else {
         matches.foods.len()
     };
+    let requested = query
+        .food()
+        .and_then(|id| matches.foods.iter().find(|food| food.id == id));
+    let open = requested.is_some();
+    let picked = requested
+        .or_else(|| matches.foods.first())
+        .map(|food| food.id);
+    let panel = match picked {
+        Some(id) => {
+            let stored = recipe_db::get_food(&state.db, id)
+                .await?
+                .ok_or(AppError::NotFound)?;
+            Some(Panel::load(&state, &stored).await?)
+        }
+        None => None,
+    };
     let recipes = recipe_db::count_recipes_by_food(&state.db).await?;
+    let list_state = ListState {
+        q: &query.q,
+        food: picked,
+    };
     let page = Index {
         q: query.q.clone(),
         all: foods_text(all),
-        list: List::new(&query, &matches, &recipes),
+        list: List::new(&query, list_state, &matches, &recipes),
+        food: picked.map(FoodId::get),
+        panel,
+        open,
     };
     Ok(Html(page.render()?))
 }
 
-/// `GET /foods/list?q=…&shown=…`: the list for the live search, as on
-/// [`index`]. With `offset=N` it is only the 100 rows from `N` and the next
-/// "Show more", for "Show more" to replace itself with; an offset past the
-/// end gives nothing.
+/// `GET /foods/list?q=…&food=…&shown=…`: the list for the live search, as
+/// on [`index`], with the row of `food` marked if it is in the list. It
+/// replaces the URL with the page's, `/foods?q=…&food=…`. With `offset=N`
+/// it is only the 100 rows from `N` and the next "Show more", for "Show
+/// more" to replace itself with; an offset past the end gives nothing.
 pub async fn list(
     State(state): State<AppState>,
     query: Result<Query<ListQuery>, QueryRejection>,
-) -> Result<Html<String>, AppError> {
+) -> Result<Response, AppError> {
     let query = ListQuery::read(query);
     let matches = Matches::find(&state, &query.q).await?;
     let recipes = recipe_db::count_recipes_by_food(&state.db).await?;
-    let html = match query.offset() {
-        Some(offset) => Rows::new(
+    let list_state = ListState {
+        q: &query.q,
+        food: query.food(),
+    };
+    if let Some(offset) = query.offset() {
+        let rows = Rows::new(
             &matches.foods,
             offset,
             offset.saturating_add(PAGE_SIZE),
-            &query.q,
+            list_state,
             &recipes,
-        )
-        .render()?,
-        None => List::new(&query, &matches, &recipes).render()?,
-    };
-    Ok(Html(html))
+        );
+        return Ok(Html(rows.render()?).into_response());
+    }
+    let url = HeaderValue::try_from(list_url("/foods", list_state, None))
+        .expect("URL-encoded text is a valid header value");
+    let list = List::new(&query, list_state, &matches, &recipes);
+    Ok(([(HX_REPLACE_URL, url)], Html(list.render()?)).into_response())
+}
+
+const HX_REPLACE_URL: HeaderName = HeaderName::from_static("hx-replace-url");
+
+/// `GET /foods/{id}/panel`: the panel for the foods page. An unknown or a
+/// removed food is a 404, since the page never lists removed foods.
+pub async fn panel(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Html<String>, AppError> {
+    let id = parse_food_id(&id)?;
+    let stored = recipe_db::get_food(&state.db, id)
+        .await?
+        .filter(|stored| !stored.removed)
+        .ok_or(AppError::NotFound)?;
+    Ok(Html(Panel::load(&state, &stored).await?.render()?))
 }
 
 #[derive(Template)]
@@ -528,10 +794,23 @@ mod tests {
 
     #[test]
     fn list_url_leaves_out_an_empty_query_and_encodes_it() {
-        assert_eq!(list_url("/foods", "", ("shown", 200)), "/foods?shown=200");
+        let empty = ListState { q: "", food: None };
+        assert_eq!(list_url("/foods", empty, None), "/foods");
         assert_eq!(
-            list_url("/foods/list", "röd lök&", ("offset", 100)),
-            "/foods/list?q=r%C3%B6d+l%C3%B6k%26&offset=100"
+            list_url("/foods", empty, Some(("shown", 200))),
+            "/foods?shown=200"
+        );
+        let state = ListState {
+            q: "röd lök&",
+            food: Some(FoodId::new(7)),
+        };
+        assert_eq!(
+            list_url("/foods/list", state, Some(("offset", 100))),
+            "/foods/list?q=r%C3%B6d+l%C3%B6k%26&food=7&offset=100"
+        );
+        assert_eq!(
+            list_url("/foods", ListState { q: "", ..state }, None),
+            "/foods?food=7"
         );
     }
 }

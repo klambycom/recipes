@@ -1,7 +1,8 @@
-{#- "Show more" is a link to the page with more foods shown. With htmx it
-    replaces its own item with the next rows and the next "Show more". #}
+{#- Rows and "Show more" are links to the page. With htmx a row gets its
+    food's panel and pushes its URL, and "Show more" replaces its own item
+    with the next rows and the next "Show more". #}
 {% for row in rows %}
-<li><a href="/foods/{{ row.id }}"><span>{{ row.name }}{% if row.recipes > 0 %} <span class="badge">{{ row.recipes }} {% if row.recipes == 1 %}recipe{% else %}recipes{% endif %}</span>{% endif %}</span><span class="num">{{ row.kcal }}</span><span class="num">{{ row.protein }} g</span></a></li>
+<li><a href="{{ row.href }}"{% if row.current %} aria-current="true"{% endif %} hx-push-url="{{ row.href }}" hx-status:4xx="push:false" hx-target="#food-panel" hx-get="/foods/{{ row.id }}/panel"><span>{{ row.name }}{% if row.recipes > 0 %} <span class="badge">{{ row.recipes }} {% if row.recipes == 1 %}recipe{% else %}recipes{% endif %}</span>{% endif %}</span><span class="num">{{ row.kcal }}</span><span class="num">{{ row.protein }} g</span></a></li>
 {% endfor %}
 {% if let Some(more) = more %}
 <li class="more"><a href="{{ more.href }}" role="button" class="secondary outline more-button" hx-get="{{ more.fragment }}" hx-target="closest li" hx-swap="outerHTML">Show {{ more.count }} more of {{ more.total }}</a></li>

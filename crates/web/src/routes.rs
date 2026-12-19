@@ -90,6 +90,7 @@ pub fn router(state: AppState) -> Router {
         .route("/foods", get(foods::index))
         .route("/foods/list", get(foods::list))
         .route("/foods/{id}", get(foods::show))
+        .route("/foods/{id}/panel", get(foods::panel))
         .route("/foods/{id}/units", post(foods::add_unit))
         .route("/foods/{id}/units/{unit_id}", post(foods::update_unit))
         .route(
