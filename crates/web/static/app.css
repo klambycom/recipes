@@ -1203,6 +1203,321 @@ ul.food-units .form-actions {
   margin-bottom: var(--pico-spacing);
 }
 
+/* The foods page: the title and the search across the full width, then
+   the list, and on desktop the picked food's panel beside it. */
+.foods-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--pico-spacing);
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.foods-head h1 {
+  margin: 0;
+}
+
+.foods-head p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.foods-search input#food-q {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.food-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--pico-spacing) * 2.5);
+  align-items: start;
+}
+
+/* The list: the name with its recipe badge, then kcal and protein per
+   100 g in their own columns, under a header with the count. The picked
+   food's row is raised. */
+.pick-head,
+.pick-list > li:not(.more) > a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3rem 3.75rem;
+  gap: calc(var(--pico-spacing) / 2);
+}
+
+.pick-head {
+  margin-bottom: 0.3rem;
+  padding: 0 0 0.3rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+.pick-head .num {
+  text-align: right;
+}
+
+ul.pick-list {
+  margin: 0;
+  padding: 0;
+}
+
+ul.pick-list > li {
+  list-style: none;
+  margin: 0 calc(var(--pico-spacing) / -2);
+}
+
+.pick-list > li:not(.more) > a {
+  --pico-color: inherit;
+  align-items: baseline;
+  padding: 0.45rem calc(var(--pico-spacing) / 2);
+  border-radius: var(--pico-border-radius);
+  color: inherit;
+  font-size: 0.925rem;
+  text-decoration: none;
+}
+
+.pick-list > li:not(.more) > a:hover {
+  background: color-mix(in srgb, var(--pico-muted-border-color) 50%, transparent);
+}
+
+.pick-list > li:not(.more) > a[aria-current] {
+  background: var(--pico-card-background-color);
+  box-shadow: inset 3px 0 0 var(--pico-primary-background), var(--pico-card-box-shadow);
+  font-weight: 600;
+}
+
+.pick-list .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  font-weight: normal;
+  color: var(--pico-muted-color);
+}
+
+.badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--pico-primary-background) 15%, transparent);
+  color: var(--pico-primary);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: 0.1rem;
+  white-space: nowrap;
+}
+
+/* "Show 100 more" is the list's last item, but a full-width button rather
+   than a row. */
+ul.pick-list > li.more {
+  margin: var(--pico-spacing) 0;
+}
+
+.more-button {
+  display: block;
+  width: 100%;
+}
+
+.empty-results {
+  padding: calc(var(--pico-spacing) * 2) 0;
+  text-align: center;
+  color: var(--pico-muted-color);
+}
+
+/* The panel: the names, the facts and the energy split, then the
+   nutrients, the units, the recipes and the source's credit. */
+article.food-panel {
+  --e-protein: #4f86d9;
+  --e-carbs: #e2a73c;
+  --e-fat: #d5654f;
+  margin: 0;
+}
+
+.food-panel h2 {
+  margin: 0 0 0.15rem;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.food-panel .name-en {
+  margin: 0 0 var(--pico-spacing);
+  color: var(--pico-muted-color);
+}
+
+.food-panel h3 {
+  margin: calc(var(--pico-spacing) * 1.25) 0 calc(var(--pico-spacing) / 2);
+  font-size: 0.95rem;
+}
+
+.food-panel h3 small {
+  color: var(--pico-muted-color);
+}
+
+.food-panel ul.recipe-facts {
+  margin-bottom: calc(var(--pico-spacing) * 0.75);
+}
+
+.energy-bar {
+  display: flex;
+  height: 0.6rem;
+  margin-bottom: 0.4rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--pico-muted-border-color);
+}
+
+.energy-bar > span {
+  display: block;
+  height: 100%;
+}
+
+.e-protein {
+  background: var(--e-protein);
+}
+
+.e-carbs {
+  background: var(--e-carbs);
+}
+
+.e-fat {
+  background: var(--e-fat);
+}
+
+.energy-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pico-spacing);
+  font-size: 0.8rem;
+  color: var(--pico-muted-color);
+}
+
+.energy-split i {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.3rem;
+  border-radius: 50%;
+}
+
+.food-panel table {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.food-panel th,
+.food-panel td {
+  padding: 0.35rem 0.5rem;
+}
+
+.food-panel td,
+.food-panel thead th:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.food-panel thead th {
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+ul.unit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+ul.unit-chips li {
+  list-style: none;
+  margin: 0;
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
+  font-size: 0.85rem;
+}
+
+ul.unit-chips li span {
+  color: var(--pico-muted-color);
+}
+
+.food-panel ul.unit-chips + a,
+.food-panel .food-panel-note + a {
+  font-size: 0.875rem;
+}
+
+.food-panel ul.plain {
+  margin: 0;
+  padding: 0;
+}
+
+.food-panel ul.plain li {
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--pico-muted-border-color) 60%, transparent);
+}
+
+.food-panel ul.plain li:last-child {
+  border-bottom: 0;
+}
+
+.food-panel-note,
+.food-panel-empty {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.food-panel-empty {
+  margin: 0;
+}
+
+.food-panel p.source {
+  margin: calc(var(--pico-spacing) * 1.25) 0 0;
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+.food-panel p.source a {
+  color: inherit;
+}
+
+/* Phones: the panel is a sheet that scrolls on its own, with room for the
+   close button beside the name. */
+@media (width < 1024px) {
+  article.food-panel {
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+
+  .food-panel h2 {
+    padding-right: 2.25rem;
+  }
+}
+
+/* Desktop: the panel sticks beside the list. It is never taller than the
+   window and scrolls on its own, so its bottom is always in reach. Its
+   scrolling isn't contained: in Chrome `overscroll-behavior: contain`
+   blocks scrolling the page over the panel even when its content fits. */
+@media (min-width: 1024px) {
+  .food-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    margin-top: calc(var(--pico-spacing) / 2);
+  }
+
+  article.food-panel {
+    position: sticky;
+    top: var(--pico-spacing);
+    max-height: calc(100vh - var(--pico-spacing) * 2);
+    overflow-y: auto;
+  }
+}
+
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
 .form-errors {
   color: var(--pico-del-color);

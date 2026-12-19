@@ -1370,6 +1370,47 @@ async fn ingredients_page_loads_the_script_with_the_sheet_controls() {
     assert_lacks(&response, "sheet-backdrop");
 }
 
+#[tokio::test]
+async fn foods_page_loads_the_script_with_the_panel_and_sheet_controls() {
+    let db = database().await;
+    let food = insert_food(&db, "Banan", [95.0, 1.1, 21.0, 0.3]).await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<head>",
+            r#"<script src="/static/htmx.min.js" defer></script>"#,
+            RECIPE_SCRIPT,
+            "</head>",
+            r#"<article id="food-panel" class="food-panel sheet">"#,
+            &format!(
+                r#"<div class="food-panel-body" data-food="{}">"#,
+                food.get()
+            ),
+            r#"<div class="sheet-handle" aria-hidden="true"></div>"#,
+            r#"<button type="button" class="sheet-close" aria-label="Close">×</button>"#,
+            "</article>",
+            r#"<div class="sheet-backdrop"></div>"#,
+        ],
+    );
+    assert_lacks(&response, "wake-lock");
+
+    // Without foods the panel is still there, without a food, so the
+    // script finds the page but has no row to mark.
+    let db = database().await;
+    let response = get(app(&db), "/foods").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, RECIPE_SCRIPT);
+    assert_contains(
+        &response,
+        r#"<article id="food-panel" class="food-panel sheet">"#,
+    );
+    assert_lacks(&response, "data-food");
+}
+
 const RECIPE_MENU_BUTTON: &str =
     r#"<summary role="button" class="secondary outline" aria-label="Recipe actions">⋯</summary>"#;
 

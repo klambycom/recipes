@@ -110,6 +110,34 @@
   });
 })();
 
+// The foods page: when a food's panel is loaded, open it as a sheet on
+// phones, mark the food's row, and keep the food in the search form, so
+// live search and a plain search keep it picked. Delegated on document and
+// looked up on each call, like the matching page, for Back and Forward.
+(() => {
+  if (!document.getElementById("food-panel")) return;
+
+  document.addEventListener("htmx:after:swap", (event) => {
+    const element = document.getElementById("food-panel");
+    // Only a swap of the whole panel, not of the list or "Show more".
+    if (!element || event.detail?.ctx?.target !== element) return;
+    // An error page has no food: the sheet, the list and the form stay.
+    const body = element.querySelector(":scope > [data-food]");
+    if (!body) return;
+    const food = body.dataset.food;
+    // `open` only shows on phones; on desktop the panel is always there.
+    element.classList.add("open");
+    const input = document.querySelector('.foods-search input[name="food"]');
+    if (input) input.value = food;
+    for (const row of document.querySelectorAll("#food-list [aria-current]")) {
+      row.removeAttribute("aria-current");
+    }
+    document
+      .querySelector(`#food-list a[hx-get="/foods/${food}/panel"]`)
+      ?.setAttribute("aria-current", "true");
+  });
+})();
+
 // Phone sheets: the close button or the backdrop closes any open sheet.
 // Each page's script opens its own. Delegated on document, so it still works
 // after htmx swaps the body on Back and Forward.
