@@ -1506,6 +1506,17 @@ ul.unit-chips li span {
     background: var(--pico-background-color);
   }
 
+  /* Once the sheet scrolls, a line and a soft shadow under the bar mark
+     where the content passes under it. Driven by the sheet's scroll
+     position; without support the bar has no shadow. */
+  @supports (animation-timeline: scroll()) {
+    .food-panel-top {
+      animation: food-panel-top-stuck linear both;
+      animation-timeline: scroll();
+      animation-range: 0 0.75rem;
+    }
+  }
+
   /* The button reaches below the bar: the bar's background keeps it
      legible over the content scrolling under it. Inherited, because Pico
      sets `--pico-background-color` to the button color on buttons. */
@@ -1516,6 +1527,18 @@ ul.unit-chips li span {
 
   .food-panel h2 {
     padding-right: 2.25rem;
+  }
+}
+
+@keyframes food-panel-top-stuck {
+  from {
+    box-shadow: none;
+  }
+
+  to {
+    box-shadow:
+      0 1px 0 var(--pico-muted-border-color),
+      0 6px 8px -6px rgb(0 0 0 / 0.25);
   }
 }
 
