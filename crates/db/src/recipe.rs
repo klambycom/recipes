@@ -365,7 +365,9 @@ fn listed_recipe(row: ListRow, lines: Vec<ListLine>) -> Result<ListedRecipe, Err
 /// A recipe's id and name, for linking to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecipeRef {
+    /// The recipe's internal id.
     pub id: RecipeId,
+    /// The recipe's name.
     pub name: RecipeName,
 }
 
