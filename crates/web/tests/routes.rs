@@ -5083,7 +5083,13 @@ async fn saving_a_unit_the_food_doesnt_have_shows_the_editor_again() {
                 &format!(r#"<option value="{paket}">paket</option>"#),
                 "</select>",
                 r#"<small id="unit-error-0">Choose a unit.</small>"#,
-                &format!(r#"<a href="/foods/{passata_id}">Units for this food</a>"#),
+                // The figures are for the `g` the select falls back to,
+                // which a second Save would send.
+                &preview(
+                    0,
+                    "= <strong>2 g</strong> · 1 kcal · 0.0 g protein",
+                    Some(passata),
+                ),
             ],
         );
         assert_lacks(&response, ">burk</option>");

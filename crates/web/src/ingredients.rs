@@ -553,9 +553,9 @@ pub async fn foods(
 
 /// `GET /recipes/{id}/ingredients/{position}/amount?food_id=…`: the
 /// editor's amount and unit fields for the chosen food, prefilled from the
-/// line, and the link to the food's units. A missing, malformed or unknown
-/// food gives only `g`, `hg` and `kg` and no link. A position past the end
-/// is a 404.
+/// line, and their grams preview with the link to the food's units (see
+/// [`preview`]). A missing, malformed or unknown food gives only `g`, `hg`
+/// and `kg` and an empty preview. A position past the end is a 404.
 pub async fn amount(
     State(state): State<AppState>,
     Path((id, position)): Path<(String, String)>,
