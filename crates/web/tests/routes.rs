@@ -3327,11 +3327,12 @@ async fn ingredient_editor_prefills_the_guess_and_its_results() {
             ),
             "</div>",
             r#"<div id="food-results-1" class="match-results">"#,
-            "<legend>Food</legend>",
+            r#"<legend class="visually-hidden">Food</legend>"#,
+            r#"<div class="match-results-head" aria-hidden="true"><span></span><span>2 foods · per 100 g</span><span class="num">kcal</span><span class="num">protein</span></div>"#,
             &food_radio(beef, false),
-            " Nötfärs <small>200 kcal · 20.0 g protein per 100 g</small></label>",
+            r#"<span class="name">Nötfärs</span><span class="num">200</span><span class="num">20.0 g</span></label>"#,
             &food_radio(organic, false),
-            " Nötfärs ekologisk <small>210 kcal · 19.5 g protein per 100 g</small></label>",
+            r#"<span class="name">Nötfärs ekologisk</span><span class="num">210</span><span class="num">19.5 g</span></label>"#,
             "</div>",
             r#"<div class="match-panel-foot">"#,
             &format!(
@@ -3391,7 +3392,7 @@ async fn ingredient_editor_puts_the_current_food_first_and_checked() {
             &response,
             &[
                 &food_radio(cream, true),
-                " Grädde <small>300 kcal · 2.0 g protein per 100 g</small></label>",
+                r#"<span class="name">Grädde</span><span class="num">300</span><span class="num">2.0 g</span></label>"#,
                 &food_radio(whipping, false),
                 &format!(
                     r#"name="amount" type="text" inputmode="decimal" autocomplete="off" value="{grams}">"#
@@ -3507,11 +3508,12 @@ async fn food_results_fragment_shows_the_foods_for_a_query() {
         &response,
         &[
             r##"<fieldset hx-target:inherited="#food-amount-0">"##,
-            "<legend>Food</legend>",
+            r#"<legend class="visually-hidden">Food</legend>"#,
+            r#"<div class="match-results-head" aria-hidden="true"><span></span><span>2 foods · per 100 g</span><span class="num">kcal</span><span class="num">protein</span></div>"#,
             &food_radio(cream, false),
-            " Grädde <small>300 kcal · 2.0 g protein per 100 g</small></label>",
+            r#"<span class="name">Grädde</span><span class="num">300</span><span class="num">2.0 g</span></label>"#,
             &food_radio(whipping, false),
-            " Vispgrädde <small>340 kcal · 2.1 g protein per 100 g</small></label>",
+            r#"<span class="name">Vispgrädde</span><span class="num">340</span><span class="num">2.1 g</span></label>"#,
             "</fieldset>",
         ],
     );
@@ -3547,13 +3549,68 @@ async fn food_results_fragment_keeps_the_stored_food_first() {
         &response,
         &[&food_radio(cream, true), &food_radio(whipping, false)],
     );
-    assert_eq!(response.body.matches(" Grädde <small>").count(), 1);
+    assert_eq!(
+        response
+            .body
+            .matches(r#"<span class="name">Grädde</span>"#)
+            .count(),
+        1
+    );
 
     // An empty search keeps only the stored food.
     let response = send(app(&db), htmx_request(&foods_uri(id, 0, ""), None)).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_contains(&response, &food_radio(cream, true));
     assert_eq!(response.body.matches(r#"type="radio""#).count(), 1);
+    assert_contains(&response, "<span>1 food · per 100 g</span>");
+}
+
+#[tokio::test]
+async fn food_results_list_at_most_20_foods_besides_the_stored_food() {
+    let db = database().await;
+    let cream = insert_food(&db, "Grädde", [300.0, 2.0, 3.0, 36.0]).await;
+    for n in 0..25 {
+        insert_food(&db, &format!("Mjölk {n:02}"), [60.0, 3.4, 4.8, 3.0]).await;
+    }
+    let mut draft = draft("Gröt", 2);
+    draft.ingredients = vec![
+        ingredient(None, "3 dl mjölk", None),
+        ingredient(None, "1 dl mjölk", Some((cream, 100.0))),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = send(app(&db), htmx_request(&foods_uri(id, 0, "mjölk"), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body.matches(r#"type="radio""#).count(), 20);
+    assert_contains(&response, "<span>20 foods · per 100 g</span>");
+
+    // The stored food comes on top of the 20.
+    let response = send(app(&db), htmx_request(&foods_uri(id, 1, "mjölk"), None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body.matches(r#"type="radio""#).count(), 21);
+    assert_eq!(
+        response
+            .body
+            .matches(r#"form="match-form-1" hx-get="#)
+            .count(),
+        21
+    );
+    assert_contains(&response, "<span>21 foods · per 100 g</span>");
+    assert_in_order(
+        &response,
+        &[
+            r#"<div class="match-results-head" aria-hidden="true">"#,
+            &food_radio(cream, true),
+            r#"<span class="name">Grädde</span><span class="num">300</span><span class="num">2.0 g</span></label>"#,
+            r#"<span class="name">Mjölk "#,
+        ],
+    );
+
+    // The editor uses the same limit.
+    let uri = format!("/recipes/{id}/ingredients/0/edit");
+    let response = send(app(&db), htmx_request(&uri, None)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body.matches(r#"type="radio""#).count(), 20);
 }
 
 #[tokio::test]

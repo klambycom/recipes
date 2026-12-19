@@ -21,7 +21,7 @@ use crate::recipes::{Group, Nutrition, food_label, groups, parse_id};
 use crate::routes::AppState;
 
 /// How many foods a search in the editor shows, besides the stored match.
-const SEARCH_LIMIT: usize = 10;
+const SEARCH_LIMIT: usize = 20;
 
 /// Parses the position in an ingredient URL, like [`parse_id`]: a malformed
 /// or non-canonical position (`abc`, `-1`, `+1`, `01`) is a 404.

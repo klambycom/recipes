@@ -893,29 +893,89 @@ article.match-panel {
   flex: 1 1 auto;
   min-height: 6rem;
   margin: 0 var(--pico-spacing) calc(var(--pico-spacing) / 2);
-  padding: calc(var(--pico-spacing) / 2) calc(var(--pico-spacing) * 0.75);
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
 }
 
+/* One row per food: the radio, the name, and kcal and protein per 100 g in
+   their own columns, under a header that stays on top while the list
+   scrolls. */
 .match-results fieldset {
   margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.match-results-head,
+.match-results label {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) 3.25rem 3.5rem;
+  gap: calc(var(--pico-spacing) / 2);
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 0.3rem calc(var(--pico-spacing) * 0.6);
+  font-size: 0.875rem;
+}
+
+.match-results-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 0.75rem;
+  color: var(--pico-muted-color);
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  background: var(--pico-card-background-color);
 }
 
 .match-results label {
-  margin-bottom: calc(var(--pico-spacing) / 2);
+  cursor: pointer;
 }
 
-.match-results small {
-  display: inline-block;
+.match-results label + label {
+  border-top: 1px solid color-mix(in srgb, var(--pico-muted-border-color) 60%, transparent);
+}
+
+.match-results label:hover {
+  background: color-mix(in srgb, var(--pico-muted-border-color) 40%, transparent);
+}
+
+.match-results label:has(input:checked) {
+  background: color-mix(in srgb, var(--pico-primary-background) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--pico-primary-background);
+  font-weight: 600;
+}
+
+.match-results input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}
+
+.match-results .name {
+  line-height: 1.3;
+}
+
+.match-results .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   color: var(--pico-muted-color);
 }
 
 .food-results-empty {
   margin: 0;
+  padding: calc(var(--pico-spacing) / 2) calc(var(--pico-spacing) * 0.75);
   color: var(--pico-muted-color);
+}
+
+@media (max-width: 1023px) {
+  .match-results-head,
+  .match-results label {
+    grid-template-columns: 1rem minmax(0, 1fr) 2.5rem 3rem;
+    gap: calc(var(--pico-spacing) / 2.5);
+  }
 }
 
 .match-panel-foot {
