@@ -6918,6 +6918,13 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
         assert!(logs.contains("WARN"), "{url}: {logs}");
         assert!(logs.contains("recipe import failed"), "{url}: {logs}");
         assert!(logs.contains(&format!("url={url:?}")), "{url}: {logs}");
+        if url.starts_with("http://10.0.0.1/") {
+            // The address from the error, not just the one in the URL.
+            assert!(
+                logs.contains("the address 10.0.0.1 is not a public address"),
+                "{url}: {logs}"
+            );
+        }
     }
     assert_eq!(recipe_db::list_recipes(&db).await.unwrap().len(), 0);
 }
