@@ -287,6 +287,11 @@ async fn recipe_pages_mark_recipes_as_the_current_section() {
         "/recipes".to_owned(),
         format!("/recipes/{id}"),
         format!("/recipes/{id}/ingredients"),
+        "/recipes/new".to_owned(),
+        format!("/recipes/{id}/edit"),
+        "/recipes/import".to_owned(),
+        format!("/recipes/{id}/image/edit"),
+        "/recipes/archived".to_owned(),
     ] {
         let response = get(app(&db), &uri).await;
 
