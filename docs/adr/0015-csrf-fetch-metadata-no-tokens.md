@@ -11,7 +11,7 @@ The app authenticates through Authelia forward auth (ADR 0014). Authelia's sessi
 
 We reject cross-origin state-changing requests with Fetch Metadata and `Origin` checks, using tower-http's `CsrfLayer` (the `csrf` feature in the root `Cargo.toml`), a port of Go's `CrossOriginProtection`.
 
-- **Rules:** GET, HEAD and OPTIONS pass. Other requests pass when `Sec-Fetch-Site` is `same-origin` or `none`, and any other value is rejected, including `same-site`, the sibling-subdomain case. Without `Sec-Fetch-Site`, the `Origin` authority must match the request's host. A request with neither header passes, because CSRF needs a browser and browsers send at least one of them.
+- **Rules:** GET, HEAD and OPTIONS pass. Other requests pass when `Sec-Fetch-Site` is `same-origin` or `none`, and any other value is rejected, including `same-site`, the sibling-subdomain case. Without `Sec-Fetch-Site`, the `Origin` authority must match the request's host. A request with neither header passes: CSRF needs a browser, and requests with neither header are assumed not to come from one.
 - **Placement:** the layer wraps every route except `/healthz`, in both auth modes, in `router()` in `crates/web/src/routes.rs`. It sits outside `require_user` and inside `render_errors`, so a cross-origin request gets 403 before auth runs and is rendered as the usual error page, or as a fragment for htmx.
 - **Response:** the rejection logs the reason at `warn` and returns `AppError::Forbidden` (`crates/web/src/error.rs`).
 - **No configuration:** there are no trusted origins and no bypass, because nothing posts to the app from another origin.
