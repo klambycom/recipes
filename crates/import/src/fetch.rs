@@ -63,9 +63,10 @@ pub enum FetchError {
 /// Fetches `url` with a `GET` and returns its body as text. Bytes that
 /// aren't UTF-8 become `?`.
 ///
-/// Only public addresses (see [`is_public`](crate::is_public)) and exactly
-/// the addresses in `allowed` are connected to, for the URL and for every
-/// redirect target. If a host resolves to any other address, the fetch
+/// Only public addresses (globally routable unicast; IPv4-mapped, NAT64
+/// and 6to4 IPv6 addresses are judged by the IPv4 address they embed) and
+/// exactly the addresses in `allowed` are connected to, for the URL and for
+/// every redirect target. If a host resolves to any other address, the fetch
 /// fails. Production passes `&[]`; tests allow their local server. The
 /// environment's proxy settings are ignored.
 ///

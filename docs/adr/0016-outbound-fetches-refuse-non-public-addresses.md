@@ -11,7 +11,7 @@ URL import fetches any `http` or `https` URL that a signed-in user enters, with 
 
 We refuse to fetch from any address that isn't globally routable unicast, and we check it in ureq's resolver.
 
-- **Rule:** `recipe_import::is_public` (`crates/import/src/address.rs`) is a pure function over a table of blocked IPv4 and IPv6 ranges: loopback, private, shared, link-local, documentation, benchmarking, multicast, reserved, unique local and others. IPv4-mapped, NAT64 (`64:ff9b::/96`) and 6to4 addresses are judged by the IPv4 address they embed.
+- **Rule:** `is_public` (`crates/import/src/address.rs`) is a pure function over a table of blocked IPv4 and IPv6 ranges: loopback, private, shared, link-local, documentation, benchmarking, multicast, reserved, unique local and others. IPv4-mapped, NAT64 (`64:ff9b::/96`) and 6to4 addresses are judged by the IPv4 address they embed.
 - **Check:** `fetch` builds its agent with `Agent::with_parts` and a `GuardedResolver` that wraps ureq's `DefaultResolver`. If any resolved address is neither public nor allowed, the whole host is refused and nothing is sent to it. The refusal becomes `FetchError::Blocked`, which the import form shows with 422 and logs at `warn`.
 - **No proxy:** the import agent sets `.proxy(None)`, so `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` (and their lowercase forms) are ignored. Through a proxy, the proxy resolves the target, and the resolver would never see its addresses.
 - **Allow-list for tests only:** `fetch` takes `allowed: &[IpAddr]`, an exact list of extra addresses. Production passes an empty list (`AppState::import_allowed`); tests allow `127.0.0.1` for their local server. No setting allows private addresses in production.

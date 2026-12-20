@@ -6,6 +6,5 @@ mod address;
 mod fetch;
 mod parse;
 
-pub use address::is_public;
 pub use fetch::{FetchError, Limits, fetch};
 pub use parse::{ImportedRecipe, ImportedStep, ParseError, parse_recipe};
