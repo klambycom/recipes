@@ -1,0 +1,69 @@
+version: 2
+
+multi-ecosystem-groups:
+  rust:
+    schedule:
+      interval: weekly
+      day: friday
+      time: "17:00"
+      timezone: Europe/Stockholm
+    commit-message:
+      prefix: build
+      include: scope
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: friday
+      time: "17:00"
+      timezone: Europe/Stockholm
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+    ignore:
+      # Pinned with `=` to the version sqlx uses (Cargo.toml); moves by hand with sqlx.
+      # Dependabot holds sqlx back silently when it needs a newer one, so when
+      # merging a sqlx PR, check its libsqlite3-sys range and raise the pin by hand.
+      - dependency-name: libsqlite3-sys
+    groups:
+      sqlx:
+        patterns: ["sqlx*"]
+      cargo:
+        patterns: ["*"]
+        exclude-patterns: ["sqlx*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: friday
+      time: "17:00"
+      timezone: Europe/Stockholm
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    multi-ecosystem-group: rust
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker
+    directory: /
+    multi-ecosystem-group: rust
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
