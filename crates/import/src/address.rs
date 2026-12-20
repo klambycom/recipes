@@ -172,14 +172,17 @@ mod tests {
         ("::1", false),
         ("::2", true),
         // 64:ff9b:1::/48
+        ("64:ff9b:0:ffff:ffff:ffff:ffff:ffff", true),
         ("64:ff9b:1::1", false),
         ("64:ff9b:1:ffff:ffff:ffff:ffff:ffff", false),
         ("64:ff9b:2::1", true),
         // 100::/64
+        ("0:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
         ("100::1", false),
         ("100::ffff:ffff:ffff:ffff", false),
         ("100:0:0:1::", true),
         // 2001::/23
+        ("2000:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
         ("2001::1", false),
         ("2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff", false),
         ("2001:200::1", true),
@@ -213,13 +216,17 @@ mod tests {
         ("::ffff:10.0.0.1", false),
         ("::ffff:127.0.0.1", false),
         ("::ffff:8.8.8.8", true),
+        ("::fffe:7f00:1", true),
         // 64:ff9b::/96, judged by the embedded IPv4 address
         ("64:ff9b::7f00:1", false),
         ("64:ff9b::808:808", true),
+        ("64:ff9b::1:7f00:1", true),
         // 2002::/16, judged by the embedded IPv4 address
+        ("2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
         ("2002:7f00:1::", false),
         ("2002:a00:1::", false),
         ("2002:808:808::", true),
+        ("2003::", true),
     ];
 
     #[test]
