@@ -28,6 +28,10 @@ pub enum AppError {
     #[error("no signed-in user in the Remote-User header")]
     Unauthorized,
 
+    /// A browser sent a state-changing request from another origin.
+    #[error("cross-origin request rejected")]
+    Forbidden,
+
     #[error(transparent)]
     Db(recipe_db::Error),
 
@@ -56,6 +60,7 @@ impl AppError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::Db(_) | Self::Render(_) | Self::Image(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -148,6 +153,7 @@ pub async fn render_errors(
             StatusCode::UNAUTHORIZED => {
                 "You're not signed in. This app expects to run behind Authelia."
             }
+            StatusCode::FORBIDDEN => "This request came from another site and was blocked.",
             _ => "Something went wrong. Please try again.",
         },
         layout,
