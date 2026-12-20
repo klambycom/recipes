@@ -78,6 +78,20 @@ fn assert_full_page(response: &TestResponse) {
     assert!(
         response
             .body
+            .contains(r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">"#),
+        "{}",
+        response.body
+    );
+    assert!(
+        response
+            .body
+            .contains(r#"<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">"#),
+        "{}",
+        response.body
+    );
+    assert!(
+        response
+            .body
             .contains(&format!("recipe-app {VERSION}</small>")),
         "{}",
         response.body
@@ -205,12 +219,13 @@ async fn nav_links_to_recipes() {
     let response = get(app(&db), "/").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert!(
-        response
-            .body
-            .contains(r#"<li><a href="/recipes">Recipes</a></li>"#),
-        "{}",
-        response.body
+    assert_in_order(
+        &response,
+        &[
+            r#"<ul class="nav-links">"#,
+            r#"<a href="/recipes"><svg class="nav-icon""#,
+            "<span>Recipes</span></a>",
+        ],
     );
 }
 
@@ -221,14 +236,94 @@ async fn nav_links_to_foods_after_recipes() {
     let response = get(app(&db), "/").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    let recipes = response
-        .body
-        .find(r#"<li><a href="/recipes">Recipes</a></li>"#);
-    let foods = response.body.find(r#"<li><a href="/foods">Foods</a></li>"#);
-    let (Some(recipes), Some(foods)) = (recipes, foods) else {
-        panic!("{}", response.body);
-    };
-    assert!(recipes < foods, "{}", response.body);
+    assert_in_order(
+        &response,
+        &[
+            r#"<a href="/recipes"><svg class="nav-icon""#,
+            r#"<a href="/foods"><svg class="nav-icon""#,
+            "<span>Foods</span></a>",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn brand_shows_the_bowl_and_the_name_linking_home() {
+    let db = database().await;
+
+    let response = get(app(&db), "/").await;
+
+    assert_in_order(
+        &response,
+        &[
+            r#"<a href="/" class="brand"><svg class="logo-mark""#,
+            r#"<span class="brand-name">Recipe app</span></a>"#,
+        ],
+    );
+}
+
+const CURRENT_PAGE: &str = r#"aria-current="page""#;
+
+/// Asserts that the page marks one nav link as the current page: the link
+/// to `href`.
+fn assert_current_section(response: &TestResponse, href: &str) {
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_full_page(response);
+    assert_eq!(
+        response.body.matches(CURRENT_PAGE).count(),
+        1,
+        "{}",
+        response.body
+    );
+    assert_contains(response, &format!(r#"<a href="{href}" {CURRENT_PAGE}>"#));
+}
+
+#[tokio::test]
+async fn recipe_pages_mark_recipes_as_the_current_section() {
+    let db = database().await;
+    let food = insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+    let id = recipe_using(&db, "Pasta", food).await;
+
+    for uri in [
+        "/recipes".to_owned(),
+        format!("/recipes/{id}"),
+        format!("/recipes/{id}/ingredients"),
+        "/recipes/new".to_owned(),
+        format!("/recipes/{id}/edit"),
+        "/recipes/import".to_owned(),
+        format!("/recipes/{id}/image/edit"),
+        "/recipes/archived".to_owned(),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_current_section(&response, "/recipes");
+    }
+}
+
+#[tokio::test]
+async fn food_pages_mark_foods_as_the_current_section() {
+    let db = database().await;
+    let food = insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
+
+    for uri in ["/foods".to_owned(), format!("/foods/{}", food.get())] {
+        let response = get(app(&db), &uri).await;
+
+        assert_current_section(&response, "/foods");
+    }
+}
+
+#[tokio::test]
+async fn home_and_error_pages_mark_no_section() {
+    let db = database().await;
+
+    let home = get(app(&db), "/").await;
+    let missing = get(app(&db), "/no-such-page").await;
+
+    assert_eq!(home.status, StatusCode::OK);
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    for response in [home, missing] {
+        assert_full_page(&response);
+        assert_lacks(&response, CURRENT_PAGE);
+    }
 }
 
 #[tokio::test]
@@ -307,6 +402,56 @@ async fn unknown_static_asset_returns_404() {
     let response = get(app(&db), "/static/missing.js").await;
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn favicon_svg_is_served_as_svg() {
+    let db = database().await;
+
+    let response = get(app(&db), "/static/favicon.svg").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(header(&response, &header::CONTENT_TYPE), "image/svg+xml");
+    assert!(
+        response.body == include_str!("../static/favicon.svg"),
+        "body differs from static/favicon.svg"
+    );
+}
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+#[tokio::test]
+async fn touch_icon_is_served_as_png() {
+    let db = database().await;
+
+    let response = get_image(app(&db), "/static/apple-touch-icon.png", None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CONTENT_TYPE), "image/png");
+    assert!(response.body.starts_with(PNG_SIGNATURE));
+    assert!(response.body == include_bytes!("../static/apple-touch-icon.png"));
+}
+
+#[tokio::test]
+async fn favicon_ico_is_served_at_the_root_with_an_etag() {
+    let db = database().await;
+
+    let response = get_image(app(&db), "/favicon.ico", None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(&header::CONTENT_TYPE), "image/x-icon");
+    assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache");
+    assert!(response.body == include_bytes!("../static/favicon.ico"));
+    // An ICONDIR with one image, which is a PNG starting at byte 22.
+    assert!(response.body.starts_with(&[0, 0, 1, 0, 1, 0]));
+    assert!(response.body[22..].starts_with(PNG_SIGNATURE));
+    let etag = response.header(&header::ETAG).to_owned();
+
+    let response = get_image(app(&db), "/favicon.ico", Some(&etag)).await;
+
+    assert_eq!(response.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(response.header(&header::ETAG), etag);
+    assert_eq!(response.body, Vec::<u8>::new());
 }
 
 #[tokio::test]
@@ -7428,7 +7573,7 @@ async fn foods_page_with_a_listed_food_shows_its_panel_open() {
             0,
         ),
     );
-    assert_eq!(response.body.matches("aria-current").count(), 1);
+    assert_eq!(response.body.matches(r#"aria-current="true""#).count(), 1);
     // The backdrop follows the sheet, for `.sheet.open ~ .sheet-backdrop`.
     assert_in_order(
         &response,
@@ -7463,7 +7608,11 @@ async fn foods_page_falls_back_to_the_first_food_with_the_sheet_closed() {
         assert_food_panel(&response, false, first);
         assert_contains(&response, &hidden_food_input(&first.get().to_string()));
         assert_contains(&response, r#"aria-current="true""#);
-        assert_eq!(response.body.matches("aria-current").count(), 1, "{uri}");
+        assert_eq!(
+            response.body.matches(r#"aria-current="true""#).count(),
+            1,
+            "{uri}"
+        );
         assert_lacks(&response, "sheet open");
     }
 }
@@ -7477,7 +7626,7 @@ async fn foods_page_panel_can_have_a_matching_food_past_the_shown_rows() {
 
     assert_food_panel(&response, true, ids[120]);
     assert_eq!(food_rows(&response), 100);
-    assert_lacks(&response, "aria-current");
+    assert_lacks(&response, r#"aria-current="true""#);
     // "Show more" keeps the picked food, so its rows mark it.
     assert_contains(
         &response,

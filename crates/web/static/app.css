@@ -1,8 +1,45 @@
 /* App styles on top of Pico.css. Phone first: base rules are for small
    screens, wider screens are handled by Pico's container breakpoints. */
 
-nav .brand {
-  font-weight: bold;
+/* The text colour, resolved here because Pico sets `--pico-color` to the
+   link colour on links. */
+:root {
+  --text: var(--pico-color);
+}
+
+/* The brand: the bowl in the primary colour, then the name. Its `li` has
+   no vertical padding and the link is a block, so no line box adds room
+   below it: the phone header stays slim and the desktop brand lines up
+   with the links. */
+nav li:has(> a.brand) {
+  padding-block: 0;
+}
+
+nav a.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--pico-h1-color);
+  text-decoration: none;
+}
+
+.brand-name {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.logo-mark {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--pico-primary);
+}
+
+.nav-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 nav a[aria-disabled="true"] {
@@ -10,9 +47,101 @@ nav a[aria-disabled="true"] {
   cursor: default;
 }
 
-/* Let the nav wrap instead of overflowing on narrow phones. */
-nav {
-  flex-wrap: wrap;
+/* The menu is one list. Phones: a slim header with only the brand, and the
+   menu as a tab bar fixed to the bottom of the screen, with an icon over
+   each label. It sits below the sheets and their backdrop. The selectors
+   include `nav ul` to override Pico's spacing on the last list. */
+@media (width < 768px) {
+  header nav {
+    padding-block: 0.35rem;
+  }
+
+  nav ul.nav-links {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    margin: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-top: 1px solid var(--pico-muted-border-color);
+    background: color-mix(in srgb, var(--pico-background-color) 92%, transparent);
+    backdrop-filter: blur(12px);
+  }
+
+  nav ul.nav-links li {
+    padding: 0;
+  }
+
+  nav ul.nav-links a {
+    display: grid;
+    justify-items: center;
+    gap: 0.15rem;
+    margin: 0;
+    padding: 0.5rem 0 0.55rem;
+    border-radius: 0;
+    color: var(--pico-muted-color);
+    font-size: 0.7rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  nav ul.nav-links .nav-icon {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  nav ul.nav-links a[aria-current] {
+    color: var(--pico-primary);
+    font-weight: 700;
+  }
+
+  nav ul.nav-links a[aria-current] .nav-icon {
+    fill: color-mix(in srgb, var(--pico-primary-background) 18%, transparent);
+  }
+
+  /* Room for the tab bar under the footer. */
+  body {
+    padding-bottom: 4.5rem;
+  }
+}
+
+/* Desktop: the menu in the top bar, with an icon beside each label. */
+@media (min-width: 768px) {
+  header nav {
+    padding-block: 0.6rem;
+  }
+
+  nav ul.nav-links {
+    gap: 0.25rem;
+  }
+
+  nav ul.nav-links li {
+    padding: 0;
+  }
+
+  nav ul.nav-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0.45rem 0.8rem;
+    border-radius: var(--pico-border-radius);
+    color: var(--pico-muted-color);
+    font-size: 0.925rem;
+    text-decoration: none;
+  }
+
+  nav ul.nav-links a[href]:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--pico-muted-border-color) 50%, transparent);
+  }
+
+  nav ul.nav-links a[href][aria-current] {
+    color: var(--pico-primary);
+    background: color-mix(in srgb, var(--pico-primary-background) 12%, transparent);
+    font-weight: 600;
+  }
 }
 
 .db-check {
@@ -1148,7 +1277,7 @@ article.match-panel {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 
-  /* The panel starts 6.5rem down (the nav and main's padding, both in
+  /* The panel starts 6.5rem down (the header and main's padding, both in
      rem), so it ends at the bottom of the window. */
   article.match-panel {
     position: sticky;

@@ -2,6 +2,8 @@
 
 {% block title %}Image – {{ name }} – Recipe app{% endblock %}
 
+{% block nav_recipes %} aria-current="page"{% endblock %}
+
 {% block content %}
 <h1>{% if image.is_some() %}Change image{% else %}Add image{% endif %}</h1>
 <p><a href="/recipes/{{ id }}">{{ name }}</a></p>
