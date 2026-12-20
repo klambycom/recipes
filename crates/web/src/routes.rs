@@ -44,8 +44,9 @@ impl AppState {
 /// Builds the app's router with all routes and middleware.
 ///
 /// Every route, and the fallback, needs a signed-in user, except the open
-/// routes: `/healthz` for the probes, which reach the pod directly, and the
-/// static files, which the 401 page needs for its CSS.
+/// routes: `/healthz` for the probes, which reach the pod directly, the
+/// static files, which the 401 page needs for its CSS, and `/favicon.ico`,
+/// which browsers fetch on their own.
 pub fn router(state: AppState) -> Router {
     let open = Router::new()
         .route("/static/{*path}", get(assets::serve))
