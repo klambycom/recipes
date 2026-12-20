@@ -11,7 +11,7 @@
    no vertical padding and the link is a block, so no line box adds room
    below it: the phone header stays slim and the desktop brand lines up
    with the links. */
-nav ul:first-of-type li {
+nav li:has(> a.brand) {
   padding-block: 0;
 }
 
