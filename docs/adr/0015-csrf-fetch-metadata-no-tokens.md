@@ -5,7 +5,7 @@
 
 ## Context
 
-The app authenticates through Authelia forward auth (ADR 0014). Authelia's session cookie is shared across the homelab's subdomains, so the browser sends it with any request to the app, including a form post that a page on another subdomain or another site starts. Until now no form was protected, so such a page could create or change recipes and foods as the signed-in user. The app has no session or cookie of its own, and the cookie belongs to Authelia, so the app can't set its `SameSite` attribute. Every form and htmx request is same-origin. The protection was added in https://github.com/klambycom/recipes/pull/27.
+The app authenticates through Authelia forward auth (ADR 0014). Authelia's session cookie is shared across the subdomains of its domain, so the browser sends it with a form post that a page on a sibling subdomain starts. Whether a page on any other site can do the same depends on the cookie's `SameSite` setting in each deployment's Authelia config: `Lax`, Authelia's default, keeps the cookie off cross-site POSTs, and `None` doesn't. Until now no form was protected, so such a page could create or change recipes and foods as the signed-in user. The app has no session or cookie of its own, and the cookie belongs to Authelia, so the app can't set its `SameSite` attribute. Every form and htmx request is same-origin. The protection was added in https://github.com/klambycom/recipes/pull/27.
 
 ## Decision
 
