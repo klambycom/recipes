@@ -27,5 +27,6 @@ We reject cross-origin state-changing requests with Fetch Metadata and `Origin` 
 - Forms, htmx and `recipe.js` need nothing extra, and new forms are protected without any work.
 - State changes must never be GET (or HEAD or OPTIONS) requests, because the layer lets safe methods through.
 - The `Origin` fallback, used by browsers without `Sec-Fetch-Site` and by all browsers over plain HTTP on a name other than localhost, needs the proxy to pass `Host` and `Origin` through unchanged. A proxy that rewrites `Host` breaks it.
+- The `Origin` fallback compares only the authority and ignores the scheme, so `Origin: http://<host>` posting to `https://<host>` passes. It only matters for browsers without `Sec-Fetch-Site`, and needs an attacker who controls the plain-HTTP origin of the same host.
 - Posting to the app from another origin, such as another homelab app, needs a trusted-origins setting, which is a new decision.
 - Moving to tokens, or adding a session to the app, needs a new ADR that supersedes this one.
