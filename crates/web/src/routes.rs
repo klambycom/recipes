@@ -16,12 +16,14 @@ use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, Tr
 use tracing::Level;
 
 use crate::assets;
+use crate::auth::{self, Auth};
 use crate::error::{self, AppError};
 use crate::{foods, images, ingredients, recipes};
 
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub db: SqlitePool,
+    pub auth: Arc<Auth>,
     /// One permit, shared by uploads and thumbnails, so that only one image
     /// is processed at a time: decoding an upload can take a few hundred MB,
     /// and image work never uses more than one core.
@@ -30,16 +32,25 @@ pub struct AppState {
 
 impl AppState {
     #[must_use]
-    pub fn new(db: SqlitePool) -> Self {
+    pub fn new(db: SqlitePool, auth: Auth) -> Self {
         Self {
             db,
+            auth: Arc::new(auth),
             image_permits: Arc::new(Semaphore::new(1)),
         }
     }
 }
 
 /// Builds the app's router with all routes and middleware.
+///
+/// Every route, and the fallback, needs a signed-in user, except the open
+/// routes: `/healthz` for the probes, which reach the pod directly, and the
+/// static files, which the 401 page needs for its CSS.
 pub fn router(state: AppState) -> Router {
+    let open = Router::new()
+        .route("/static/{*path}", get(assets::serve))
+        .route("/favicon.ico", get(assets::favicon));
+
     Router::new()
         .route("/", get(home))
         .route("/fragments/db-status", get(db_status))
@@ -97,9 +108,12 @@ pub fn router(state: AppState) -> Router {
             "/foods/{id}/units/{unit_id}/delete",
             post(foods::delete_unit),
         )
-        .route("/static/{*path}", get(assets::serve))
-        .route("/favicon.ico", get(assets::favicon))
         .fallback(not_found)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_user,
+        ))
+        .merge(open)
         .layer(middleware::from_fn(error::render_errors))
         .layer(
             TraceLayer::new_for_http()

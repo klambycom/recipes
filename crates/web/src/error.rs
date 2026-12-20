@@ -21,6 +21,10 @@ pub enum AppError {
     #[error("not found")]
     NotFound,
 
+    /// Forward auth is on, and the request has no usable `Remote-User`.
+    #[error("no signed-in user in the Remote-User header")]
+    Unauthorized,
+
     #[error(transparent)]
     Db(recipe_db::Error),
 
@@ -48,6 +52,7 @@ impl AppError {
     fn status(&self) -> StatusCode {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Db(_) | Self::Render(_) | Self::Image(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -58,6 +63,10 @@ impl IntoResponse for AppError {
         let status = self.status();
         if status.is_server_error() {
             tracing::error!(status = status.as_u16(), error = %chain(&self), "request failed");
+        } else if matches!(self, Self::Unauthorized) {
+            // A real user never gets here, because the proxy sends them to
+            // Authelia first, so this points to a misconfigured proxy.
+            tracing::warn!(status = status.as_u16(), error = %chain(&self), "request failed");
         } else {
             tracing::debug!(status = status.as_u16(), error = %chain(&self), "request failed");
         }
@@ -117,10 +126,12 @@ pub async fn render_errors(request: Request, next: Next) -> Response {
     let page = ErrorPage {
         status: status.as_u16(),
         message,
-        detail: if status == StatusCode::NOT_FOUND {
-            "There is nothing at this address."
-        } else {
-            "Something went wrong. Please try again."
+        detail: match status {
+            StatusCode::NOT_FOUND => "There is nothing at this address.",
+            StatusCode::UNAUTHORIZED => {
+                "You're not signed in. This app expects to run behind Authelia."
+            }
+            _ => "Something went wrong. Please try again.",
         },
     };
     let body = if fragment {
@@ -213,6 +224,11 @@ mod tests {
         });
         assert!(matches!(err, AppError::NotFound), "{err:?}");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn unauthorized_is_401() {
+        assert_eq!(AppError::Unauthorized.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[test]

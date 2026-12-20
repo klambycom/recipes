@@ -68,7 +68,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
         }
     };
 
-    axum::serve(listener, router(AppState::new(pool.clone())))
+    axum::serve(listener, router(AppState::new(pool.clone(), config.auth)))
         .with_graceful_shutdown(shutdown)
         .await
         .context("server error")?;
