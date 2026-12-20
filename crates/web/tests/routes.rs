@@ -921,6 +921,7 @@ async fn same_origin_and_direct_posts_pass() {
 
         assert_eq!(response.status, StatusCode::SEE_OTHER, "{value}");
     }
+
     let recipes = recipe_db::list_recipes(&db).await.unwrap();
     assert_eq!(recipes.len(), 2, "{recipes:?}");
 }
