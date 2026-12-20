@@ -880,6 +880,30 @@ async fn cross_site_post_returns_403_page() {
 }
 
 #[tokio::test]
+async fn cross_site_post_is_logged_once_at_warn_with_the_reason() {
+    let db = database().await;
+    capture_logs();
+
+    let response = post_form_with(
+        app(&db),
+        "/recipes",
+        &[("Sec-Fetch-Site", "cross-site")],
+        SOUP,
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    let logs = take_logs();
+    let warnings: Vec<&str> = logs.lines().filter(|line| line.contains("WARN")).collect();
+    assert_eq!(warnings.len(), 1, "{logs}");
+    assert!(
+        warnings[0].contains("cross-origin request rejected"),
+        "{logs}"
+    );
+    assert!(warnings[0].contains("CrossOriginRequest"), "{logs}");
+}
+
+#[tokio::test]
 async fn same_site_post_returns_403() {
     let db = database().await;
 
