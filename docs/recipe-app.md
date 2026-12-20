@@ -2,7 +2,7 @@
 
 Dec 9, 2026 · @Christian
 
-> This is the early brainstorm behind the app, not a list of decisions. Decisions are recorded as ADRs in [`docs/adr/`](adr/README.md). Two rows below are out of date: login goes through Authelia, and how users are handled, including what they share, is not decided; network access ("Home network only") is not decided either.
+> This is the early brainstorm behind the app, not a list of decisions. Decisions are recorded as ADRs in [`docs/adr/`](adr/README.md). Two rows below are out of date. Users: login goes through Authelia forward auth, and all signed-in users share the recipes and foods ([ADR 0014](adr/0014-authelia-forward-auth-shared-data.md)). Access: network access ("Home network only") is not decided.
 
 A web app for recipes, meal planning and food logging, with a calorie target that adapts to your real weight trend.
 

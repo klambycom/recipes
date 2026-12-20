@@ -22,10 +22,13 @@ Personal project; issues welcome, pull requests not expected.
 ### Running
 
 ```sh
+cp .env.example .env
 just run
 ```
 
-This serves the app on <http://127.0.0.1:8080> and keeps the database in `./data/recipe.db`, creating it if it's missing. To reach the app from a phone on the same network, set `LISTEN_ADDR=0.0.0.0:8080` in `.env`.
+Copy [`.env.example`](.env.example) to `.env` first: it sets `AUTH_DISABLED=true`, which turns login off for local use. Without it the app expects to run behind Authelia, and every page is a 401 (see [Authentication](#authentication)).
+
+`just run` serves the app on <http://127.0.0.1:8080> and keeps the database in `./data/recipe.db`, creating it if it's missing. To reach the app from a phone on the same network, set `LISTEN_ADDR=0.0.0.0:8080` in `.env`.
 
 ### Recipes
 
@@ -64,19 +67,25 @@ Migrations live in [`crates/db/migrations/`](crates/db/migrations/), are embedde
 
 ### Configuration
 
-The app is configured with environment variables only. Copy [`.env.example`](.env.example) to `.env` for local overrides; `just` loads it.
+The app is configured with environment variables only. `just` loads `.env`, which you copy from [`.env.example`](.env.example) (see [Running](#running)).
 
 | Variable | Local default | Image default |
 | --- | --- | --- |
 | `LISTEN_ADDR` | `127.0.0.1:8080` | `0.0.0.0:8080` |
 | `DATABASE_PATH` | `./data/recipe.db` | `/data/recipe.db` |
 | `LOG_FORMAT` (`text` or `json`) | `text` | `json` |
+| `AUTH_DISABLED` (`true` or `false`) | `false` (`.env.example` sets `true`) | `false` |
+| `AUTH_LOGOUT_URL` (an `http://` or `https://` URL) | Unset | Unset |
 
-An invalid value stops startup with a message naming the variable. The database file and its directory are created if they're missing; if that fails (for example because `/data` isn't writable), the app exits with the path and the OS error.
+An invalid value stops startup with a message naming the variable. An empty value is invalid, not the same as unset. The database file and its directory are created if they're missing; if that fails (for example because `/data` isn't writable), the app exits with the path and the OS error.
 
 ### Vendored assets
 
 htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) and embedded in the binary; there is no CDN or Node build. Their versions, sources and checksums are recorded in [`crates/web/static/VENDORED.md`](crates/web/static/VENDORED.md).
+
+## Authentication
+
+The app has no login of its own. In the homelab it runs behind Traefik's `forwardAuth` middleware with Authelia, and reads the signed-in user from the `Remote-User` and `Remote-Name` headers. All signed-in users share the same recipes and foods. With `AUTH_DISABLED=true`, login is off and every request runs as the single user `local`. See [`docs/authentication.md`](docs/authentication.md).
 
 ## CI
 
@@ -93,21 +102,7 @@ htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) a
 - The image is pushed with the workflow's `GITHUB_TOKEN`. If a `recipe-app` package was ever pushed by hand before being linked to the repo, `GITHUB_TOKEN` can't push to it until the repository is added under "Manage Actions access" in the package settings, with the **Write** role.
 - The package is public; it was made public in the package settings together with the repository. A public package can't be made private again.
 
-### Image contract
-
-What the homelab Helm chart can rely on:
-
-| | |
-| --- | --- |
-| Port | `8080` (`LISTEN_ADDR=0.0.0.0:8080`) |
-| Data | `DATABASE_PATH=/data/recipe.db`; mount a Longhorn PVC at `/data`, writable by UID 65532 (`fsGroup: 65532`) |
-| User | Runs as UID/GID 65532 (distroless `nonroot`, no shell), so `runAsNonRoot` works |
-| Probes | `GET /healthz` returns 200 when the database is reachable, 503 otherwise |
-| Logs | JSON to stdout (`LOG_FORMAT=json` is the image default) |
-| Replicas | Exactly 1, with strategy `Recreate` (SQLite on a single volume) |
-| Shutdown | Graceful on SIGTERM: in-flight requests finish |
-| Pull | Public GHCR package: no `imagePullSecret` needed |
-| Tags | Pin a version tag (`0.2.0`) in the Helm values, never `main` or `latest` |
+What the homelab Helm chart can rely on (port, volume, probes and so on), and the requirement that the pod is reachable only through the forward-auth proxy, are in [`docs/deployment.md`](docs/deployment.md).
 
 ## Releasing
 
