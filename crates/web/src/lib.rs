@@ -4,6 +4,7 @@
 //! library so the router tests can build the same router.
 
 mod assets;
+pub mod auth;
 pub mod config;
 pub mod error;
 mod foods;
