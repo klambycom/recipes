@@ -665,6 +665,122 @@ async fn open_routes_need_no_user_in_forward_auth() {
     }
 }
 
+const LOGOUT_URL: &str = "https://auth.example.com/logout";
+
+/// The page's `<footer>`, to check the account line in.
+fn footer(response: &TestResponse) -> &str {
+    let start = response
+        .body
+        .find("<footer")
+        .unwrap_or_else(|| panic!("no footer: {}", response.body));
+    &response.body[start..]
+}
+
+#[tokio::test]
+async fn forward_auth_footer_shows_the_signed_in_user() {
+    let db = database().await;
+
+    for uri in [
+        "/",
+        "/recipes",
+        "/recipes/archived",
+        "/recipes/new",
+        "/recipes/import",
+        "/foods",
+    ] {
+        let request = request_as(uri, &[("Remote-User", "alice"), ("Remote-Name", "Alice")]);
+        let response = send(forward_app(&db, None), request).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        let footer = footer(&response);
+        assert!(footer.contains("Signed in as Alice"), "{uri}: {footer}");
+        assert!(!footer.contains("Log out"), "{uri}: {footer}");
+    }
+}
+
+#[tokio::test]
+async fn forward_auth_footer_links_to_the_logout_url_when_set() {
+    let db = database().await;
+
+    let request = request_as("/recipes", &[("Remote-User", "alice")]);
+    let response = send(forward_app(&db, Some(LOGOUT_URL)), request).await;
+
+    let footer = footer(&response);
+    assert!(
+        footer.contains(r#"<a href="https://auth.example.com/logout">Log out</a>"#),
+        "{footer}"
+    );
+}
+
+#[tokio::test]
+async fn forward_auth_footer_falls_back_to_the_username() {
+    let db = database().await;
+
+    let request = request_as("/recipes", &[("Remote-User", "alice")]);
+    let response = send(forward_app(&db, None), request).await;
+
+    assert!(
+        footer(&response).contains("Signed in as alice"),
+        "{}",
+        response.body
+    );
+}
+
+#[tokio::test]
+async fn forward_auth_footer_escapes_the_name() {
+    let db = database().await;
+
+    let request = request_as(
+        "/recipes",
+        &[("Remote-User", "alice"), ("Remote-Name", "<b>Alice</b>")],
+    );
+    let response = send(forward_app(&db, None), request).await;
+
+    let footer = footer(&response);
+    assert!(
+        footer.contains("Signed in as &#60;b&#62;Alice&#60;/b&#62;"),
+        "{footer}"
+    );
+    assert!(!footer.contains("<b>"), "{footer}");
+}
+
+#[tokio::test]
+async fn disabled_auth_footer_shows_no_account() {
+    let db = database().await;
+
+    let request = request_as("/recipes", &[("Remote-User", "alice")]);
+    let response = send(app(&db), request).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(!response.body.contains("Signed in as"), "{}", response.body);
+}
+
+#[tokio::test]
+async fn forward_auth_error_page_footer_shows_the_signed_in_user() {
+    let db = database().await;
+
+    let request = request_as("/no/such/page", &[("Remote-User", "alice")]);
+    let response = send(forward_app(&db, Some(LOGOUT_URL)), request).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_full_page(&response);
+    let footer = footer(&response);
+    assert!(footer.contains("Signed in as alice"), "{footer}");
+    assert!(footer.contains("Log out"), "{footer}");
+}
+
+#[tokio::test]
+async fn forward_auth_401_page_footer_shows_no_account() {
+    let db = database().await;
+
+    let response = get(forward_app(&db, Some(LOGOUT_URL)), "/recipes").await;
+
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    let footer = footer(&response);
+    assert!(!footer.contains("Signed in as"), "{footer}");
+    assert!(!footer.contains("Log out"), "{footer}");
+}
+
 #[tokio::test]
 async fn unknown_static_asset_returns_404_without_a_user_in_forward_auth() {
     let db = database().await;

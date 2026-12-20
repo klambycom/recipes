@@ -6,8 +6,12 @@
 //! overwrites the headers. [`require_user`] turns them into a [`CurrentUser`]
 //! request extension, or rejects the request with a 401.
 
-use axum::extract::{Request, State};
+use std::convert::Infallible;
+use std::future;
+
+use axum::extract::{FromRequestParts, Request, State};
 use axum::http::HeaderMap;
+use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -84,6 +88,51 @@ pub async fn require_user(
     let user = current_user(&state.auth, request.headers()).ok_or(AppError::Unauthorized)?;
     request.extensions_mut().insert(user);
     Ok(next.run(request).await)
+}
+
+/// What `base.html` shows around a page's content: the signed-in account
+/// in the footer. Every page template has a `layout` field, and handlers
+/// take it as an extractor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// `None` when authentication is disabled or there is no user.
+    pub account: Option<Account>,
+}
+
+/// The signed-in user in the footer, with the logout link if
+/// `AUTH_LOGOUT_URL` is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub display_name: String,
+    pub logout_url: Option<String>,
+}
+
+impl Layout {
+    #[must_use]
+    pub fn new(auth: &Auth, user: Option<&CurrentUser>) -> Self {
+        let account = match auth {
+            Auth::Disabled => None,
+            Auth::Forward { logout_url } => user.map(|user| Account {
+                display_name: user.display_name.clone(),
+                logout_url: logout_url.clone(),
+            }),
+        };
+        Self { account }
+    }
+}
+
+/// Builds the layout from the [`CurrentUser`] extension that
+/// [`require_user`] inserted.
+impl FromRequestParts<AppState> for Layout {
+    type Rejection = Infallible;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        let layout = Self::new(&state.auth, parts.extensions.get::<CurrentUser>());
+        future::ready(Ok(layout))
+    }
 }
 
 #[cfg(test)]
@@ -186,6 +235,31 @@ mod tests {
         assert_eq!(
             current_user(&Auth::Disabled, &HeaderMap::new()),
             Some(user("local", "local"))
+        );
+    }
+
+    #[test]
+    fn layout_shows_the_account_in_forward_mode() {
+        let auth = Auth::Forward {
+            logout_url: Some("https://auth.example.com/logout".to_owned()),
+        };
+        assert_eq!(
+            Layout::new(&auth, Some(&user("alice", "Alice"))),
+            Layout {
+                account: Some(Account {
+                    display_name: "Alice".to_owned(),
+                    logout_url: Some("https://auth.example.com/logout".to_owned()),
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn layout_has_no_account_without_a_user_or_when_disabled() {
+        assert_eq!(Layout::new(&forward(), None), Layout { account: None });
+        assert_eq!(
+            Layout::new(&Auth::Disabled, Some(&user("local", "local"))),
+            Layout { account: None }
         );
     }
 

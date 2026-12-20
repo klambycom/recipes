@@ -11,10 +11,13 @@ use std::error::Error as StdError;
 use std::fmt::Write as _;
 
 use askama::Template;
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
+
+use crate::auth::{Layout, current_user};
+use crate::routes::AppState;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -110,12 +113,26 @@ struct ErrorPage {
     status: u16,
     message: &'static str,
     detail: &'static str,
+    layout: Layout,
 }
 
 /// Middleware that turns [`RenderError`] responses into the error page, or
 /// into an error fragment for htmx requests that replace part of a page.
-pub async fn render_errors(request: Request, next: Next) -> Response {
+///
+/// It runs outside [`require_user`](crate::auth::require_user), so the
+/// [`CurrentUser`](crate::auth::CurrentUser) extension isn't set here. The
+/// page's layout is built from the headers instead, and has no account for
+/// a 401.
+pub async fn render_errors(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
     let fragment = wants_fragment(request.headers());
+    let layout = Layout::new(
+        &state.auth,
+        current_user(&state.auth, request.headers()).as_ref(),
+    );
     let response = next.run(request).await;
 
     let Some(&RenderError { status }) = response.extensions().get::<RenderError>() else {
@@ -133,6 +150,7 @@ pub async fn render_errors(request: Request, next: Next) -> Response {
             }
             _ => "Something went wrong. Please try again.",
         },
+        layout,
     };
     let body = if fragment {
         page.as_content().render()

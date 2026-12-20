@@ -32,6 +32,11 @@
   </main>
   <footer class="container">
     <small>recipe-app {{ crate::VERSION }}</small>
+    {%- if let Some(account) = layout.account %}
+    <small>· Signed in as {{ account.display_name }}
+      {%- if let Some(logout_url) = account.logout_url %} · <a href="{{ logout_url }}">Log out</a>{% endif -%}
+    </small>
+    {%- endif %}
   </footer>
 </body>
 </html>

@@ -25,6 +25,7 @@ use serde::Deserialize;
 use tokio::sync::Semaphore;
 
 use crate::assets::{fnv1a, if_none_match};
+use crate::auth::Layout;
 use crate::error::AppError;
 use crate::recipes::{ImageView, parse_id};
 use crate::routes::AppState;
@@ -166,15 +167,22 @@ struct ImagePage {
     name: String,
     image: Option<ImageView>,
     error: Option<&'static str>,
+    layout: Layout,
 }
 
 impl ImagePage {
-    fn new(id: RecipeId, stored: &StoredRecipe, error: Option<&'static str>) -> Self {
+    fn new(
+        id: RecipeId,
+        stored: &StoredRecipe,
+        error: Option<&'static str>,
+        layout: Layout,
+    ) -> Self {
         Self {
             id: id.get(),
             name: stored.recipe.name.as_str().to_owned(),
             image: stored.image.as_ref().map(|image| ImageView::new(id, image)),
             error,
+            layout,
         }
     }
 }
@@ -190,8 +198,9 @@ fn invalid(
     id: RecipeId,
     stored: &StoredRecipe,
     message: &'static str,
+    layout: Layout,
 ) -> Result<Response, AppError> {
-    let page = ImagePage::new(id, stored, Some(message));
+    let page = ImagePage::new(id, stored, Some(message), layout);
     Ok((status, Html(page.render()?)).into_response())
 }
 
@@ -199,12 +208,13 @@ fn invalid(
 pub async fn edit(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let id = parse_id(&id)?;
     let stored = recipe_db::get_recipe(&state.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(Html(ImagePage::new(id, &stored, None).render()?))
+    Ok(Html(ImagePage::new(id, &stored, None, layout).render()?))
 }
 
 /// `POST /recipes/{id}/image`: stores the uploaded image and redirects to the
@@ -217,6 +227,7 @@ pub async fn edit(
 pub async fn upload(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    layout: Layout,
     request: Request,
 ) -> Result<Response, AppError> {
     let id = parse_id(&id)?;
@@ -225,7 +236,13 @@ pub async fn upload(
         .ok_or(AppError::NotFound)?;
     if declared_length(request.headers()).is_some_and(|length| length > UPLOAD_LIMIT) {
         drain(request.into_body(), DRAIN_LIMIT).await;
-        return invalid(StatusCode::PAYLOAD_TOO_LARGE, id, &stored, TOO_LARGE);
+        return invalid(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            id,
+            &stored,
+            TOO_LARGE,
+            layout,
+        );
     }
     // Built here instead of taken as an extractor, so that the 404 and the
     // `Content-Length` check come first. It still applies the route's
@@ -244,10 +261,17 @@ pub async fn upload(
                 id,
                 &stored,
                 CHOOSE_AN_IMAGE,
+                layout,
             );
         }
         Err(err) if err.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return invalid(StatusCode::PAYLOAD_TOO_LARGE, id, &stored, TOO_LARGE);
+            return invalid(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                id,
+                &stored,
+                TOO_LARGE,
+                layout,
+            );
         }
         Err(err) => return Ok((StatusCode::BAD_REQUEST, err.body_text()).into_response()),
     };
@@ -257,7 +281,13 @@ pub async fn upload(
     let jpeg = match processed {
         Ok(jpeg) => jpeg,
         Err(ImageError::Unsupported) => {
-            return invalid(StatusCode::UNPROCESSABLE_ENTITY, id, &stored, UNSUPPORTED);
+            return invalid(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                id,
+                &stored,
+                UNSUPPORTED,
+                layout,
+            );
         }
         Err(ImageError::TooManyPixels) => {
             return invalid(
@@ -265,6 +295,7 @@ pub async fn upload(
                 id,
                 &stored,
                 TOO_MANY_PIXELS,
+                layout,
             );
         }
         Err(err @ ImageError::Encode(_)) => return Err(AppError::Image(err.into())),

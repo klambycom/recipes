@@ -14,6 +14,7 @@ use recipe_domain::recipe::{
 use recipe_import::{FetchError, ImportedRecipe, Limits};
 use serde::Deserialize;
 
+use crate::auth::Layout;
 use crate::error::{self, AppError};
 use crate::images::{image_url, thumbnail_url};
 use crate::ingredient_match::format_weight;
@@ -42,6 +43,7 @@ pub(crate) fn parse_id(id: &str) -> Result<RecipeId, AppError> {
 #[template(path = "recipes/list.html")]
 struct List {
     recipes: Vec<ListRow>,
+    layout: Layout,
 }
 
 /// A row of the active or archived recipe list.
@@ -115,10 +117,11 @@ fn one_line(text: &str) -> String {
 }
 
 /// `GET /recipes`: the active recipes, in [`recipe_db::list_recipes`] order.
-pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+pub async fn list(State(state): State<AppState>, layout: Layout) -> Result<Html<String>, AppError> {
     let recipes = recipe_db::list_recipes(&state.db).await?;
     let page = List {
         recipes: recipes.into_iter().map(ListRow::from).collect(),
+        layout,
     };
     Ok(Html(page.render()?))
 }
@@ -127,14 +130,19 @@ pub async fn list(State(state): State<AppState>) -> Result<Html<String>, AppErro
 #[template(path = "recipes/archived.html")]
 struct Archived {
     recipes: Vec<ListRow>,
+    layout: Layout,
 }
 
 /// `GET /recipes/archived`: the archived recipes, in
 /// [`recipe_db::list_archived_recipes`] order.
-pub async fn archived(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+pub async fn archived(
+    State(state): State<AppState>,
+    layout: Layout,
+) -> Result<Html<String>, AppError> {
     let recipes = recipe_db::list_archived_recipes(&state.db).await?;
     let page = Archived {
         recipes: recipes.into_iter().map(ListRow::from).collect(),
+        layout,
     };
     Ok(Html(page.render()?))
 }
@@ -167,6 +175,7 @@ struct Show {
     /// The recipe's image: the page then uses the image layout, and the
     /// menu says "Change image" instead of "Add image".
     image: Option<ImageView>,
+    layout: Layout,
 }
 
 /// The image on the recipe page and the image page.
@@ -274,7 +283,7 @@ impl From<NutrientTotals> for Totals {
 }
 
 impl Show {
-    fn new(recipe: &Recipe, archived: bool, image: Option<&ImageInfo>) -> Self {
+    fn new(recipe: &Recipe, archived: bool, image: Option<&ImageInfo>, layout: Layout) -> Self {
         let times = [
             ("Prep", recipe.times.prep_minutes()),
             ("Cook", recipe.times.cook_minutes()),
@@ -317,6 +326,7 @@ impl Show {
             nutrition: Nutrition::new(recipe),
             archived,
             image: image.map(|image| ImageView::new(recipe.id, image)),
+            layout,
         }
     }
 
@@ -327,10 +337,11 @@ impl Show {
         servings: Servings,
         archived: bool,
         image: Option<&ImageInfo>,
+        layout: Layout,
     ) -> Self {
         Self {
             scaled_from: Some(recipe.servings.get()),
-            ..Self::new(&scale(recipe, servings), archived, image)
+            ..Self::new(&scale(recipe, servings), archived, image, layout)
         }
     }
 
@@ -416,6 +427,7 @@ pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
     query: Result<Query<ShowQuery>, QueryRejection>,
+    layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let id = parse_id(&id)?;
     let stored = recipe_db::get_recipe(&state.db, id)
@@ -429,9 +441,9 @@ pub async fn show(
     let image = stored.image.as_ref();
     let page = match requested {
         Some(servings) if servings != recipe.servings => {
-            Show::scaled(recipe, servings, archived, image)
+            Show::scaled(recipe, servings, archived, image, layout)
         }
-        _ => Show::new(recipe, archived, image),
+        _ => Show::new(recipe, archived, image, layout),
     };
     Ok(Html(page.render()?))
 }
@@ -468,10 +480,11 @@ struct FormPage {
     form: RecipeForm,
     errors: FieldErrors,
     invalid: bool,
+    layout: Layout,
 }
 
 impl FormPage {
-    fn new_recipe(form: RecipeForm, errors: FieldErrors) -> Self {
+    fn new_recipe(form: RecipeForm, errors: FieldErrors, layout: Layout) -> Self {
         Self {
             title: "New recipe",
             action: "/recipes".to_owned(),
@@ -479,10 +492,11 @@ impl FormPage {
             form,
             invalid: errors != FieldErrors::default(),
             errors,
+            layout,
         }
     }
 
-    fn edit_recipe(id: RecipeId, form: RecipeForm, errors: FieldErrors) -> Self {
+    fn edit_recipe(id: RecipeId, form: RecipeForm, errors: FieldErrors, layout: Layout) -> Self {
         let url = format!("/recipes/{}", id.get());
         Self {
             title: "Edit recipe",
@@ -491,6 +505,7 @@ impl FormPage {
             form,
             invalid: errors != FieldErrors::default(),
             errors,
+            layout,
         }
     }
 }
@@ -519,13 +534,13 @@ fn form_for(recipe: &Recipe) -> RecipeForm {
 }
 
 /// `GET /recipes/new`: the empty form, with 4 servings.
-pub async fn new() -> Result<Html<String>, AppError> {
+pub async fn new(layout: Layout) -> Result<Html<String>, AppError> {
     let form = RecipeForm {
         servings: "4".to_owned(),
         ..RecipeForm::default()
     };
     Ok(Html(
-        FormPage::new_recipe(form, FieldErrors::default()).render()?,
+        FormPage::new_recipe(form, FieldErrors::default(), layout).render()?,
     ))
 }
 
@@ -533,6 +548,7 @@ pub async fn new() -> Result<Html<String>, AppError> {
 /// form again with 422 and everything typed.
 pub async fn create(
     State(state): State<AppState>,
+    layout: Layout,
     Form(form): Form<RecipeForm>,
 ) -> Result<Response, AppError> {
     match form.to_draft(&[]) {
@@ -541,7 +557,7 @@ pub async fn create(
             Ok(Redirect::to(&format!("/recipes/{}", id.get())).into_response())
         }
         Err(errors) => {
-            let page = FormPage::new_recipe(form, *errors);
+            let page = FormPage::new_recipe(form, *errors, layout);
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
         }
     }
@@ -551,12 +567,13 @@ pub async fn create(
 pub async fn edit(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let id = parse_id(&id)?;
     let stored = recipe_db::get_recipe(&state.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let page = FormPage::edit_recipe(id, form_for(&stored.recipe), FieldErrors::default());
+    let page = FormPage::edit_recipe(id, form_for(&stored.recipe), FieldErrors::default(), layout);
     Ok(Html(page.render()?))
 }
 
@@ -567,6 +584,7 @@ pub async fn edit(
 pub async fn update(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    layout: Layout,
     form: Result<Form<RecipeForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let id = parse_id(&id)?;
@@ -583,7 +601,7 @@ pub async fn update(
             Ok(Redirect::to(&format!("/recipes/{}", id.get())).into_response())
         }
         Err(errors) => {
-            let page = FormPage::edit_recipe(id, form, *errors);
+            let page = FormPage::edit_recipe(id, form, *errors, layout);
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
         }
     }
@@ -595,6 +613,7 @@ pub async fn update(
 struct ImportPage {
     url: String,
     error: Option<String>,
+    layout: Layout,
 }
 
 /// The posted import form. A missing URL is empty.
@@ -605,10 +624,11 @@ pub struct ImportForm {
 }
 
 /// `GET /recipes/import`: the empty import form.
-pub async fn import_form() -> Result<Html<String>, AppError> {
+pub async fn import_form(layout: Layout) -> Result<Html<String>, AppError> {
     let page = ImportPage {
         url: String::new(),
         error: None,
+        layout,
     };
     Ok(Html(page.render()?))
 }
@@ -616,17 +636,22 @@ pub async fn import_form() -> Result<Html<String>, AppError> {
 /// `POST /recipes/import`: fetches the page and shows the new recipe form
 /// filled in from it, without saving. A failure shows the import form again
 /// with 422, the entered URL and a message.
-pub async fn import(Form(form): Form<ImportForm>) -> Result<Response, AppError> {
+pub async fn import(layout: Layout, Form(form): Form<ImportForm>) -> Result<Response, AppError> {
     let url = form.url.trim();
     match import_recipe(url).await {
         Ok(recipe) => {
-            let page = FormPage::new_recipe(form_from_import(&recipe, url), FieldErrors::default());
+            let page = FormPage::new_recipe(
+                form_from_import(&recipe, url),
+                FieldErrors::default(),
+                layout,
+            );
             Ok(Html(page.render()?).into_response())
         }
         Err(message) => {
             let page = ImportPage {
                 url: form.url,
                 error: Some(message),
+                layout,
             };
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
         }

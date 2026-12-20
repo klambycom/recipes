@@ -16,7 +16,7 @@ use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, Tr
 use tracing::Level;
 
 use crate::assets;
-use crate::auth::{self, Auth};
+use crate::auth::{self, Auth, Layout};
 use crate::error::{self, AppError};
 use crate::{foods, images, ingredients, recipes};
 
@@ -115,7 +115,10 @@ pub fn router(state: AppState) -> Router {
             auth::require_user,
         ))
         .merge(open)
-        .layer(middleware::from_fn(error::render_errors))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            error::render_errors,
+        ))
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
@@ -135,10 +138,12 @@ async fn not_found() -> AppError {
 
 #[derive(Template)]
 #[template(path = "home.html")]
-struct Home;
+struct Home {
+    layout: Layout,
+}
 
-async fn home() -> Result<Html<String>, AppError> {
-    Ok(Html(Home.render()?))
+async fn home(layout: Layout) -> Result<Html<String>, AppError> {
+    Ok(Html(Home { layout }.render()?))
 }
 
 #[derive(Template)]
