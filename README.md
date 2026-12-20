@@ -83,6 +83,8 @@ An invalid value stops startup with a message naming the variable. An empty valu
 
 htmx and Pico CSS are vendored into [`crates/web/static/`](crates/web/static/) and embedded in the binary; there is no CDN or Node build. Their versions, sources and checksums are recorded in [`crates/web/static/VENDORED.md`](crates/web/static/VENDORED.md).
 
+Dependabot doesn't cover these files, so they're updated by hand as `VENDORED.md` describes.
+
 ## Authentication
 
 The app has no login of its own. In the homelab it runs behind Traefik's `forwardAuth` middleware with Authelia, and reads the signed-in user from the `Remote-User` and `Remote-Name` headers. All signed-in users share the same recipes and foods. With `AUTH_DISABLED=true`, login is off and every request runs as the single user `local`. See [`docs/authentication.md`](docs/authentication.md).
