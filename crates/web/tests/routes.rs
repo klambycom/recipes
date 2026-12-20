@@ -770,6 +770,27 @@ async fn forward_auth_error_page_footer_shows_the_signed_in_user() {
 }
 
 #[tokio::test]
+async fn forward_auth_error_fragment_has_no_footer() {
+    let db = database().await;
+
+    let request = request_as(
+        "/no/such/page",
+        &[("Remote-User", "alice"), ("HX-Request", "true")],
+    );
+    let response = send(forward_app(&db, Some(LOGOUT_URL)), request).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_fragment(&response);
+    assert!(
+        response.body.contains("<h2>404 Not Found</h2>"),
+        "{}",
+        response.body
+    );
+    assert!(!response.body.contains("<footer"), "{}", response.body);
+    assert!(!response.body.contains("Signed in as"), "{}", response.body);
+}
+
+#[tokio::test]
 async fn forward_auth_401_page_footer_shows_no_account() {
     let db = database().await;
 
