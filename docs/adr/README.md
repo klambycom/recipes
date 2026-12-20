@@ -19,3 +19,4 @@ Decisions that are hard to reverse, constrain future work, or reject an alternat
 | 0013 | [Thumbnails are resized on request, not stored](0013-thumbnails-resized-on-request.md) | Accepted | 2026-12-18 |
 | 0014 | [Authentication through Authelia forward auth; recipes and foods are shared](0014-authelia-forward-auth-shared-data.md) | Accepted | 2026-12-20 |
 | 0015 | [CSRF protection with Fetch Metadata and Origin checks, no tokens](0015-csrf-fetch-metadata-no-tokens.md) | Accepted | 2026-12-20 |
+| 0016 | [Outbound fetches refuse non-public addresses, checked in the resolver](0016-outbound-fetches-refuse-non-public-addresses.md) | Accepted | 2026-12-20 |
