@@ -7,9 +7,16 @@
   --text: var(--pico-color);
 }
 
-/* The brand: the bowl in the primary colour, then the name. */
+/* The brand: the bowl in the primary colour, then the name. Its `li` has
+   no vertical padding and the link is a block, so no line box adds room
+   below it: the phone header stays slim and the desktop brand lines up
+   with the links. */
+nav ul:first-of-type li {
+  padding-block: 0;
+}
+
 nav a.brand {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.55rem;
   color: var(--pico-h1-color);
@@ -1270,12 +1277,12 @@ article.match-panel {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 
-  /* The panel starts 8.35rem down (the header and main's padding, both in
+  /* The panel starts 6.5rem down (the header and main's padding, both in
      rem), so it ends at the bottom of the window. */
   article.match-panel {
     position: sticky;
     top: var(--pico-spacing);
-    height: calc(100vh - 8.35rem);
+    height: calc(100vh - 6.5rem);
     overflow: hidden;
   }
 
