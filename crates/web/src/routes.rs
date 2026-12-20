@@ -98,6 +98,7 @@ pub fn router(state: AppState) -> Router {
             post(foods::delete_unit),
         )
         .route("/static/{*path}", get(assets::serve))
+        .route("/favicon.ico", get(assets::favicon))
         .fallback(not_found)
         .layer(middleware::from_fn(error::render_errors))
         .layer(

@@ -47,6 +47,57 @@ prepare: _scratch-db
 fetch-foods:
     cargo run -p recipe-livsmedelsverket -- crates/db/data/livsmedelsverket.csv
 
+# Rebuild the touch icon and favicon.ico from crates/web/icons/ (commit the result; needs macOS, Google Chrome and python3)
+icons:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    icons=crates/web/icons
+    static=crates/web/static
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+
+    # Headless Chrome may lay out a page wider than its window, so each SVG
+    # is drawn by an <img> of exactly 180×180 on a page with no margin.
+    render() {
+        cp "$1" "$tmp/source.svg"
+        printf '%s\n' '<!doctype html><style>body { margin: 0 }</style><img src="source.svg" width="180" height="180" style="display: block">' > "$tmp/page.html"
+        "$chrome" --headless --disable-gpu --hide-scrollbars --window-size=180,180 \
+            "${@:3}" --screenshot="$2" "file://$tmp/page.html" 2>/dev/null
+    }
+
+    # Prints "WIDTHxHEIGHT ALPHA" for an image.
+    describe() {
+        sips -g pixelWidth -g pixelHeight -g hasAlpha "$1" \
+            | awk '/pixelWidth/ { w = $2 } /pixelHeight/ { h = $2 } /hasAlpha/ { a = $2 } END { print w "x" h " " a }'
+    }
+
+    render "$icons/apple-touch-icon.svg" "$static/apple-touch-icon.png"
+    render "$icons/favicon-ico.svg" "$tmp/favicon-180.png" --default-background-color=00000000
+    sips -z 32 32 "$tmp/favicon-180.png" --out "$tmp/favicon-32.png" > /dev/null
+
+    touch_icon=$(describe "$static/apple-touch-icon.png")
+    case "$touch_icon" in
+        "180x180 "*) ;;
+        *) echo "error: apple-touch-icon.png is $touch_icon, expected 180x180" >&2; exit 1 ;;
+    esac
+    favicon=$(describe "$tmp/favicon-32.png")
+    if [ "$favicon" != "32x32 yes" ]; then
+        echo "error: the favicon PNG is $favicon, expected 32x32 with alpha" >&2
+        exit 1
+    fi
+
+    # An ICO holding one PNG: ICONDIR (reserved 0, type 1, count 1), then one
+    # ICONDIRENTRY (32×32, no palette, 1 plane, 32 bpp, size, offset 22).
+    python3 - "$tmp/favicon-32.png" "$static/favicon.ico" <<'EOF'
+    import struct, sys
+    png = open(sys.argv[1], "rb").read()
+    header = struct.pack("<HHH", 0, 1, 1)
+    entry = struct.pack("<BBBBHHII", 32, 32, 0, 0, 1, 32, len(png), 22)
+    open(sys.argv[2], "wb").write(header + entry + png)
+    EOF
+    echo "wrote $static/apple-touch-icon.png and $static/favicon.ico"
+
 # Build the container image as recipe-app:dev
 image:
     docker build -t recipe-app:dev .

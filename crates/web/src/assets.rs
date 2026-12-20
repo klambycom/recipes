@@ -1,4 +1,5 @@
-//! Static files embedded in the binary and served under `/static/`.
+//! Static files embedded in the binary and served under `/static/`, plus
+//! `/favicon.ico` at the root.
 //!
 //! The URLs don't change between versions, so responses use
 //! `Cache-Control: no-cache` with an `ETag`: browsers keep their copy but
@@ -27,11 +28,14 @@ macro_rules! asset {
     }};
 }
 
-static ASSETS: [Asset; 4] = [
+static ASSETS: [Asset; 7] = [
     asset!("htmx.min.js", "text/javascript; charset=utf-8"),
     asset!("pico.min.css", "text/css; charset=utf-8"),
     asset!("app.css", "text/css; charset=utf-8"),
     asset!("recipe.js", "text/javascript; charset=utf-8"),
+    asset!("favicon.svg", "image/svg+xml"),
+    asset!("apple-touch-icon.png", "image/png"),
+    asset!("favicon.ico", "image/x-icon"),
 ];
 
 /// 64-bit FNV-1a, evaluated at compile time for the `ETag`s, and at run time
@@ -49,12 +53,21 @@ pub(crate) const fn fnv1a(bytes: &[u8]) -> u64 {
 
 /// Handler for `GET /static/{*path}`.
 pub async fn serve(Path(path): Path<String>, headers: HeaderMap) -> Response {
-    let Some(asset) = ASSETS.iter().find(|asset| asset.name == path) else {
+    respond(&path, &headers)
+}
+
+/// Handler for `GET /favicon.ico`, which browsers request from the root.
+pub async fn favicon(headers: HeaderMap) -> Response {
+    respond("favicon.ico", &headers)
+}
+
+fn respond(name: &str, headers: &HeaderMap) -> Response {
+    let Some(asset) = ASSETS.iter().find(|asset| asset.name == name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
 
     let etag = format!("\"{:016x}\"", asset.hash);
-    let not_modified = if_none_match(&headers, &etag);
+    let not_modified = if_none_match(headers, &etag);
     let etag = HeaderValue::try_from(etag).expect("a hex string is a valid header value");
     let cache_control = HeaderValue::from_static("no-cache");
 
