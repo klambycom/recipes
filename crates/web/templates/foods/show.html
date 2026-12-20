@@ -21,6 +21,8 @@
 
 {% block title %}{{ name }} – Recipe app{% endblock %}
 
+{% block nav_foods %} aria-current="page"{% endblock %}
+
 {% block content %}
 <h1>{{ name }}</h1>
 {% if let Some(name_en) = name_en %}
