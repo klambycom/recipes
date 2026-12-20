@@ -6,8 +6,10 @@
 # layer, which is reused until Cargo.toml or Cargo.lock change. Queries are
 # checked against the committed `.sqlx/` data, so no database is needed.
 
-# Keep the Rust version in sync with rust-toolchain.toml. Bookworm matches the
-# Debian 12 runtime image, so the binary links against the same glibc.
+# Dependabot updates this tag and rust-toolchain.toml together, usually in one
+# PR. When editing either by hand, keep the two Rust versions the same.
+# Bookworm matches the Debian 12 runtime image, so the binary links against
+# the same glibc.
 FROM rust:1.100.1-slim-bookworm AS chef
 WORKDIR /app
 # Installs the toolchain from rust-toolchain.toml, so a version mismatch with
@@ -32,7 +34,7 @@ ARG APP_VERSION
 RUN cargo build --release --locked --package recipe-web --bin recipe-app \
     && mkdir /data
 
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=builder /app/target/release/recipe-app /usr/local/bin/recipe-app
 # An empty /data owned by nonroot, so the app also runs without a mounted
 # volume, and a new named volume mounted there is writable.
