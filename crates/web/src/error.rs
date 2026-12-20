@@ -75,7 +75,9 @@ impl IntoResponse for AppError {
             // A real user never gets here, because the proxy sends them to
             // Authelia first, so this points to a misconfigured proxy.
             tracing::warn!(status = status.as_u16(), error = %chain(&self), "request failed");
-        } else {
+        } else if !matches!(self, Self::Forbidden) {
+            // `Forbidden` is logged by the CSRF rejection closure, with the
+            // reason, so it isn't logged again here.
             tracing::debug!(status = status.as_u16(), error = %chain(&self), "request failed");
         }
 
