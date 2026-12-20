@@ -76,6 +76,8 @@ spec:
       - Remote-Name
 ```
 
+The example follows Authelia's Traefik integration guide. `trustForwardHeader: true` passes the `X-Forwarded-*` headers on to Authelia as they are. This is safe only while the entrypoint's `forwardedHeaders.trustedIPs` lists only real proxies, so Traefik drops those headers when a client sends them.
+
 Add the middleware to the app's ingress, for example with the annotation `traefik.ingress.kubernetes.io/router.middlewares: <namespace>-authelia@kubernetescrd`, and set `AUTH_LOGOUT_URL` to Authelia's logout page, such as `https://auth.example.com/logout`.
 
 ## What users share

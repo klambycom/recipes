@@ -75,7 +75,7 @@ The app is configured with environment variables only. `just` loads `.env`, whic
 | `DATABASE_PATH` | `./data/recipe.db` | `/data/recipe.db` |
 | `LOG_FORMAT` (`text` or `json`) | `text` | `json` |
 | `AUTH_DISABLED` (`true` or `false`) | `false` (`.env.example` sets `true`) | `false` |
-| `AUTH_LOGOUT_URL` (an `http://` or `https://` URL) | Unset | Unset |
+| `AUTH_LOGOUT_URL` (an `http://` or `https://` URL with a host) | Unset | Unset |
 
 An invalid value stops startup with a message naming the variable. An empty value is invalid, not the same as unset. The database file and its directory are created if they're missing; if that fails (for example because `/data` isn't writable), the app exits with the path and the OS error.
 
