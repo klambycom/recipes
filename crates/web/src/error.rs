@@ -28,6 +28,10 @@ pub enum AppError {
     #[error("no signed-in user in the Remote-User header")]
     Unauthorized,
 
+    /// A browser sent a state-changing request from another origin.
+    #[error("cross-origin request rejected")]
+    Forbidden,
+
     #[error(transparent)]
     Db(recipe_db::Error),
 
@@ -56,6 +60,7 @@ impl AppError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::Db(_) | Self::Render(_) | Self::Image(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -70,7 +75,9 @@ impl IntoResponse for AppError {
             // A real user never gets here, because the proxy sends them to
             // Authelia first, so this points to a misconfigured proxy.
             tracing::warn!(status = status.as_u16(), error = %chain(&self), "request failed");
-        } else {
+        } else if !matches!(self, Self::Forbidden) {
+            // `Forbidden` is logged by the CSRF rejection closure, with the
+            // reason, so it isn't logged again here.
             tracing::debug!(status = status.as_u16(), error = %chain(&self), "request failed");
         }
 
@@ -148,6 +155,7 @@ pub async fn render_errors(
             StatusCode::UNAUTHORIZED => {
                 "You're not signed in. This app expects to run behind Authelia."
             }
+            StatusCode::FORBIDDEN => "This request came from another site and was blocked.",
             _ => "Something went wrong. Please try again.",
         },
         layout,

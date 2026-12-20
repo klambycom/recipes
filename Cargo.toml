@@ -34,7 +34,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["macros", "mig
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "sync"] }
 tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["trace"] }
+tower-http = { version = "0.7.1", features = ["trace", "csrf"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 ureq = "3.6.0"

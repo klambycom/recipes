@@ -8,10 +8,11 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::handler::Handler;
 use axum::http::StatusCode;
 use axum::middleware;
-use axum::response::Html;
+use axum::response::{Html, IntoResponse};
 use axum::routing::{get, post};
 use recipe_db::SqlitePool;
 use tokio::sync::Semaphore;
+use tower_http::csrf::{CsrfLayer, ProtectionError};
 use tower_http::trace::{DefaultMakeSpan, DefaultOnFailure, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
@@ -115,6 +116,12 @@ pub fn router(state: AppState) -> Router {
             auth::require_user,
         ))
         .merge(open)
+        .layer(
+            CsrfLayer::new().with_rejection_response(|error: ProtectionError| {
+                tracing::warn!(kind = ?error.kind(), "cross-origin request rejected");
+                AppError::Forbidden.into_response()
+            }),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             error::render_errors,

@@ -58,6 +58,8 @@ The app doesn't check where the headers come from: there is no shared secret and
 
 **The pod must be reachable only through the forward-auth proxy.** If it is exposed in another way, such as a second ingress without the middleware, a `NodePort` or a `LoadBalancer` service, anyone who reaches it can send `Remote-User` and act as any user. A NetworkPolicy that only lets Traefik reach the pod enforces this. See [Deployment](deployment.md).
 
+Authelia's session cookie is shared across the subdomains of its domain, so the browser sends it with requests that pages on sibling subdomains start, and with cross-site POSTs too if the cookie's `SameSite` is `None` instead of Authelia's default `Lax`. That is why the app rejects cross-origin form posts; see [Cross-origin protection](deployment.md#cross-origin-protection).
+
 ## Traefik example
 
 A `forwardAuth` middleware that asks Authelia and passes both headers on. Adjust the address to where Authelia runs in the cluster:
