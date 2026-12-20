@@ -943,6 +943,22 @@ async fn post_from_another_origin_without_fetch_metadata_returns_403() {
 }
 
 #[tokio::test]
+async fn post_with_a_null_origin_without_fetch_metadata_returns_403() {
+    let db = database().await;
+
+    let response = post_form_with(
+        app(&db),
+        "/recipes",
+        &[("Origin", "null"), ("Host", "localhost")],
+        SOUP,
+    )
+    .await;
+
+    assert_forbidden_message(&response);
+    assert_no_recipes(&db).await;
+}
+
+#[tokio::test]
 async fn post_from_the_same_origin_without_fetch_metadata_passes() {
     let db = database().await;
 
