@@ -56,3 +56,7 @@ Decisions that outlive a single change are recorded as ADRs in [`docs/adr/`](doc
 - Write an ADR only when a decision is hard or costly to reverse, constrains future work, or rejects an alternative that someone would plausibly propose again. Names, formats, config values and the like don't need one.
 - An accepted ADR is never edited, except for its status line.
 - Write the ADR in the same PR as the change it records. Link PRs and issues, never local plans.
+
+## The brainstorm document
+
+`docs/recipe-app.md` is the brainstorm from the first planning session, kept as it was written. It doesn't describe the app and isn't a source of truth. Don't plan changes to it, and don't edit it unless the user asks.

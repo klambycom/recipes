@@ -11,15 +11,22 @@ use std::error::Error as StdError;
 use std::fmt::Write as _;
 
 use askama::Template;
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
+
+use crate::auth::{Layout, current_user};
+use crate::routes::AppState;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("not found")]
     NotFound,
+
+    /// Forward auth is on, and the request has no usable `Remote-User`.
+    #[error("no signed-in user in the Remote-User header")]
+    Unauthorized,
 
     #[error(transparent)]
     Db(recipe_db::Error),
@@ -48,6 +55,7 @@ impl AppError {
     fn status(&self) -> StatusCode {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Db(_) | Self::Render(_) | Self::Image(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -58,6 +66,10 @@ impl IntoResponse for AppError {
         let status = self.status();
         if status.is_server_error() {
             tracing::error!(status = status.as_u16(), error = %chain(&self), "request failed");
+        } else if matches!(self, Self::Unauthorized) {
+            // A real user never gets here, because the proxy sends them to
+            // Authelia first, so this points to a misconfigured proxy.
+            tracing::warn!(status = status.as_u16(), error = %chain(&self), "request failed");
         } else {
             tracing::debug!(status = status.as_u16(), error = %chain(&self), "request failed");
         }
@@ -101,12 +113,26 @@ struct ErrorPage {
     status: u16,
     message: &'static str,
     detail: &'static str,
+    layout: Layout,
 }
 
 /// Middleware that turns [`RenderError`] responses into the error page, or
 /// into an error fragment for htmx requests that replace part of a page.
-pub async fn render_errors(request: Request, next: Next) -> Response {
+///
+/// It runs outside [`require_user`](crate::auth::require_user), so the
+/// [`CurrentUser`](crate::auth::CurrentUser) extension isn't set here. The
+/// page's layout is built from the headers instead, and has no account for
+/// a 401.
+pub async fn render_errors(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
     let fragment = wants_fragment(request.headers());
+    let layout = Layout::new(
+        &state.auth,
+        current_user(&state.auth, request.headers()).as_ref(),
+    );
     let response = next.run(request).await;
 
     let Some(&RenderError { status }) = response.extensions().get::<RenderError>() else {
@@ -117,11 +143,14 @@ pub async fn render_errors(request: Request, next: Next) -> Response {
     let page = ErrorPage {
         status: status.as_u16(),
         message,
-        detail: if status == StatusCode::NOT_FOUND {
-            "There is nothing at this address."
-        } else {
-            "Something went wrong. Please try again."
+        detail: match status {
+            StatusCode::NOT_FOUND => "There is nothing at this address.",
+            StatusCode::UNAUTHORIZED => {
+                "You're not signed in. This app expects to run behind Authelia."
+            }
+            _ => "Something went wrong. Please try again.",
         },
+        layout,
     };
     let body = if fragment {
         page.as_content().render()
@@ -213,6 +242,11 @@ mod tests {
         });
         assert!(matches!(err, AppError::NotFound), "{err:?}");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn unauthorized_is_401() {
+        assert_eq!(AppError::Unauthorized.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[test]

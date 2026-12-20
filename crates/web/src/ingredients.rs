@@ -13,6 +13,7 @@ use recipe_domain::recipe::{Grams, Ingredient, Recipe, RecipeId};
 use recipe_domain::unit::{BUILT_IN_UNITS, FoodUnit, KnownUnit, resolve_unit};
 use serde::Deserialize;
 
+use crate::auth::Layout;
 use crate::error::AppError;
 use crate::foods::parse_food_id;
 use crate::ingredient_match::{format_weight, parse_grams, search_guess};
@@ -96,6 +97,7 @@ struct Page {
     open: bool,
     /// `None` when the recipe has no ingredients.
     panel: Option<Panel>,
+    layout: Layout,
 }
 
 /// The panel for one line: the food search, the found foods to choose from,
@@ -454,6 +456,7 @@ pub async fn page(
     State(state): State<AppState>,
     Path(id): Path<String>,
     query: Result<Query<PageQuery>, QueryRejection>,
+    layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let recipe = recipe(&state, &id).await?;
     let line = query.ok().and_then(|Query(query)| query.line);
@@ -474,6 +477,7 @@ pub async fn page(
         selected,
         open,
         panel,
+        layout,
     };
     Ok(Html(page.render()?))
 }

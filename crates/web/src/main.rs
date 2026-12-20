@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use recipe_db::{SqlitePool, SyncOutcome};
+use recipe_web::auth::Auth;
 use recipe_web::config::{Config, LogFormat};
 use recipe_web::error::chain;
 use recipe_web::{AppState, VERSION, router};
@@ -21,6 +22,7 @@ async fn main() -> ExitCode {
 
     init_tracing(config.log_format);
     tracing::info!(version = VERSION, "starting recipe-app");
+    log_auth(&config);
 
     match run(config).await {
         Ok(()) => ExitCode::SUCCESS,
@@ -40,6 +42,17 @@ fn init_tracing(format: LogFormat) {
     }
 }
 
+fn log_auth(config: &Config) {
+    if config.auth == Auth::Disabled {
+        tracing::warn!(
+            "authentication is disabled (AUTH_DISABLED=true): every request runs as `local`"
+        );
+    }
+    if config.logout_url_ignored {
+        tracing::warn!("AUTH_LOGOUT_URL is ignored because authentication is disabled");
+    }
+}
+
 async fn run(config: Config) -> anyhow::Result<()> {
     // Installed before anything slow: in the container the app is PID 1, and
     // Linux drops SIGTERM for PID 1 until a handler exists.
@@ -55,7 +68,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
         }
     };
 
-    axum::serve(listener, router(AppState::new(pool.clone())))
+    axum::serve(listener, router(AppState::new(pool.clone(), config.auth)))
         .with_graceful_shutdown(shutdown)
         .await
         .context("server error")?;

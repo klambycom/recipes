@@ -2,7 +2,7 @@
 
 Dec 9, 2026 · @Christian
 
-> This is the early brainstorm behind the app, not a list of decisions. Decisions are recorded as ADRs in [`docs/adr/`](adr/README.md). Two rows below are out of date: login goes through Authelia, and how users are handled, including what they share, is not decided; network access ("Home network only") is not decided either.
+> This is the brainstorm from the first planning session on Dec 9, 2026. It is kept as it was written and is not updated, so it doesn't describe the app. Decisions are recorded as ADRs in [`docs/adr/`](adr/README.md).
 
 A web app for recipes, meal planning and food logging, with a calorie target that adapts to your real weight trend.
 

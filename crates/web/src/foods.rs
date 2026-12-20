@@ -17,6 +17,7 @@ use recipe_domain::recipe::Grams;
 use recipe_domain::unit::{FoodUnit, FoodUnitId, UnitName, UnitNameError};
 use serde::Deserialize;
 
+use crate::auth::Layout;
 use crate::error::AppError;
 use crate::ingredient_match::{format_weight, parse_grams};
 use crate::recipe_form::{format_grams, format_kcal};
@@ -126,6 +127,7 @@ struct Index {
     /// Whether the phone sheet starts open: only when `food` named a food
     /// in the list.
     open: bool,
+    layout: Layout,
 }
 
 /// The list: the count and column labels, the shown rows and "Show more",
@@ -457,6 +459,7 @@ impl Panel {
 pub async fn index(
     State(state): State<AppState>,
     query: Result<Query<ListQuery>, QueryRejection>,
+    layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let query = ListQuery::read(query);
     let matches = Matches::find(&state, &query.q).await?;
@@ -493,6 +496,7 @@ pub async fn index(
         food: picked.map(FoodId::get),
         panel,
         open,
+        layout,
     };
     Ok(Html(page.render()?))
 }
@@ -557,6 +561,7 @@ struct Show {
     units: Vec<UnitRow>,
     /// The "Add unit" form.
     add: UnitFields,
+    layout: Layout,
 }
 
 /// A stored unit with its form.
@@ -603,7 +608,7 @@ impl UnitFields {
 }
 
 impl Show {
-    fn new(stored: &StoredFood, units: &[FoodUnit]) -> Self {
+    fn new(stored: &StoredFood, units: &[FoodUnit], layout: Layout) -> Self {
         let food = &stored.food;
         let nutrients = &food.nutrients;
         Self {
@@ -623,6 +628,7 @@ impl Show {
                 })
                 .collect(),
             add: UnitFields::default(),
+            layout,
         }
     }
 }
@@ -691,10 +697,11 @@ fn not_found_if_unknown(error: recipe_db::Error) -> AppError {
 pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let id = parse_food_id(&id)?;
     let (stored, units) = food(&state, id).await?;
-    Ok(Html(Show::new(&stored, &units).render()?))
+    Ok(Html(Show::new(&stored, &units, layout).render()?))
 }
 
 /// `POST /foods/{id}/units`: adds a unit and redirects to the food page, or
@@ -703,6 +710,7 @@ pub async fn show(
 pub async fn add_unit(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    layout: Layout,
     form: Result<Form<UnitForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let id = parse_food_id(&id)?;
@@ -712,7 +720,7 @@ pub async fn add_unit(
         Err(rejection) => return Ok(rejection.into_response()),
     };
     let invalid = |fields: UnitFields| {
-        let mut page = Show::new(&stored, &units);
+        let mut page = Show::new(&stored, &units, layout);
         page.add = fields;
         unprocessable(&page)
     };
@@ -735,6 +743,7 @@ pub async fn add_unit(
 pub async fn update_unit(
     State(state): State<AppState>,
     Path((id, unit_id)): Path<(String, String)>,
+    layout: Layout,
     form: Result<Form<UnitForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let id = parse_food_id(&id)?;
@@ -748,7 +757,7 @@ pub async fn update_unit(
         Err(rejection) => return Ok(rejection.into_response()),
     };
     let invalid = |fields: UnitFields| {
-        let mut page = Show::new(&stored, &units);
+        let mut page = Show::new(&stored, &units, layout);
         if let Some(row) = page.units.iter_mut().find(|row| row.id == unit_id.get()) {
             row.fields = fields;
         }
