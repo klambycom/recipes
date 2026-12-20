@@ -31,6 +31,7 @@ const BLOCKED_V6: &[(Ipv6Addr, u32)] = &[
     (Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0), 23),
     (Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0), 32),
     (Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20),
+    (Ipv6Addr::new(0x5f00, 0, 0, 0, 0, 0, 0, 0), 16),
     (Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0), 7),
     (Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10),
     (Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 0), 10),
@@ -196,6 +197,10 @@ mod tests {
         ("3fff::1", false),
         ("3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff", false),
         ("3fff:1000::", true),
+        // 5f00::/16
+        ("5eff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+        ("5f00::1", false),
+        ("5f01::", true),
         // fc00::/7
         ("fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
         ("fc00::", false),
