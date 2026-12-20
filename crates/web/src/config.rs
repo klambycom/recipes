@@ -54,7 +54,9 @@ pub enum ConfigError {
     #[error("environment variable AUTH_DISABLED={value:?} must be `true` or `false`")]
     AuthDisabled { value: String },
 
-    #[error("environment variable AUTH_LOGOUT_URL={value:?} must be an http:// or https:// URL")]
+    #[error(
+        "environment variable AUTH_LOGOUT_URL={value:?} must be an http:// or https:// URL with a host"
+    )]
     LogoutUrl { value: String },
 }
 
