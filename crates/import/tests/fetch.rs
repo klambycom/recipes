@@ -1,7 +1,8 @@
-//! `fetch` against a local server on `127.0.0.1`. `fetch` blocks, so the
-//! tests call it through `spawn_blocking`, which leaves the test runtime free
-//! to serve the request.
+//! `fetch` against a local server on `127.0.0.1`, which the tests allow.
+//! `fetch` blocks, so the tests call it through `spawn_blocking`, which
+//! leaves the test runtime free to serve the request.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -17,6 +18,8 @@ use tokio::net::TcpListener;
 
 const PAGE: &str = "<html><head><title>Testsida</title></head><body>Hej</body></html>";
 const USER_AGENT: &str = "recipe-app/test";
+/// The test server's address, the only non-public address the tests allow.
+const ALLOWED: &[IpAddr] = &[IpAddr::V4(Ipv4Addr::LOCALHOST)];
 
 /// A server for the tests, with the number of requests it has received.
 struct Server {
@@ -107,11 +110,33 @@ fn pages() -> Router {
             "/error",
             get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, PAGE).into_response() }),
         )
+        .route(
+            "/to-private",
+            get(|| async { Redirect::to("http://10.0.0.1/") }),
+        )
+        .route(
+            "/to-ipv6-loopback",
+            get(|headers: HeaderMap| async move {
+                // The same port on `[::1]`, taken from `Host: 127.0.0.1:<port>`.
+                let host = headers[header::HOST].to_str().unwrap();
+                let port = host.rsplit_once(':').unwrap().1;
+                Redirect::to(&format!("http://[::1]:{port}/recipe"))
+            }),
+        )
 }
 
-/// Runs `fetch` on a blocking thread.
+/// Runs `fetch` on a blocking thread, allowing only [`ALLOWED`].
 async fn fetch_with(url: String, limits: Limits) -> Result<String, FetchError> {
-    tokio::task::spawn_blocking(move || fetch(&url, USER_AGENT, &limits))
+    fetch_allowing(url, limits, ALLOWED).await
+}
+
+/// Runs `fetch` on a blocking thread, allowing only `allowed`.
+async fn fetch_allowing(
+    url: String,
+    limits: Limits,
+    allowed: &'static [IpAddr],
+) -> Result<String, FetchError> {
+    tokio::task::spawn_blocking(move || fetch(&url, USER_AGENT, &limits, allowed))
         .await
         .unwrap()
 }
@@ -160,10 +185,12 @@ async fn an_invalid_user_agent_is_a_transport_error() {
     let server = serve(pages()).await;
     let url = server.url("/recipe");
 
-    let error = tokio::task::spawn_blocking(move || fetch(&url, "recipe\napp", &Limits::default()))
-        .await
-        .unwrap()
-        .unwrap_err();
+    let error = tokio::task::spawn_blocking(move || {
+        fetch(&url, "recipe\napp", &Limits::default(), ALLOWED)
+    })
+    .await
+    .unwrap()
+    .unwrap_err();
     assert!(
         matches!(error, FetchError::Transport(ureq::Error::Http(_))),
         "{error:?}"
@@ -323,4 +350,70 @@ async fn a_refused_connection_is_an_error() {
         .await
         .unwrap_err();
     assert!(matches!(error, FetchError::Transport(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_loopback_address_that_is_not_allowed_is_blocked() {
+    let server = serve(pages()).await;
+
+    let error = fetch_allowing(server.url("/recipe"), Limits::default(), &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, FetchError::Blocked(IpAddr::V4(Ipv4Addr::LOCALHOST))),
+        "{error:?}"
+    );
+    assert_eq!(server.hits(), 0);
+}
+
+#[tokio::test]
+async fn a_name_that_resolves_to_loopback_is_blocked() {
+    let server = serve(pages()).await;
+    let url = server.url("/recipe").replacen("127.0.0.1", "localhost", 1);
+
+    let error = fetch_allowing(url, Limits::default(), &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, FetchError::Blocked(ip) if ip.is_loopback()),
+        "{error:?}"
+    );
+    assert_eq!(server.hits(), 0);
+}
+
+#[tokio::test]
+async fn a_redirect_to_a_private_address_is_blocked() {
+    let server = serve(pages()).await;
+
+    let error = fetch_default(server.url("/to-private")).await.unwrap_err();
+    assert!(
+        matches!(error, FetchError::Blocked(ip) if ip == IpAddr::from([10, 0, 0, 1])),
+        "{error:?}"
+    );
+    assert_eq!(server.hits(), 1);
+}
+
+#[tokio::test]
+async fn a_redirect_to_ipv6_loopback_is_blocked() {
+    let server = serve(pages()).await;
+
+    let error = fetch_default(server.url("/to-ipv6-loopback"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, FetchError::Blocked(IpAddr::V6(Ipv6Addr::LOCALHOST))),
+        "{error:?}"
+    );
+    assert_eq!(server.hits(), 1);
+}
+
+#[tokio::test]
+async fn the_cloud_metadata_address_is_blocked() {
+    let error = fetch_default("http://169.254.169.254/".to_owned())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, FetchError::Blocked(ip) if ip == IpAddr::from([169, 254, 169, 254])),
+        "{error:?}"
+    );
 }

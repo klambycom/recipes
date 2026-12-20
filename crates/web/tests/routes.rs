@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::io;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Once;
 
 use axum::Router;
@@ -25,8 +26,14 @@ async fn database() -> SqlitePool {
     pool
 }
 
+/// The app's state, with URL import allowed to fetch from the tests' local
+/// servers on `127.0.0.1`.
+fn state(db: &SqlitePool, auth: Auth) -> AppState {
+    AppState::new(db.clone(), auth).with_import_allowed([IpAddr::V4(Ipv4Addr::LOCALHOST)])
+}
+
 fn app(db: &SqlitePool) -> Router {
-    router(AppState::new(db.clone(), Auth::Disabled))
+    router(state(db, Auth::Disabled))
 }
 
 /// The router with forward auth, as behind Authelia.
@@ -34,7 +41,7 @@ fn forward_app(db: &SqlitePool, logout_url: Option<&str>) -> Router {
     let auth = Auth::Forward {
         logout_url: logout_url.map(str::to_owned),
     };
-    router(AppState::new(db.clone(), auth))
+    router(state(db, auth))
 }
 
 struct TestResponse {
@@ -6879,6 +6886,10 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
             "The page couldn't be fetched. Check the URL and try again.",
         ),
         (format!("{base}/no-recipe"), "No recipe found on that page."),
+        (
+            "http://10.0.0.1/recipe".to_owned(),
+            "That address is on a private network and can't be imported from.",
+        ),
     ];
 
     for (url, message) in cases {
@@ -6907,6 +6918,13 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
         assert!(logs.contains("WARN"), "{url}: {logs}");
         assert!(logs.contains("recipe import failed"), "{url}: {logs}");
         assert!(logs.contains(&format!("url={url:?}")), "{url}: {logs}");
+        if url.starts_with("http://10.0.0.1/") {
+            // The address from the error, not just the one in the URL.
+            assert!(
+                logs.contains("the address 10.0.0.1 is not a public address"),
+                "{url}: {logs}"
+            );
+        }
     }
     assert_eq!(recipe_db::list_recipes(&db).await.unwrap().len(), 0);
 }

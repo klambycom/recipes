@@ -1,6 +1,9 @@
 //! The recipe pages: the list of recipes, one recipe with its nutrition, the
 //! forms to create and edit a recipe, and the import from a URL.
 
+use std::net::IpAddr;
+use std::sync::Arc;
+
 use askama::Template;
 use axum::Form;
 use axum::extract::rejection::{FormRejection, QueryRejection};
@@ -636,9 +639,13 @@ pub async fn import_form(layout: Layout) -> Result<Html<String>, AppError> {
 /// `POST /recipes/import`: fetches the page and shows the new recipe form
 /// filled in from it, without saving. A failure shows the import form again
 /// with 422, the entered URL and a message.
-pub async fn import(layout: Layout, Form(form): Form<ImportForm>) -> Result<Response, AppError> {
+pub async fn import(
+    State(state): State<AppState>,
+    layout: Layout,
+    Form(form): Form<ImportForm>,
+) -> Result<Response, AppError> {
     let url = form.url.trim();
-    match import_recipe(url).await {
+    match import_recipe(url, Arc::clone(&state.import_allowed)).await {
         Ok(recipe) => {
             let page = FormPage::new_recipe(
                 form_from_import(&recipe, url),
@@ -659,11 +666,12 @@ pub async fn import(layout: Layout, Form(form): Form<ImportForm>) -> Result<Resp
 }
 
 /// Fetches and parses the recipe at `url`, or gives a message for the user.
-/// Each failure is logged with its cause.
-async fn import_recipe(url: &str) -> Result<ImportedRecipe, String> {
+/// Each failure is logged with its cause. Besides public addresses, only the
+/// addresses in `allowed` are fetched from.
+async fn import_recipe(url: &str, allowed: Arc<[IpAddr]>) -> Result<ImportedRecipe, String> {
     let fetch_url = url.to_owned();
     let fetched = tokio::task::spawn_blocking(move || {
-        recipe_import::fetch(&fetch_url, IMPORT_USER_AGENT, &Limits::default())
+        recipe_import::fetch(&fetch_url, IMPORT_USER_AGENT, &Limits::default(), &allowed)
     })
     .await;
     let html = match fetched {
@@ -699,6 +707,9 @@ fn fetch_message(error: &FetchError) -> String {
             format!("The page couldn't be fetched: the site answered with status {status}.")
         }
         FetchError::TooLarge(_) => "The page is too large to import.".to_owned(),
+        FetchError::Blocked(_) => {
+            "That address is on a private network and can't be imported from.".to_owned()
+        }
     }
 }
 
@@ -720,6 +731,10 @@ mod tests {
             (
                 FetchError::TooLarge(5_242_880),
                 "The page is too large to import.",
+            ),
+            (
+                FetchError::Blocked(IpAddr::from([10, 0, 0, 1])),
+                "That address is on a private network and can't be imported from.",
             ),
         ] {
             assert_eq!(fetch_message(&error), expected, "{error}");

@@ -1,5 +1,6 @@
 //! The router and its handlers.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use askama::Template;
@@ -29,6 +30,9 @@ pub struct AppState {
     /// is processed at a time: decoding an upload can take a few hundred MB,
     /// and image work never uses more than one core.
     pub image_permits: Arc<Semaphore>,
+    /// The non-public addresses that URL import may fetch from anyway.
+    /// Empty, except in tests, which allow their local server.
+    pub import_allowed: Arc<[IpAddr]>,
 }
 
 impl AppState {
@@ -38,6 +42,17 @@ impl AppState {
             db,
             auth: Arc::new(auth),
             image_permits: Arc::new(Semaphore::new(1)),
+            import_allowed: Arc::from([]),
+        }
+    }
+
+    /// Lets URL import fetch from exactly these non-public addresses, for
+    /// tests against a local server.
+    #[must_use]
+    pub fn with_import_allowed(self, allowed: impl Into<Arc<[IpAddr]>>) -> Self {
+        Self {
+            import_allowed: allowed.into(),
+            ..self
         }
     }
 }

@@ -2,6 +2,7 @@
 //! schema.org `Recipe` in its JSON-LD. Parsing is pure and works on the
 //! page's HTML; fetching is separate.
 
+mod address;
 mod fetch;
 mod parse;
 
