@@ -214,6 +214,8 @@ struct Row {
     current: bool,
     /// The number of recipes that use the food, 0 for none.
     recipes: u32,
+    /// Whether the food was added by hand, for the "My food" badge.
+    manual: bool,
     kcal: String,
     protein: String,
 }
@@ -235,6 +237,7 @@ impl Row {
             href: list_url("/foods", picked, Some(("shown", shown))),
             current: state.food == Some(food.id),
             recipes: recipes.get(&food.id).copied().unwrap_or(0),
+            manual: food.source == FoodSource::Manual,
             kcal: format_kcal(food.nutrients.kcal()),
             protein: format_grams(food.nutrients.protein_g()),
         }

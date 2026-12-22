@@ -9425,3 +9425,40 @@ async fn food_page_of_a_removed_livsmedelsverket_food_has_no_restore_button() {
     assert_lacks(&response, "/remove");
     assert_lacks(&response, "Added by hand");
 }
+
+#[tokio::test]
+async fn foods_list_badges_manual_foods_as_my_food() {
+    let db = database().await;
+    let mjolk = insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let bar = create_food(&db, &[]).await;
+    let mut draft = draft("Frukost", 1);
+    draft.ingredients = vec![ingredient(None, "1 st", Some((bar, 50.0)))];
+    create(&db, &draft).await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_in_order(
+        &response,
+        &[
+            &food_row(
+                &food_href("", mjolk, 100),
+                true,
+                mjolk,
+                "Mjölk",
+                "60",
+                "3.5",
+                0,
+            ),
+            &food_row(
+                &food_href("", bar, 100),
+                false,
+                bar,
+                r#"Proteinbar <span class="badge my-food">My food</span>"#,
+                "350",
+                "30.0",
+                1,
+            ),
+        ],
+    );
+    assert_eq!(response.body.matches("My food<").count(), 1);
+}
