@@ -932,8 +932,9 @@ const fn macro_message(error: ManualFoodValueError) -> &'static str {
 
 /// Parses a value per 100 g of the food form. Accepts `,` or `.` as the
 /// decimal point, surrounding spaces and 0, unlike [`parse_grams`]. Gives
-/// `None` for text that isn't a number. The range is checked by
-/// [`ManualFood::new`].
+/// `None` for text that isn't a number. `inf` and `NaN` parse, and
+/// [`ManualFood::new`] rejects them as not finite. The range is checked by
+/// [`ManualFood::new`] too.
 fn parse_value(text: &str) -> Option<f64> {
     text.trim().replacen(',', ".", 1).parse().ok()
 }
