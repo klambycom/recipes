@@ -120,6 +120,8 @@ pub fn router(state: AppState) -> Router {
         .route("/foods/list", get(foods::list))
         .route("/foods/{id}", get(foods::show).post(foods::update))
         .route("/foods/{id}/edit", get(foods::edit))
+        .route("/foods/{id}/remove", post(foods::remove))
+        .route("/foods/{id}/restore", post(foods::restore))
         .route("/foods/{id}/panel", get(foods::panel))
         .route("/foods/{id}/units", post(foods::add_unit))
         .route("/foods/{id}/units/{unit_id}", post(foods::update_unit))

@@ -32,12 +32,27 @@
 <p class="food-source">Added by hand</p>
 {% endif %}
 {% if removed %}
+{% if manual %}
+<p class="food-removed">Removed. It isn't offered in search any more, but recipes keep it.</p>
+{% if let Some(name) = taken_name %}
+<p class="form-errors" role="alert">Another of your foods is now named {{ name }}. Change this food's name to restore it.</p>
+{% endif %}
+<form method="post" action="/foods/{{ id }}/restore">
+  <button type="submit">Restore</button>
+</form>
+{% else %}
 <p class="food-removed">Removed from Livsmedelsverket. It isn't offered in search any more, but recipes keep it.</p>
+{% endif %}
 {% endif %}
 
 {% if manual %}
 <div class="form-actions food-actions">
   <a href="/foods/{{ id }}/edit" role="button" class="secondary outline">Edit</a>
+  {% if !removed %}
+  <form method="post" action="/foods/{{ id }}/remove">
+    <button type="submit" class="secondary outline">Remove</button>
+  </form>
+  {% endif %}
 </div>
 {% endif %}
 

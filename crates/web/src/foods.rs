@@ -566,6 +566,9 @@ struct Show {
     units: Vec<UnitRow>,
     /// The "Add unit" form.
     add: UnitFields,
+    /// The food's name, when Restore was refused because another manual
+    /// food has it now.
+    taken_name: Option<String>,
     layout: Layout,
 }
 
@@ -634,6 +637,7 @@ impl Show {
                 })
                 .collect(),
             add: UnitFields::default(),
+            taken_name: None,
             layout,
         }
     }
@@ -1120,6 +1124,44 @@ pub async fn update(
         Err(recipe_db::Error::DuplicateFoodName { .. }) => {
             let page = FormPage::edit_food(&stored, FoodFields::duplicate(&form), layout);
             unprocessable_form(&page)
+        }
+        Err(error) => Err(not_found_if_unknown(error)),
+    }
+}
+
+/// `POST /foods/{id}/remove`: removes a manual food, so it is left out of
+/// search and the list but recipes keep it, and redirects to its page.
+/// Removing a removed food changes nothing. A food from another source is a
+/// 404.
+pub async fn remove(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let id = parse_food_id(&id)?;
+    recipe_db::remove_manual_food(&state.db, id)
+        .await
+        .map_err(not_found_if_unknown)?;
+    Ok(redirect(id))
+}
+
+/// `POST /foods/{id}/restore`: restores a removed manual food and redirects
+/// to its page. Restoring a food that isn't removed changes nothing. When
+/// another manual food has its name now, shows the page with 422 and a
+/// message above Restore, and nothing is written. A food from another
+/// source is a 404.
+pub async fn restore(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    layout: Layout,
+) -> Result<Response, AppError> {
+    let id = parse_food_id(&id)?;
+    match recipe_db::restore_manual_food(&state.db, id).await {
+        Ok(()) => Ok(redirect(id)),
+        Err(recipe_db::Error::DuplicateFoodName { name }) => {
+            let (stored, units) = food(&state, id).await?;
+            let mut page = Show::new(&stored, &units, layout);
+            page.taken_name = Some(name);
+            unprocessable(&page)
         }
         Err(error) => Err(not_found_if_unknown(error)),
     }

@@ -66,6 +66,9 @@
   {% if manual %}
   <div class="food-panel-actions">
     <a href="/foods/{{ id }}/edit" role="button" class="secondary outline">Edit</a>
+    <form method="post" action="/foods/{{ id }}/remove">
+      <button type="submit" class="secondary outline">Remove</button>
+    </form>
   </div>
   <p class="source">Added by hand</p>
   {% endif %}

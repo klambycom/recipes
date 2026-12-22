@@ -9191,3 +9191,237 @@ async fn livsmedelsverket_food_has_no_edit_link() {
         assert_lacks(&response, "food-actions");
     }
 }
+
+const MANUAL_FOOD_REMOVED: &str = r#"<p class="food-removed">Removed. It isn't offered in search any more, but recipes keep it.</p>"#;
+
+fn remove_button(id: i64) -> String {
+    format!(
+        r#"<form method="post" action="/foods/{id}/remove">
+    <button type="submit" class="secondary outline">Remove</button>"#
+    )
+}
+
+fn restore_button(id: i64) -> String {
+    format!(
+        r#"<form method="post" action="/foods/{id}/restore">
+  <button type="submit">Restore</button>"#
+    )
+}
+
+#[tokio::test]
+async fn panel_and_food_page_of_a_manual_food_have_a_remove_button() {
+    let db = database().await;
+    let id = create_food(&db, &[]).await.get();
+
+    let panel = get(app(&db), &format!("/foods/{id}/panel")).await;
+
+    assert_in_order(
+        &panel,
+        &[
+            &format!(
+                r#"<a href="/foods/{id}/edit" role="button" class="secondary outline">Edit</a>"#
+            ),
+            &format!(
+                r#"<form method="post" action="/foods/{id}/remove">
+      <button type="submit" class="secondary outline">Remove</button>"#
+            ),
+            r#"<p class="source">Added by hand</p>"#,
+        ],
+    );
+
+    let page = get(app(&db), &format!("/foods/{id}")).await;
+
+    assert_in_order(
+        &page,
+        &[
+            &format!(
+                r#"<a href="/foods/{id}/edit" role="button" class="secondary outline">Edit</a>"#
+            ),
+            &remove_button(id),
+            "<h2>Nutrients per 100 g</h2>",
+        ],
+    );
+    assert_lacks(&page, "food-removed");
+    assert_lacks(&page, "/restore");
+}
+
+#[tokio::test]
+async fn removing_a_food_hides_it_and_its_page_offers_restore() {
+    let db = database().await;
+    let food = create_food(&db, &[]).await;
+    let id = food.get();
+
+    let response = post_form(app(&db), &format!("/foods/{id}/remove"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&response, &header::LOCATION), format!("/foods/{id}"));
+    assert!(
+        recipe_db::get_food(&db, food)
+            .await
+            .unwrap()
+            .unwrap()
+            .removed
+    );
+    assert_eq!(manual_food_names(&db).await, Vec::<String>::new());
+
+    let page = get(app(&db), &format!("/foods/{id}")).await;
+
+    assert_eq!(page.status, StatusCode::OK);
+    assert_in_order(
+        &page,
+        &[
+            "<h1>Proteinbar</h1>",
+            r#"<p class="food-source">Added by hand</p>"#,
+            MANUAL_FOOD_REMOVED,
+            &restore_button(id),
+            &format!(
+                r#"<a href="/foods/{id}/edit" role="button" class="secondary outline">Edit</a>"#
+            ),
+            "<h2>Nutrients per 100 g</h2>",
+        ],
+    );
+    assert_lacks(&page, "Removed from Livsmedelsverket");
+    assert_lacks(&page, "/remove");
+    assert_lacks(&page, "form-errors");
+
+    // Removing it again changes nothing.
+    let response = post_form(app(&db), &format!("/foods/{id}/remove"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&response, &header::LOCATION), format!("/foods/{id}"));
+    assert!(
+        recipe_db::get_food(&db, food)
+            .await
+            .unwrap()
+            .unwrap()
+            .removed
+    );
+}
+
+#[tokio::test]
+async fn restoring_a_food_lists_it_again() {
+    let db = database().await;
+    let food = create_food(&db, &[]).await;
+    let id = food.get();
+    post_form(app(&db), &format!("/foods/{id}/remove"), &[]).await;
+
+    let response = post_form(app(&db), &format!("/foods/{id}/restore"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&response, &header::LOCATION), format!("/foods/{id}"));
+    assert!(
+        !recipe_db::get_food(&db, food)
+            .await
+            .unwrap()
+            .unwrap()
+            .removed
+    );
+    assert_eq!(manual_food_names(&db).await, ["Proteinbar"]);
+    let page = get(app(&db), &format!("/foods/{id}")).await;
+    assert_lacks(&page, "food-removed");
+    assert_contains(&page, &remove_button(id));
+
+    // Restoring it again changes nothing.
+    let response = post_form(app(&db), &format!("/foods/{id}/restore"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&response, &header::LOCATION), format!("/foods/{id}"));
+    assert_eq!(manual_food_names(&db).await, ["Proteinbar"]);
+}
+
+#[tokio::test]
+async fn restoring_a_food_whose_name_another_food_has_shows_the_message() {
+    let db = database().await;
+    // Taken while the food was removed.
+    let taken = create_food(&db, &[("name", "Äpple")]).await;
+    post_form(app(&db), &format!("/foods/{}/remove", taken.get()), &[]).await;
+    create_food(&db, &[("name", "äpple")]).await;
+    // Renamed by an edit while removed.
+    let renamed = create_food(&db, &[("name", "Päron")]).await;
+    post_form(app(&db), &format!("/foods/{}/remove", renamed.get()), &[]).await;
+    let fields = food_form(&[("name", "ÄPPLE")]);
+    post_form(app(&db), &format!("/foods/{}", renamed.get()), &fields).await;
+
+    for (food, name) in [(taken, "Äpple"), (renamed, "ÄPPLE")] {
+        let id = food.get();
+
+        let response = post_form(app(&db), &format!("/foods/{id}/restore"), &[]).await;
+
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+        assert_full_page(&response);
+        assert_in_order(
+            &response,
+            &[
+                &format!("<h1>{name}</h1>"),
+                MANUAL_FOOD_REMOVED,
+                &format!(
+                    r#"<p class="form-errors" role="alert">Another of your foods is now named {name}. Change this food's name to restore it.</p>"#
+                ),
+                &restore_button(id),
+            ],
+        );
+        assert!(
+            recipe_db::get_food(&db, food)
+                .await
+                .unwrap()
+                .unwrap()
+                .removed
+        );
+    }
+    assert_eq!(manual_food_names(&db).await, ["äpple"]);
+}
+
+#[tokio::test]
+async fn removing_or_restoring_a_livsmedelsverket_or_unknown_food_is_a_404() {
+    let db = database().await;
+    let food = insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let removed = insert_food(&db, "Gammal ost", [350.0, 25.0, 0.0, 28.0]).await;
+    remove_food(&db, removed).await;
+
+    for id in [
+        food.get().to_string(),
+        removed.get().to_string(),
+        "99999".to_owned(),
+        "abc".to_owned(),
+    ] {
+        for action in ["remove", "restore"] {
+            let uri = format!("/foods/{id}/{action}");
+
+            let response = post_form(app(&db), &uri, &[]).await;
+
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+            assert_full_page(&response);
+        }
+    }
+    assert!(
+        !recipe_db::get_food(&db, food)
+            .await
+            .unwrap()
+            .unwrap()
+            .removed
+    );
+    assert!(
+        recipe_db::get_food(&db, removed)
+            .await
+            .unwrap()
+            .unwrap()
+            .removed
+    );
+}
+
+#[tokio::test]
+async fn food_page_of_a_removed_livsmedelsverket_food_has_no_restore_button() {
+    let db = database().await;
+    let food = insert_food(&db, "Gammal ost", [350.0, 25.0, 0.0, 28.0]).await;
+    remove_food(&db, food).await;
+
+    let response = get(app(&db), &format!("/foods/{}", food.get())).await;
+
+    assert_contains(
+        &response,
+        r#"<p class="food-removed">Removed from Livsmedelsverket. It isn't offered in search any more, but recipes keep it.</p>"#,
+    );
+    assert_lacks(&response, "/restore");
+    assert_lacks(&response, "/remove");
+    assert_lacks(&response, "Added by hand");
+}
