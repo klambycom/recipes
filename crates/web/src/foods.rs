@@ -542,9 +542,9 @@ pub async fn index(
 /// `GET /foods/list?q=…&mine=1&food=…&shown=…`: the list for the live
 /// search and the "My foods" box, as on [`index`], with the row of `food`
 /// marked if it is in the list. It replaces the URL with the page's,
-/// `/foods?q=…&mine=1&food=…`. With `offset=N`
-/// it is only the 100 rows from `N` and the next "Show more", for "Show
-/// more" to replace itself with; an offset past the end gives nothing.
+/// `/foods?q=…&mine=1&food=…`. With `offset=N` it is only the 100 rows from
+/// `N` and the next "Show more", for "Show more" to replace itself with; an
+/// offset past the end gives nothing.
 pub async fn list(
     State(state): State<AppState>,
     query: Result<Query<ListQuery>, QueryRejection>,
