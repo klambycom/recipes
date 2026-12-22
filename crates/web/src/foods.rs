@@ -359,10 +359,6 @@ struct Credit {
 impl Credit {
     /// The credit for a food from `source`, or `None` for a source that
     /// asks for none.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the only source asks for a credit, but other sources may not"
-    )]
     fn new(source: FoodSource, source_id: &str, version: Option<String>) -> Option<Self> {
         match source {
             FoodSource::Livsmedelsverket => Some(Self {
@@ -373,6 +369,7 @@ impl Credit {
                 licence: "CC BY 4.0",
                 licence_url: "https://creativecommons.org/licenses/by/4.0/",
             }),
+            FoodSource::Manual => None,
         }
     }
 }

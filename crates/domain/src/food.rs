@@ -8,6 +8,8 @@ use std::str::FromStr;
 pub enum FoodSource {
     /// Livsmedelsverket's food composition database (Livsmedelsdatabasen).
     Livsmedelsverket,
+    /// Added by hand in the app, see [`ManualFood`].
+    Manual,
 }
 
 impl FoodSource {
@@ -16,6 +18,7 @@ impl FoodSource {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Livsmedelsverket => "livsmedelsverket",
+            Self::Manual => "manual",
         }
     }
 }
@@ -32,6 +35,7 @@ impl FromStr for FoodSource {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "livsmedelsverket" => Ok(Self::Livsmedelsverket),
+            "manual" => Ok(Self::Manual),
             _ => Err(UnknownFoodSource(s.to_owned())),
         }
     }
@@ -244,6 +248,203 @@ pub struct Food {
     pub name_en: Option<String>,
     /// Energy and macronutrients per 100 g.
     pub nutrients: Nutrients,
+}
+
+/// The longest name of a [`ManualFood`], in characters.
+pub const MAX_MANUAL_FOOD_NAME_CHARS: usize = 100;
+
+/// The most kcal per 100 g that a [`ManualFood`] can have.
+pub const MAX_MANUAL_FOOD_KCAL: f64 = 900.0;
+
+/// The most grams per 100 g of protein, carbs or fat, alone or together,
+/// that a [`ManualFood`] can have.
+pub const MAX_MANUAL_FOOD_MACROS_G: f64 = 100.0;
+
+/// How far over [`MAX_MANUAL_FOOD_MACROS_G`] the sum of protein, carbs and
+/// fat may be, for rounding in `f64`: `99.4 + 0.2 + 0.4` is
+/// `100.00000000000001`.
+pub const MANUAL_FOOD_MACROS_TOLERANCE_G: f64 = 1e-6;
+
+/// A food added by hand, with its name and values per 100 g, validated by
+/// [`ManualFood::new`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManualFood {
+    name: String,
+    nutrients: Nutrients,
+}
+
+impl ManualFood {
+    /// Trims the name and validates it and the values, all per 100 g.
+    ///
+    /// The name must be 1 to 100 characters after trimming. Kcal must be
+    /// from 0 to 900, and protein, carbs and fat each from 0 to 100 g and
+    /// together at most 100 g, allowing
+    /// [`MANUAL_FOOD_MACROS_TOLERANCE_G`]. Whether kcal agrees with the
+    /// macros isn't checked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ManualFoodErrors`] with every invalid field. The sum is
+    /// only checked when protein, carbs and fat are each valid.
+    pub fn new(
+        name: &str,
+        kcal: f64,
+        protein_g: f64,
+        carbs_g: f64,
+        fat_g: f64,
+    ) -> Result<Self, ManualFoodErrors> {
+        let name = name.trim();
+        let name_error = if name.is_empty() {
+            Some(ManualFoodNameError::Empty)
+        } else if name.chars().count() > MAX_MANUAL_FOOD_NAME_CHARS {
+            Some(ManualFoodNameError::TooLong)
+        } else {
+            None
+        };
+        let protein_error = ValueError::check(protein_g, MAX_MANUAL_FOOD_MACROS_G);
+        let carbs_error = ValueError::check(carbs_g, MAX_MANUAL_FOOD_MACROS_G);
+        let fat_error = ValueError::check(fat_g, MAX_MANUAL_FOOD_MACROS_G);
+        let macros_valid = protein_error.is_none() && carbs_error.is_none() && fat_error.is_none();
+        let errors = ManualFoodErrors {
+            name: name_error,
+            kcal: ValueError::check(kcal, MAX_MANUAL_FOOD_KCAL),
+            protein_g: protein_error,
+            carbs_g: carbs_error,
+            fat_g: fat_error,
+            macros_over_limit: macros_valid
+                && protein_g + carbs_g + fat_g
+                    > MAX_MANUAL_FOOD_MACROS_G + MANUAL_FOOD_MACROS_TOLERANCE_G,
+        };
+        if errors.is_empty() {
+            Ok(Self {
+                name: name.to_owned(),
+                nutrients: Nutrients {
+                    kcal,
+                    protein_g,
+                    carbs_g,
+                    fat_g,
+                },
+            })
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// The trimmed name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The values per 100 g.
+    #[must_use]
+    pub const fn nutrients(&self) -> &Nutrients {
+        &self.nutrients
+    }
+}
+
+/// Every invalid field of a [`ManualFood`]. `None` or `false` for a field
+/// that is valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ManualFoodErrors {
+    /// Why the name is invalid.
+    pub name: Option<ManualFoodNameError>,
+    /// Why kcal is invalid.
+    pub kcal: Option<ValueError>,
+    /// Why protein is invalid.
+    pub protein_g: Option<ValueError>,
+    /// Why carbs are invalid.
+    pub carbs_g: Option<ValueError>,
+    /// Why fat is invalid.
+    pub fat_g: Option<ValueError>,
+    /// Whether protein, carbs and fat together are over
+    /// [`MAX_MANUAL_FOOD_MACROS_G`].
+    pub macros_over_limit: bool,
+}
+
+impl ManualFoodErrors {
+    /// Whether no field is invalid.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl fmt::Display for ManualFoodErrors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut problems = Vec::new();
+        match self.name {
+            Some(ManualFoodNameError::Empty) => problems.push("name is empty".to_owned()),
+            Some(ManualFoodNameError::TooLong) => problems.push(format!(
+                "name is over {MAX_MANUAL_FOOD_NAME_CHARS} characters"
+            )),
+            None => {}
+        }
+        for (field, error) in [
+            (Nutrient::Kcal, self.kcal),
+            (Nutrient::Protein, self.protein_g),
+            (Nutrient::Carbs, self.carbs_g),
+            (Nutrient::Fat, self.fat_g),
+        ] {
+            if let Some(error) = error {
+                problems.push(format!("{} {error}", field.as_str()));
+            }
+        }
+        if self.macros_over_limit {
+            problems.push(format!(
+                "protein, carbs and fat are over {MAX_MANUAL_FOOD_MACROS_G} g together"
+            ));
+        }
+        write!(f, "invalid manual food: {}", problems.join(", "))
+    }
+}
+
+impl std::error::Error for ManualFoodErrors {}
+
+/// Why the name of a [`ManualFood`] is invalid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualFoodNameError {
+    /// The name is empty after trimming.
+    Empty,
+    /// The name is longer than [`MAX_MANUAL_FOOD_NAME_CHARS`] after
+    /// trimming.
+    TooLong,
+}
+
+/// Why a value of a [`ManualFood`] is invalid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueError {
+    /// NaN or infinite.
+    NotFinite,
+    /// Below 0.
+    Negative,
+    /// Over the field's limit.
+    OverLimit,
+}
+
+impl ValueError {
+    /// Why `value` is invalid for a field from 0 to `max`, if it is.
+    fn check(value: f64, max: f64) -> Option<Self> {
+        if !value.is_finite() {
+            Some(Self::NotFinite)
+        } else if value < 0.0 {
+            Some(Self::Negative)
+        } else if value > max {
+            Some(Self::OverLimit)
+        } else {
+            None
+        }
+    }
+}
+
+impl fmt::Display for ValueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotFinite => "is not finite",
+            Self::Negative => "is negative",
+            Self::OverLimit => "is over its limit",
+        })
+    }
 }
 
 /// Sorts foods by their Swedish name in Swedish alphabetical order.
@@ -520,13 +721,167 @@ mod tests {
     }
 
     #[test]
+    fn manual_food_source_round_trips_through_text() {
+        let source = FoodSource::Manual;
+        assert_eq!(source.as_str(), "manual");
+        assert_eq!(source.as_str().parse::<FoodSource>(), Ok(source));
+        assert_eq!(source.to_string(), "manual");
+    }
+
+    #[test]
     fn food_source_rejects_unknown_text() {
-        for text in ["", "Livsmedelsverket", "open_food_facts"] {
+        for text in ["", "Livsmedelsverket", "Manual", "open_food_facts"] {
             assert_eq!(
                 text.parse::<FoodSource>(),
                 Err(UnknownFoodSource(text.to_owned()))
             );
         }
+    }
+
+    fn manual(kcal: f64, protein_g: f64, carbs_g: f64, fat_g: f64) -> ManualFoodErrors {
+        ManualFood::new("Proteinbar", kcal, protein_g, carbs_g, fat_g).unwrap_err()
+    }
+
+    #[test]
+    fn manual_food_trims_the_name_and_keeps_the_values() {
+        let food = ManualFood::new("  Proteinbar choklad \t", 350.0, 30.0, 40.0, 10.5).unwrap();
+        assert_eq!(food.name(), "Proteinbar choklad");
+        assert_eq!(
+            *food.nutrients(),
+            Nutrients::new(350.0, 30.0, 40.0, 10.5).unwrap()
+        );
+    }
+
+    #[test]
+    fn manual_food_rejects_an_empty_name() {
+        for name in ["", "   ", "\t\n"] {
+            let errors = ManualFood::new(name, 1.0, 1.0, 1.0, 1.0).unwrap_err();
+            assert_eq!(
+                errors,
+                ManualFoodErrors {
+                    name: Some(ManualFoodNameError::Empty),
+                    ..ManualFoodErrors::default()
+                },
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn manual_food_counts_the_name_in_characters() {
+        // 100 "ä" are 200 bytes but 100 characters.
+        let name = "ä".repeat(100);
+        assert_eq!(
+            ManualFood::new(&format!(" {name} "), 1.0, 1.0, 1.0, 1.0)
+                .unwrap()
+                .name(),
+            name
+        );
+        let errors = ManualFood::new(&"ä".repeat(101), 1.0, 1.0, 1.0, 1.0).unwrap_err();
+        assert_eq!(errors.name, Some(ManualFoodNameError::TooLong));
+    }
+
+    #[test]
+    fn manual_food_accepts_zero_and_the_limits() {
+        assert!(ManualFood::new("Vatten", 0.0, 0.0, 0.0, 0.0).is_ok());
+        assert!(ManualFood::new("Olja", 900.0, 0.0, 0.0, 100.0).is_ok());
+        assert!(ManualFood::new("Socker", 400.0, 0.0, 100.0, 0.0).is_ok());
+        assert!(ManualFood::new("Protein", 400.0, 100.0, 0.0, 0.0).is_ok());
+        assert!(ManualFood::new("Mix", 500.0, 50.0, 25.0, 25.0).is_ok());
+    }
+
+    #[test]
+    fn manual_food_accepts_a_sum_of_100_g_with_rounding() {
+        let (protein_g, carbs_g, fat_g) = (99.4, 0.2, 0.4);
+        assert!(protein_g + carbs_g + fat_g > MAX_MANUAL_FOOD_MACROS_G);
+        assert!(ManualFood::new("Ost", 400.0, protein_g, carbs_g, fat_g).is_ok());
+        assert!(ManualFood::new("Smör", 740.0, fat_g, carbs_g, protein_g).is_ok());
+    }
+
+    #[test]
+    fn manual_food_rejects_values_over_their_limit() {
+        assert_eq!(
+            manual(900.1, 1.0, 1.0, 1.0).kcal,
+            Some(ValueError::OverLimit)
+        );
+        assert_eq!(
+            manual(1.0, 100.1, 0.0, 0.0).protein_g,
+            Some(ValueError::OverLimit)
+        );
+        assert_eq!(
+            manual(1.0, 0.0, 100.1, 0.0).carbs_g,
+            Some(ValueError::OverLimit)
+        );
+        assert_eq!(
+            manual(1.0, 0.0, 0.0, 100.1).fat_g,
+            Some(ValueError::OverLimit)
+        );
+    }
+
+    #[test]
+    fn manual_food_rejects_macros_over_100_g_together() {
+        assert_eq!(
+            manual(500.0, 40.0, 40.0, 20.1),
+            ManualFoodErrors {
+                macros_over_limit: true,
+                ..ManualFoodErrors::default()
+            }
+        );
+        assert!(manual(500.0, 50.0, 50.0, 0.001).macros_over_limit);
+    }
+
+    #[test]
+    fn manual_food_rejects_negative_values() {
+        let errors = manual(-1.0, -0.1, -0.1, -0.1);
+        assert_eq!(errors.kcal, Some(ValueError::Negative));
+        assert_eq!(errors.protein_g, Some(ValueError::Negative));
+        assert_eq!(errors.carbs_g, Some(ValueError::Negative));
+        assert_eq!(errors.fat_g, Some(ValueError::Negative));
+        assert!(ManualFood::new("Noll", -0.0, -0.0, -0.0, -0.0).is_ok());
+    }
+
+    #[test]
+    fn manual_food_rejects_non_finite_values() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let errors = manual(value, value, value, value);
+            assert_eq!(errors.kcal, Some(ValueError::NotFinite), "{value}");
+            assert_eq!(errors.protein_g, Some(ValueError::NotFinite), "{value}");
+            assert_eq!(errors.carbs_g, Some(ValueError::NotFinite), "{value}");
+            assert_eq!(errors.fat_g, Some(ValueError::NotFinite), "{value}");
+            assert!(!errors.macros_over_limit, "{value}");
+        }
+    }
+
+    #[test]
+    fn manual_food_lists_every_invalid_field() {
+        let errors = ManualFood::new(" ", 1000.0, -1.0, f64::NAN, 101.0).unwrap_err();
+        assert_eq!(
+            errors,
+            ManualFoodErrors {
+                name: Some(ManualFoodNameError::Empty),
+                kcal: Some(ValueError::OverLimit),
+                protein_g: Some(ValueError::Negative),
+                carbs_g: Some(ValueError::NotFinite),
+                fat_g: Some(ValueError::OverLimit),
+                macros_over_limit: false,
+            }
+        );
+        assert_eq!(
+            errors.to_string(),
+            "invalid manual food: name is empty, kcal is over its limit, \
+             protein_g is negative, carbs_g is not finite, fat_g is over its limit"
+        );
+
+        let errors = ManualFood::new(&"x".repeat(101), 1000.0, 60.0, 60.0, 0.0).unwrap_err();
+        assert_eq!(
+            errors,
+            ManualFoodErrors {
+                name: Some(ManualFoodNameError::TooLong),
+                kcal: Some(ValueError::OverLimit),
+                macros_over_limit: true,
+                ..ManualFoodErrors::default()
+            }
+        );
     }
 
     #[test]
