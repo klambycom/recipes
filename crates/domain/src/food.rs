@@ -301,13 +301,13 @@ impl ManualFood {
         } else {
             None
         };
-        let protein_error = ValueError::check(protein_g, MAX_MANUAL_FOOD_MACROS_G);
-        let carbs_error = ValueError::check(carbs_g, MAX_MANUAL_FOOD_MACROS_G);
-        let fat_error = ValueError::check(fat_g, MAX_MANUAL_FOOD_MACROS_G);
+        let protein_error = ManualFoodValueError::check(protein_g, MAX_MANUAL_FOOD_MACROS_G);
+        let carbs_error = ManualFoodValueError::check(carbs_g, MAX_MANUAL_FOOD_MACROS_G);
+        let fat_error = ManualFoodValueError::check(fat_g, MAX_MANUAL_FOOD_MACROS_G);
         let macros_valid = protein_error.is_none() && carbs_error.is_none() && fat_error.is_none();
         let errors = ManualFoodErrors {
             name: name_error,
-            kcal: ValueError::check(kcal, MAX_MANUAL_FOOD_KCAL),
+            kcal: ManualFoodValueError::check(kcal, MAX_MANUAL_FOOD_KCAL),
             protein_g: protein_error,
             carbs_g: carbs_error,
             fat_g: fat_error,
@@ -318,11 +318,12 @@ impl ManualFood {
         if errors.is_empty() {
             Ok(Self {
                 name: name.to_owned(),
+                // `+ 0.0` turns `-0.0` into `0.0`, so it isn't shown as "-0".
                 nutrients: Nutrients {
-                    kcal,
-                    protein_g,
-                    carbs_g,
-                    fat_g,
+                    kcal: kcal + 0.0,
+                    protein_g: protein_g + 0.0,
+                    carbs_g: carbs_g + 0.0,
+                    fat_g: fat_g + 0.0,
                 },
             })
         } else {
@@ -350,13 +351,13 @@ pub struct ManualFoodErrors {
     /// Why the name is invalid.
     pub name: Option<ManualFoodNameError>,
     /// Why kcal is invalid.
-    pub kcal: Option<ValueError>,
+    pub kcal: Option<ManualFoodValueError>,
     /// Why protein is invalid.
-    pub protein_g: Option<ValueError>,
+    pub protein_g: Option<ManualFoodValueError>,
     /// Why carbs are invalid.
-    pub carbs_g: Option<ValueError>,
+    pub carbs_g: Option<ManualFoodValueError>,
     /// Why fat is invalid.
-    pub fat_g: Option<ValueError>,
+    pub fat_g: Option<ManualFoodValueError>,
     /// Whether protein, carbs and fat together are over
     /// [`MAX_MANUAL_FOOD_MACROS_G`].
     pub macros_over_limit: bool,
@@ -413,7 +414,7 @@ pub enum ManualFoodNameError {
 
 /// Why a value of a [`ManualFood`] is invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ValueError {
+pub enum ManualFoodValueError {
     /// NaN or infinite.
     NotFinite,
     /// Below 0.
@@ -422,7 +423,7 @@ pub enum ValueError {
     OverLimit,
 }
 
-impl ValueError {
+impl ManualFoodValueError {
     /// Why `value` is invalid for a field from 0 to `max`, if it is.
     fn check(value: f64, max: f64) -> Option<Self> {
         if !value.is_finite() {
@@ -437,7 +438,7 @@ impl ValueError {
     }
 }
 
-impl fmt::Display for ValueError {
+impl fmt::Display for ManualFoodValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NotFinite => "is not finite",
@@ -802,19 +803,19 @@ mod tests {
     fn manual_food_rejects_values_over_their_limit() {
         assert_eq!(
             manual(900.1, 1.0, 1.0, 1.0).kcal,
-            Some(ValueError::OverLimit)
+            Some(ManualFoodValueError::OverLimit)
         );
         assert_eq!(
             manual(1.0, 100.1, 0.0, 0.0).protein_g,
-            Some(ValueError::OverLimit)
+            Some(ManualFoodValueError::OverLimit)
         );
         assert_eq!(
             manual(1.0, 0.0, 100.1, 0.0).carbs_g,
-            Some(ValueError::OverLimit)
+            Some(ManualFoodValueError::OverLimit)
         );
         assert_eq!(
             manual(1.0, 0.0, 0.0, 100.1).fat_g,
-            Some(ValueError::OverLimit)
+            Some(ManualFoodValueError::OverLimit)
         );
     }
 
@@ -833,21 +834,46 @@ mod tests {
     #[test]
     fn manual_food_rejects_negative_values() {
         let errors = manual(-1.0, -0.1, -0.1, -0.1);
-        assert_eq!(errors.kcal, Some(ValueError::Negative));
-        assert_eq!(errors.protein_g, Some(ValueError::Negative));
-        assert_eq!(errors.carbs_g, Some(ValueError::Negative));
-        assert_eq!(errors.fat_g, Some(ValueError::Negative));
-        assert!(ManualFood::new("Noll", -0.0, -0.0, -0.0, -0.0).is_ok());
+        assert_eq!(errors.kcal, Some(ManualFoodValueError::Negative));
+        assert_eq!(errors.protein_g, Some(ManualFoodValueError::Negative));
+        assert_eq!(errors.carbs_g, Some(ManualFoodValueError::Negative));
+        assert_eq!(errors.fat_g, Some(ManualFoodValueError::Negative));
+    }
+
+    #[test]
+    fn manual_food_stores_negative_zero_as_positive_zero() {
+        let food = ManualFood::new("Noll", -0.0, -0.0, -0.0, -0.0).unwrap();
+        let n = food.nutrients();
+        for value in [n.kcal(), n.protein_g(), n.carbs_g(), n.fat_g()] {
+            assert_eq!(value, 0.0);
+            assert!(value.is_sign_positive());
+        }
     }
 
     #[test]
     fn manual_food_rejects_non_finite_values() {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let errors = manual(value, value, value, value);
-            assert_eq!(errors.kcal, Some(ValueError::NotFinite), "{value}");
-            assert_eq!(errors.protein_g, Some(ValueError::NotFinite), "{value}");
-            assert_eq!(errors.carbs_g, Some(ValueError::NotFinite), "{value}");
-            assert_eq!(errors.fat_g, Some(ValueError::NotFinite), "{value}");
+            assert_eq!(
+                errors.kcal,
+                Some(ManualFoodValueError::NotFinite),
+                "{value}"
+            );
+            assert_eq!(
+                errors.protein_g,
+                Some(ManualFoodValueError::NotFinite),
+                "{value}"
+            );
+            assert_eq!(
+                errors.carbs_g,
+                Some(ManualFoodValueError::NotFinite),
+                "{value}"
+            );
+            assert_eq!(
+                errors.fat_g,
+                Some(ManualFoodValueError::NotFinite),
+                "{value}"
+            );
             assert!(!errors.macros_over_limit, "{value}");
         }
     }
@@ -859,10 +885,10 @@ mod tests {
             errors,
             ManualFoodErrors {
                 name: Some(ManualFoodNameError::Empty),
-                kcal: Some(ValueError::OverLimit),
-                protein_g: Some(ValueError::Negative),
-                carbs_g: Some(ValueError::NotFinite),
-                fat_g: Some(ValueError::OverLimit),
+                kcal: Some(ManualFoodValueError::OverLimit),
+                protein_g: Some(ManualFoodValueError::Negative),
+                carbs_g: Some(ManualFoodValueError::NotFinite),
+                fat_g: Some(ManualFoodValueError::OverLimit),
                 macros_over_limit: false,
             }
         );
@@ -877,7 +903,7 @@ mod tests {
             errors,
             ManualFoodErrors {
                 name: Some(ManualFoodNameError::TooLong),
-                kcal: Some(ValueError::OverLimit),
+                kcal: Some(ManualFoodValueError::OverLimit),
                 macros_over_limit: true,
                 ..ManualFoodErrors::default()
             }
