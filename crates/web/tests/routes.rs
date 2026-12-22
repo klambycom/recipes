@@ -8913,3 +8913,220 @@ async fn creating_a_food_with_a_name_another_of_my_foods_has_shows_the_message()
     );
     assert_eq!(manual_food_names(&db).await, ["Äpple"]);
 }
+
+/// Adds a manual food through the form, with [`food_form`]'s values and
+/// `changes`, and returns its id.
+async fn create_food(db: &SqlitePool, changes: &[(&str, &str)]) -> FoodId {
+    let response = post_form(app(db), "/foods", &food_form(changes)).await;
+    picked_food(&response)
+}
+
+#[tokio::test]
+async fn edit_food_form_is_filled_in_without_a_unit_row() {
+    let db = database().await;
+    let id = create_food(
+        &db,
+        &[
+            ("name", "Proteinbar"),
+            ("kcal", "352,5"),
+            ("protein", "30.25"),
+            ("carbs", "0"),
+            ("unit_name", "bar"),
+            ("unit_grams", "45"),
+        ],
+    )
+    .await
+    .get();
+
+    let response = get(app(&db), &format!("/foods/{id}/edit")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<title>Edit food – Recipe app</title>");
+    assert_in_order(
+        &response,
+        &[
+            "<h1>Edit food</h1>",
+            &format!(r#"<form method="post" action="/foods/{id}" class="food-form">"#),
+            &format!("{}>", food_name_input("Proteinbar")),
+            &format!("{}>", food_value_input("kcal", "352.5")),
+            &format!("{}>", food_value_input("protein", "30.25")),
+            &format!("{}>", food_value_input("carbs", "0")),
+            &format!("{}>", food_value_input("fat", "12")),
+            r#"<button type="submit">Save</button>"#,
+            &format!(
+                r#"<a href="/foods?food={id}" role="button" class="secondary outline">Cancel</a>"#
+            ),
+        ],
+    );
+    assert_lacks(&response, "<h2>Unit</h2>");
+    assert_lacks(&response, "unit_name");
+    assert_lacks(&response, "aria-invalid");
+    assert_lacks(&response, "form-errors");
+}
+
+#[tokio::test]
+async fn updating_a_food_stores_it_and_redirects_to_the_foods_page() {
+    let db = database().await;
+    let id = create_food(&db, &[("unit_name", "bar"), ("unit_grams", "45")]).await;
+
+    let fields = [
+        ("name", "  Proteinbar choklad "),
+        ("kcal", "360"),
+        ("protein", "32,5"),
+        ("carbs", "38"),
+        ("fat", "0"),
+    ];
+    let response = post_form(app(&db), &format!("/foods/{}", id.get()), &fields).await;
+
+    assert_eq!(picked_food(&response), id);
+    let stored = recipe_db::get_food(&db, id).await.unwrap().unwrap();
+    assert_eq!(stored.food.name, "Proteinbar choklad");
+    let nutrients = &stored.food.nutrients;
+    assert_eq!(
+        [
+            nutrients.kcal(),
+            nutrients.protein_g(),
+            nutrients.carbs_g(),
+            nutrients.fat_g()
+        ],
+        [360.0, 32.5, 38.0, 0.0]
+    );
+    assert!(!stored.removed);
+    // The units are kept.
+    assert_eq!(units(&db, id).await, [("bar".to_owned(), 45.0)]);
+}
+
+#[tokio::test]
+async fn updating_a_food_can_keep_its_name_or_change_its_case() {
+    let db = database().await;
+    let id = create_food(&db, &[("name", "Äpple")]).await;
+    let uri = format!("/foods/{}", id.get());
+
+    for name in ["Äpple", "äpple"] {
+        let fields = food_form(&[("name", name), ("kcal", "52")]);
+        let response = post_form(app(&db), &uri, &fields).await;
+
+        assert_eq!(picked_food(&response), id, "{name}");
+        assert_eq!(manual_food_names(&db).await, [name]);
+    }
+}
+
+#[tokio::test]
+async fn updating_an_invalid_food_shows_the_edit_form_again_with_the_messages() {
+    let db = database().await;
+    let id = create_food(&db, &[]).await.get();
+
+    let fields = [
+        ("name", " "),
+        ("kcal", "abc"),
+        ("protein", "60"),
+        ("carbs", "50"),
+        ("fat", "0"),
+    ];
+    let response = post_form(app(&db), &format!("/foods/{id}"), &fields).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_full_page(&response);
+    assert_contains(&response, "<h1>Edit food</h1>");
+    assert_contains(
+        &response,
+        &format!(r#"<form method="post" action="/foods/{id}" class="food-form">"#),
+    );
+    assert_contains(&response, FOOD_FORM_INVALID);
+    assert_food_field(
+        &response,
+        &food_name_input(" "),
+        "name",
+        Some(FOOD_NAME_EMPTY),
+    );
+    assert_food_field(
+        &response,
+        &food_value_input("kcal", "abc"),
+        "kcal",
+        Some(NOT_A_NUMBER),
+    );
+    assert_contains(
+        &response,
+        &format!(r#"<small id="macros-error">{MACROS_OVER_LIMIT}</small>"#),
+    );
+    assert_lacks(&response, "<h2>Unit</h2>");
+    assert_eq!(manual_food_names(&db).await, ["Proteinbar"]);
+}
+
+#[tokio::test]
+async fn updating_a_food_to_a_name_another_of_my_foods_has_shows_the_message() {
+    let db = database().await;
+    create_food(&db, &[("name", "Äpple")]).await;
+    let id = create_food(&db, &[("name", "Päron")]).await;
+
+    let fields = food_form(&[("name", "ÄPPLE")]);
+    let response = post_form(app(&db), &format!("/foods/{}", id.get()), &fields).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_contains(&response, "<h1>Edit food</h1>");
+    assert_contains(&response, FOOD_FORM_INVALID);
+    assert_food_field(
+        &response,
+        &food_name_input("ÄPPLE"),
+        "name",
+        Some(FOOD_NAME_DUPLICATE),
+    );
+    assert_eq!(manual_food_names(&db).await, ["Päron", "Äpple"]);
+}
+
+#[tokio::test]
+async fn editing_a_removed_food_keeps_it_removed_and_goes_to_its_page() {
+    let db = database().await;
+    // A food that isn't removed has the name; a removed food's name isn't
+    // checked until it is restored.
+    create_food(&db, &[("name", "Äpple")]).await;
+    let id = create_food(&db, &[("name", "Päron")]).await;
+    remove_food(&db, id).await;
+    let uri = format!("/foods/{}", id.get());
+
+    let form = get(app(&db), &format!("{uri}/edit")).await;
+
+    assert_eq!(form.status, StatusCode::OK);
+    assert_contains(
+        &form,
+        &format!(r#"<a href="{uri}" role="button" class="secondary outline">Cancel</a>"#),
+    );
+
+    let fields = food_form(&[("name", "äpple"), ("kcal", "50")]);
+    let response = post_form(app(&db), &uri, &fields).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&response, &header::LOCATION), uri);
+    let stored = recipe_db::get_food(&db, id).await.unwrap().unwrap();
+    assert!(stored.removed);
+    assert_eq!(stored.food.name, "äpple");
+    assert_eq!(stored.food.nutrients.kcal(), 50.0);
+}
+
+#[tokio::test]
+async fn editing_a_livsmedelsverket_or_unknown_food_is_a_404() {
+    let db = database().await;
+    let food = insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await.get();
+
+    for id in [food.to_string(), "99999".to_owned(), "abc".to_owned()] {
+        let uri = format!("/foods/{id}");
+
+        let response = get(app(&db), &format!("{uri}/edit")).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_full_page(&response);
+
+        // Even an invalid form.
+        for fields in [food_form(&[]), food_form(&[("name", "")])] {
+            let response = post_form(app(&db), &uri, &fields).await;
+
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+    let stored = recipe_db::get_food(&db, FoodId::new(food))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.food.name, "Mjölk");
+}

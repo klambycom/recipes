@@ -1,7 +1,7 @@
 //! The foods page, which lists and searches every food, and the food page:
 //! a food's names and nutrients, and its units with forms to add, change
-//! and delete them (ADR 0011), and the form for a food added by hand. Plain
-//! links and forms, so the pages work without JavaScript.
+//! and delete them (ADR 0011), and the forms to add and edit a food by
+//! hand. Plain links and forms, so the pages work without JavaScript.
 
 use std::collections::HashMap;
 
@@ -684,10 +684,11 @@ fn unprocessable(page: &Show) -> Result<Response, AppError> {
     Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
 }
 
-/// A food that is gone by the time of a write is a 404, like an unknown id.
+/// A food that is gone by the time of a write is a 404, like an unknown id,
+/// and so is a write only manual foods take on a food from another source.
 fn not_found_if_unknown(error: recipe_db::Error) -> AppError {
     match error {
-        recipe_db::Error::UnknownFood(_) => AppError::NotFound,
+        recipe_db::Error::UnknownFood(_) | recipe_db::Error::NotManualFood(_) => AppError::NotFound,
         error => error.into(),
     }
 }
@@ -817,6 +818,22 @@ impl FormPage {
             layout,
         }
     }
+
+    /// The edit form of the manual food `stored`, without the unit row.
+    /// Cancel goes back to where saving goes: the foods page, or the food's
+    /// page for a removed food, which the list doesn't show.
+    fn edit_food(stored: &StoredFood, fields: FoodFields, layout: Layout) -> Self {
+        let id = stored.food.id;
+        Self {
+            title: "Edit food",
+            action: format!("/foods/{}", id.get()),
+            cancel: saved_url(stored),
+            invalid: fields.is_invalid(),
+            fields,
+            unit: None,
+            layout,
+        }
+    }
 }
 
 /// A posted food form. A missing field is empty. The edit form has no
@@ -860,6 +877,20 @@ impl FoodFields {
             protein: form.protein.clone(),
             carbs: form.carbs.clone(),
             fat: form.fat.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// A stored food's name and values, in full so saving them unchanged
+    /// keeps them.
+    fn stored(food: &Food) -> Self {
+        let nutrients = &food.nutrients;
+        Self {
+            name: food.name.clone(),
+            kcal: nutrients.kcal().to_string(),
+            protein: nutrients.protein_g().to_string(),
+            carbs: nutrients.carbs_g().to_string(),
+            fat: nutrients.fat_g().to_string(),
             ..Self::default()
         }
     }
@@ -978,6 +1009,26 @@ fn redirect_to_list(id: FoodId) -> Response {
     Redirect::to(&format!("/foods?food={}", id.get())).into_response()
 }
 
+/// Where saving a manual food goes: the foods page with it picked, or its
+/// own page when it is removed, since the list doesn't show removed foods.
+fn saved_url(stored: &StoredFood) -> String {
+    let id = stored.food.id.get();
+    if stored.removed {
+        format!("/foods/{id}")
+    } else {
+        format!("/foods?food={id}")
+    }
+}
+
+/// The manual food, removed or not. An unknown food, or one from another
+/// source, is a 404.
+async fn manual_food(state: &AppState, id: FoodId) -> Result<StoredFood, AppError> {
+    recipe_db::get_food(&state.db, id)
+        .await?
+        .filter(|stored| stored.food.source == FoodSource::Manual)
+        .ok_or(AppError::NotFound)
+}
+
 fn unprocessable_form(page: &FormPage) -> Result<Response, AppError> {
     Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
 }
@@ -1019,6 +1070,52 @@ pub async fn create(
             unprocessable_form(&page)
         }
         Err(error) => Err(error.into()),
+    }
+}
+
+/// `GET /foods/{id}/edit`: the form to change a manual food's name and
+/// values, filled in with them. A food from another source is a 404.
+pub async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    layout: Layout,
+) -> Result<Html<String>, AppError> {
+    let id = parse_food_id(&id)?;
+    let stored = manual_food(&state, id).await?;
+    let page = FormPage::edit_food(&stored, FoodFields::stored(&stored.food), layout);
+    Ok(Html(page.render()?))
+}
+
+/// `POST /foods/{id}`: changes a manual food's name and values and
+/// redirects to the foods page with it picked, or to its own page when it
+/// is removed. Shows the form again with 422, the typed values and a
+/// message per field when a field is invalid or another manual food has the
+/// name. A food from another source is a 404, even for an invalid form.
+pub async fn update(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    layout: Layout,
+    form: Result<Form<FoodForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let id = parse_food_id(&id)?;
+    let stored = manual_food(&state, id).await?;
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    let food = match validate_food(&form) {
+        Ok(food) => food,
+        Err(fields) => {
+            return unprocessable_form(&FormPage::edit_food(&stored, *fields, layout));
+        }
+    };
+    match recipe_db::update_manual_food(&state.db, id, &food).await {
+        Ok(()) => Ok(Redirect::to(&saved_url(&stored)).into_response()),
+        Err(recipe_db::Error::DuplicateFoodName { .. }) => {
+            let page = FormPage::edit_food(&stored, FoodFields::duplicate(&form), layout);
+            unprocessable_form(&page)
+        }
+        Err(error) => Err(not_found_if_unknown(error)),
     }
 }
 
