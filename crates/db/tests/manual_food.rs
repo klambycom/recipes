@@ -153,15 +153,20 @@ async fn a_removed_manual_food_frees_its_name() {
 async fn a_livsmedelsverket_food_with_the_same_name_is_allowed() {
     let pool = pool().await;
     let apple = livsmedelsverket_food(&pool, "Äpple").await;
+    let apple_before = get_food(&pool, apple).await.unwrap();
 
     let id = create(&pool, "äpple").await;
     let pear = create(&pool, "Päron").await;
     livsmedelsverket_food(&pool, "Päronmust").await;
-
-    assert_ne!(apple, id);
     update_manual_food(&pool, pear, &manual("Päronmust"))
         .await
         .unwrap();
+
+    assert_eq!(get_food(&pool, apple).await.unwrap(), apple_before);
+    let stored = get_food(&pool, id).await.unwrap().unwrap();
+    assert_eq!(stored.food.name, "äpple");
+    let stored = get_food(&pool, pear).await.unwrap().unwrap();
+    assert_eq!(stored.food.name, "Päronmust");
 
     pool.close().await;
 }
