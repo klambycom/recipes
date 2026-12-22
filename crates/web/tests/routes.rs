@@ -8587,6 +8587,23 @@ async fn manual_food_names(db: &SqlitePool) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn foods_page_has_a_new_food_button() {
+    let db = database().await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_in_order(
+        &response,
+        &[
+            "<h1>Foods</h1>",
+            "<p>0 foods</p>",
+            r#"<a href="/foods/new" role="button">New food</a>"#,
+            r#"<form class="foods-search""#,
+        ],
+    );
+}
+
+#[tokio::test]
 async fn new_food_form_is_empty_with_an_optional_unit_row() {
     let db = database().await;
 
