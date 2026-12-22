@@ -1320,6 +1320,14 @@ article.match-panel {
   margin-bottom: calc(var(--pico-spacing) * 2);
 }
 
+/* Equal widths, whatever the labels: a grid, since flex-basis 0 still
+   leaves the link wider by its padding than the form around Remove. */
+.form-actions.food-actions {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
 .food-actions form,
 .food-actions button,
 form.food-restore button {
