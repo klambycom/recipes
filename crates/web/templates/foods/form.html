@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% macro field_error(id, message) %}
+{% if let Some(message) = message %}
+<small id="{{ id }}-error">{{ message }}</small>
+{% endif %}
+{% endmacro %}
+
+{#- A value per 100 g. A macro in a sum over 100 g points to the message
+    under the macros. #}
+{% macro value_field(id, label, value, error, over_sum) %}
+<div>
+  <label for="{{ id }}">{{ label }}</label>
+  <input id="{{ id }}" name="{{ id }}" type="text" inputmode="decimal" autocomplete="off" value="{{ value }}" required{% if error.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-error"{% else if over_sum %} aria-invalid="true" aria-describedby="macros-error"{% endif %}>
+  {% call field_error(id, error) %}{% endcall %}
+</div>
+{% endmacro %}
+
+{% block title %}{{ title }} – Recipe app{% endblock %}
+
+{% block nav_foods %} aria-current="page"{% endblock %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+{% if invalid %}
+<p class="form-errors" role="alert">The food wasn't saved. Fix the fields marked below.</p>
+{% endif %}
+
+<form method="post" action="{{ action }}" class="food-form">
+  <label for="name">Name</label>
+  <input id="name" name="name" type="text" autocomplete="off" value="{{ fields.name }}" required{% if fields.name_error.is_some() %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+  {% call field_error("name", fields.name_error) %}{% endcall %}
+
+  <h2>Per 100 g</h2>
+  <p class="form-help">As on the label.</p>
+  <fieldset class="grid">
+    {% call value_field("kcal", "Energy (kcal)", fields.kcal, fields.kcal_error, false) %}{% endcall %}
+    {% call value_field("protein", "Protein (g)", fields.protein, fields.protein_error, fields.macros_error.is_some()) %}{% endcall %}
+    {% call value_field("carbs", "Carbs (g)", fields.carbs, fields.carbs_error, fields.macros_error.is_some()) %}{% endcall %}
+    {% call value_field("fat", "Fat (g)", fields.fat, fields.fat_error, fields.macros_error.is_some()) %}{% endcall %}
+  </fieldset>
+  {% call field_error("macros", fields.macros_error) %}{% endcall %}
+
+  {% if let Some(unit) = unit %}
+  <h2>Unit</h2>
+  <p class="form-help">Optional, such as a bar or a pack. Add more on the food's page.</p>
+  <fieldset class="grid">
+    <div>
+      <label for="unit_name">Unit name</label>
+      <input id="unit_name" name="unit_name" type="text" autocomplete="off" value="{{ unit.name }}"{% if unit.name_error.is_some() %} aria-invalid="true" aria-describedby="unit_name-error"{% endif %}>
+      {% call field_error("unit_name", unit.name_error) %}{% endcall %}
+    </div>
+    <div>
+      <label for="unit_grams">Grams per unit</label>
+      <input id="unit_grams" name="unit_grams" type="text" inputmode="decimal" autocomplete="off" value="{{ unit.grams }}"{% if unit.grams_error.is_some() %} aria-invalid="true" aria-describedby="unit_grams-error"{% endif %}>
+      {% call field_error("unit_grams", unit.grams_error) %}{% endcall %}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  <div class="form-actions">
+    <button type="submit">Save</button>
+    <a href="{{ cancel }}" role="button" class="secondary outline">Cancel</a>
+  </div>
+</form>
+{% endblock %}

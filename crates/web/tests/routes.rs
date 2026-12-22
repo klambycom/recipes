@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use recipe_db::SqlitePool;
-use recipe_domain::food::FoodId;
+use recipe_domain::food::{FoodId, FoodSource};
 use recipe_domain::recipe::{
     Description, Grams, IngredientDraft, RecipeDraft, RecipeId, RecipeName, Servings, SourceUrl,
     Step, Times,
@@ -320,7 +320,11 @@ async fn food_pages_mark_foods_as_the_current_section() {
     let db = database().await;
     let food = insert_food(&db, "Tomat", [18.0, 0.9, 2.6, 0.2]).await;
 
-    for uri in ["/foods".to_owned(), format!("/foods/{}", food.get())] {
+    for uri in [
+        "/foods".to_owned(),
+        format!("/foods/{}", food.get()),
+        "/foods/new".to_owned(),
+    ] {
         let response = get(app(&db), &uri).await;
 
         assert_current_section(&response, "/foods");
@@ -8481,4 +8485,414 @@ async fn food_panel_is_404_for_unknown_removed_or_malformed_foods() {
         assert_fragment(&response);
         assert_contains(&response, "There is nothing at this address.");
     }
+}
+
+/// A value field of the food form, up to its `required`.
+fn food_value_input(field: &str, value: &str) -> String {
+    format!(
+        r#"<input id="{field}" name="{field}" type="text" inputmode="decimal" autocomplete="off" value="{value}" required"#
+    )
+}
+
+/// The name field of the food form, up to its `required`.
+fn food_name_input(value: &str) -> String {
+    format!(
+        r#"<input id="name" name="name" type="text" autocomplete="off" value="{value}" required"#
+    )
+}
+
+/// A field of the unit row on the new-food form, up to its value.
+fn food_unit_input(field: &str, value: &str) -> String {
+    let inputmode = if field == "unit_grams" {
+        r#" inputmode="decimal""#
+    } else {
+        ""
+    };
+    format!(
+        r#"<input id="{field}" name="{field}" type="text"{inputmode} autocomplete="off" value="{value}""#
+    )
+}
+
+/// Checks that a food form field shows `input` as typed, and the message if
+/// any, pointed to by `aria-describedby`.
+#[track_caller]
+fn assert_food_field(response: &TestResponse, input: &str, field: &str, message: Option<&str>) {
+    match message {
+        Some(message) => {
+            assert_contains(
+                response,
+                &format!(r#"{input} aria-invalid="true" aria-describedby="{field}-error">"#),
+            );
+            assert_contains(
+                response,
+                &format!(r#"<small id="{field}-error">{message}</small>"#),
+            );
+        }
+        None => assert_contains(response, &format!("{input}>")),
+    }
+}
+
+const FOOD_FORM_INVALID: &str = r#"<p class="form-errors" role="alert">The food wasn't saved. Fix the fields marked below.</p>"#;
+const FOOD_NAME_EMPTY: &str = "Enter a name.";
+const FOOD_NAME_TOO_LONG: &str = "The name can be at most 100 characters.";
+const FOOD_NAME_DUPLICATE: &str = "One of your foods already has this name.";
+const NOT_A_NUMBER: &str = "Enter a number, such as 12.5.";
+const NEGATIVE_VALUE: &str = "Enter 0 or more.";
+const KCAL_OVER_LIMIT: &str = "Energy can be at most 900 kcal.";
+const MACRO_OVER_LIMIT: &str = "The value can be at most 100 g.";
+const MACROS_OVER_LIMIT: &str = "Protein, carbs and fat can be at most 100 g together.";
+
+/// A valid new-food form with an empty unit row, with `changes` applied.
+fn food_form<'a>(changes: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let mut fields = vec![
+        ("name", "Proteinbar"),
+        ("kcal", "350"),
+        ("protein", "30"),
+        ("carbs", "40"),
+        ("fat", "12"),
+        ("unit_name", ""),
+        ("unit_grams", ""),
+    ];
+    for &(key, value) in changes {
+        let field = fields.iter_mut().find(|(k, _)| *k == key).unwrap();
+        field.1 = value;
+    }
+    fields
+}
+
+/// The value posted for a field of [`food_form`].
+fn food_field<'a>(fields: &[(&'a str, &'a str)], key: &str) -> &'a str {
+    fields.iter().find(|(k, _)| *k == key).unwrap().1
+}
+
+/// The id of the food picked by a redirect to `/foods?food=N`.
+fn picked_food(response: &TestResponse) -> FoodId {
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+    let location = header(response, &header::LOCATION);
+    let id = location
+        .strip_prefix("/foods?food=")
+        .unwrap_or_else(|| panic!("unexpected redirect to {location}"));
+    FoodId::new(id.parse().unwrap())
+}
+
+/// The manual foods that aren't removed, by name.
+async fn manual_food_names(db: &SqlitePool) -> Vec<String> {
+    recipe_db::list_foods(db)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|food| food.source == FoodSource::Manual)
+        .map(|food| food.name)
+        .collect()
+}
+
+#[tokio::test]
+async fn new_food_form_is_empty_with_an_optional_unit_row() {
+    let db = database().await;
+
+    let response = get(app(&db), "/foods/new").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_full_page(&response);
+    assert_contains(&response, "<title>New food – Recipe app</title>");
+    assert_in_order(
+        &response,
+        &[
+            "<h1>New food</h1>",
+            r#"<form method="post" action="/foods" class="food-form">"#,
+            &format!("{}>", food_name_input("")),
+            "<h2>Per 100 g</h2>",
+            &format!("{}>", food_value_input("kcal", "")),
+            &format!("{}>", food_value_input("protein", "")),
+            &format!("{}>", food_value_input("carbs", "")),
+            &format!("{}>", food_value_input("fat", "")),
+            "<h2>Unit</h2>",
+            &format!("{}>", food_unit_input("unit_name", "")),
+            &format!("{}>", food_unit_input("unit_grams", "")),
+            r#"<button type="submit">Save</button>"#,
+            r#"<a href="/foods" role="button" class="secondary outline">Cancel</a>"#,
+        ],
+    );
+    assert_lacks(&response, "aria-invalid");
+    assert_lacks(&response, "form-errors");
+}
+
+#[tokio::test]
+async fn creating_a_food_stores_it_and_redirects_to_the_foods_page() {
+    let db = database().await;
+    // A Livsmedelsverket food may have the same name.
+    insert_food(&db, "Proteinbar", [380.0, 20.0, 45.0, 14.0]).await;
+
+    let fields = food_form(&[
+        ("name", "  Proteinbar  "),
+        ("kcal", " 0 "),
+        ("protein", "30,5"),
+        ("carbs", "40.25"),
+        ("fat", "0"),
+        ("unit_name", "  "),
+        ("unit_grams", " "),
+    ]);
+    let response = post_form(app(&db), "/foods", &fields).await;
+
+    let id = picked_food(&response);
+    let stored = recipe_db::get_food(&db, id).await.unwrap().unwrap();
+    assert_eq!(stored.food.source, FoodSource::Manual);
+    assert_eq!(stored.food.name, "Proteinbar");
+    assert_eq!(stored.source_id, id.get().to_string());
+    assert!(!stored.removed);
+    let nutrients = &stored.food.nutrients;
+    assert_eq!(
+        [
+            nutrients.kcal(),
+            nutrients.protein_g(),
+            nutrients.carbs_g(),
+            nutrients.fat_g()
+        ],
+        [0.0, 30.5, 40.25, 0.0]
+    );
+    assert_eq!(units(&db, id).await, []);
+
+    let page = get(app(&db), &format!("/foods?food={}", id.get())).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_contains(&page, "<p>2 foods</p>");
+}
+
+#[tokio::test]
+async fn creating_a_food_with_a_unit_stores_both() {
+    let db = database().await;
+
+    let fields = food_form(&[("unit_name", "  bar. "), ("unit_grams", "45,5")]);
+    let response = post_form(app(&db), "/foods", &fields).await;
+
+    let id = picked_food(&response);
+    assert_eq!(units(&db, id).await, [("bar".to_owned(), 45.5)]);
+}
+
+#[tokio::test]
+async fn creating_an_invalid_food_shows_the_form_again_with_a_message_per_field() {
+    let db = database().await;
+    let long = "a".repeat(101);
+    let cases = [
+        (vec![("name", "")], vec![("name", FOOD_NAME_EMPTY)]),
+        (vec![("name", "   ")], vec![("name", FOOD_NAME_EMPTY)]),
+        (
+            vec![("name", long.as_str())],
+            vec![("name", FOOD_NAME_TOO_LONG)],
+        ),
+        (vec![("kcal", "")], vec![("kcal", NOT_A_NUMBER)]),
+        (vec![("kcal", "abc")], vec![("kcal", NOT_A_NUMBER)]),
+        (vec![("kcal", "inf")], vec![("kcal", NOT_A_NUMBER)]),
+        (vec![("kcal", "NaN")], vec![("kcal", NOT_A_NUMBER)]),
+        (vec![("kcal", "-1")], vec![("kcal", NEGATIVE_VALUE)]),
+        (vec![("kcal", "900,1")], vec![("kcal", KCAL_OVER_LIMIT)]),
+        (vec![("protein", "12 g")], vec![("protein", NOT_A_NUMBER)]),
+        (vec![("carbs", "-0.5")], vec![("carbs", NEGATIVE_VALUE)]),
+        (vec![("fat", "100.5")], vec![("fat", MACRO_OVER_LIMIT)]),
+        (
+            vec![("name", ""), ("kcal", "x"), ("fat", "-1")],
+            vec![
+                ("name", FOOD_NAME_EMPTY),
+                ("kcal", NOT_A_NUMBER),
+                ("fat", NEGATIVE_VALUE),
+            ],
+        ),
+        // A value that isn't a number leaves out the sum.
+        (
+            vec![("protein", "60"), ("carbs", "60"), ("fat", "x")],
+            vec![("fat", NOT_A_NUMBER)],
+        ),
+    ];
+
+    for (changes, messages) in cases {
+        let fields = food_form(&changes);
+        let response = post_form(app(&db), "/foods", &fields).await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{changes:?}"
+        );
+        assert_full_page(&response);
+        assert_contains(&response, "<h1>New food</h1>");
+        assert_contains(&response, FOOD_FORM_INVALID);
+        let message = |field| {
+            messages
+                .iter()
+                .find(|(f, _)| *f == field)
+                .map(|(_, message)| *message)
+        };
+        assert_food_field(
+            &response,
+            &food_name_input(food_field(&fields, "name")),
+            "name",
+            message("name"),
+        );
+        for field in ["kcal", "protein", "carbs", "fat"] {
+            let input = food_value_input(field, food_field(&fields, field));
+            assert_food_field(&response, &input, field, message(field));
+        }
+        assert_lacks(&response, "macros-error");
+        assert_eq!(manual_food_names(&db).await, Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn creating_a_food_with_macros_over_100_g_marks_all_three() {
+    let db = database().await;
+
+    let fields = food_form(&[("protein", "50"), ("carbs", "40,5"), ("fat", "10")]);
+    let response = post_form(app(&db), "/foods", &fields).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_contains(&response, FOOD_FORM_INVALID);
+    for (field, value) in [("protein", "50"), ("carbs", "40,5"), ("fat", "10")] {
+        assert_contains(
+            &response,
+            &format!(
+                r#"{} aria-invalid="true" aria-describedby="macros-error">"#,
+                food_value_input(field, value)
+            ),
+        );
+    }
+    assert_in_order(
+        &response,
+        &[
+            &food_value_input("fat", "10"),
+            &format!(r#"<small id="macros-error">{MACROS_OVER_LIMIT}</small>"#),
+            "<h2>Unit</h2>",
+        ],
+    );
+    assert_contains(&response, &format!("{}>", food_value_input("kcal", "350")));
+    assert_eq!(manual_food_names(&db).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn creating_a_food_with_exactly_100_g_of_macros_is_allowed() {
+    let db = database().await;
+
+    let fields = food_form(&[("protein", "99,4"), ("carbs", "0,2"), ("fat", "0,4")]);
+    let response = post_form(app(&db), "/foods", &fields).await;
+
+    picked_food(&response);
+}
+
+#[tokio::test]
+async fn creating_a_food_with_a_half_filled_or_invalid_unit_row_shows_the_messages() {
+    let db = database().await;
+    let cases = [
+        ("bar", "", None, Some(GRAMS_INVALID)),
+        ("", "45", Some(NAME_EMPTY), None),
+        ("  ", "45", Some(NAME_EMPTY), None),
+        ("G", "45", Some(NAME_BUILT_IN), None),
+        ("kg", "1", Some(NAME_BUILT_IN), None),
+        ("bar", "0", None, Some(GRAMS_INVALID)),
+        ("bar", "abc", None, Some(GRAMS_INVALID)),
+    ];
+
+    for (name, grams, name_error, grams_error) in cases {
+        let fields = food_form(&[("unit_name", name), ("unit_grams", grams)]);
+        let response = post_form(app(&db), "/foods", &fields).await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{name:?} {grams:?}"
+        );
+        assert_contains(&response, FOOD_FORM_INVALID);
+        assert_food_field(
+            &response,
+            &food_unit_input("unit_name", name),
+            "unit_name",
+            name_error,
+        );
+        assert_food_field(
+            &response,
+            &food_unit_input("unit_grams", grams),
+            "unit_grams",
+            grams_error,
+        );
+        // The food's own fields are valid and kept.
+        assert_contains(&response, &format!("{}>", food_name_input("Proteinbar")));
+        assert_contains(&response, &format!("{}>", food_value_input("fat", "12")));
+        assert_eq!(manual_food_names(&db).await, Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn creating_a_food_shows_food_and_unit_messages_together() {
+    let db = database().await;
+
+    let fields = food_form(&[("kcal", "-5"), ("unit_name", "bar")]);
+    let response = post_form(app(&db), "/foods", &fields).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_food_field(
+        &response,
+        &food_value_input("kcal", "-5"),
+        "kcal",
+        Some(NEGATIVE_VALUE),
+    );
+    assert_food_field(
+        &response,
+        &food_unit_input("unit_grams", ""),
+        "unit_grams",
+        Some(GRAMS_INVALID),
+    );
+}
+
+#[tokio::test]
+async fn creating_a_food_with_a_missing_field_shows_messages() {
+    let db = database().await;
+
+    let response = post_form(app(&db), "/foods", &[]).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_food_field(
+        &response,
+        &food_name_input(""),
+        "name",
+        Some(FOOD_NAME_EMPTY),
+    );
+    for field in ["kcal", "protein", "carbs", "fat"] {
+        assert_food_field(
+            &response,
+            &food_value_input(field, ""),
+            field,
+            Some(NOT_A_NUMBER),
+        );
+    }
+    assert_contains(&response, &format!("{}>", food_unit_input("unit_name", "")));
+    assert_eq!(manual_food_names(&db).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn creating_a_food_with_a_name_another_of_my_foods_has_shows_the_message() {
+    let db = database().await;
+    let first = post_form(app(&db), "/foods", &food_form(&[("name", "Äpple")])).await;
+    picked_food(&first);
+
+    let fields = food_form(&[
+        ("name", " äpple "),
+        ("unit_name", "st"),
+        ("unit_grams", "150"),
+    ]);
+    let response = post_form(app(&db), "/foods", &fields).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_contains(&response, FOOD_FORM_INVALID);
+    assert_food_field(
+        &response,
+        &food_name_input(" äpple "),
+        "name",
+        Some(FOOD_NAME_DUPLICATE),
+    );
+    assert_contains(
+        &response,
+        &format!("{}>", food_unit_input("unit_name", "st")),
+    );
+    assert_contains(
+        &response,
+        &format!("{}>", food_unit_input("unit_grams", "150")),
+    );
+    assert_eq!(manual_food_names(&db).await, ["Äpple"]);
 }

@@ -1,7 +1,7 @@
 //! The foods page, which lists and searches every food, and the food page:
 //! a food's names and nutrients, and its units with forms to add, change
-//! and delete them (ADR 0011). Plain links and forms, so both pages work
-//! without JavaScript.
+//! and delete them (ADR 0011), and the form for a food added by hand. Plain
+//! links and forms, so the pages work without JavaScript.
 
 use std::collections::HashMap;
 
@@ -12,7 +12,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_db::{RecipeRef, StoredFood};
-use recipe_domain::food::{Food, FoodId, FoodSource, search_words};
+use recipe_domain::food::{
+    Food, FoodId, FoodSource, ManualFood, ManualFoodErrors, ManualFoodNameError,
+    ManualFoodValueError, search_words,
+};
 use recipe_domain::recipe::Grams;
 use recipe_domain::unit::{FoodUnit, FoodUnitId, UnitName, UnitNameError};
 use serde::Deserialize;
@@ -787,9 +790,252 @@ pub async fn delete_unit(
     Ok(redirect(id))
 }
 
+/// The form for a food added by hand, shared by `/foods/new` and the edit
+/// page. Only the new-food form has the unit row.
+#[derive(Template)]
+#[template(path = "foods/form.html")]
+struct FormPage {
+    title: &'static str,
+    action: String,
+    cancel: String,
+    fields: FoodFields,
+    /// The optional first unit, `None` on the edit form.
+    unit: Option<UnitFields>,
+    invalid: bool,
+    layout: Layout,
+}
+
+impl FormPage {
+    fn new_food(fields: FoodFields, unit: UnitFields, layout: Layout) -> Self {
+        Self {
+            title: "New food",
+            action: "/foods".to_owned(),
+            cancel: "/foods".to_owned(),
+            invalid: fields.is_invalid() || unit.is_invalid(),
+            fields,
+            unit: Some(unit),
+            layout,
+        }
+    }
+}
+
+/// A posted food form. A missing field is empty. The edit form has no
+/// unit row, so its unit fields stay empty.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FoodForm {
+    name: String,
+    kcal: String,
+    protein: String,
+    carbs: String,
+    fat: String,
+    unit_name: String,
+    unit_grams: String,
+}
+
+/// The name and values of the food form, as typed or as stored, with their
+/// messages.
+#[derive(Default)]
+struct FoodFields {
+    name: String,
+    kcal: String,
+    protein: String,
+    carbs: String,
+    fat: String,
+    name_error: Option<&'static str>,
+    kcal_error: Option<&'static str>,
+    protein_error: Option<&'static str>,
+    carbs_error: Option<&'static str>,
+    fat_error: Option<&'static str>,
+    /// The message for protein, carbs and fat together over 100 g.
+    macros_error: Option<&'static str>,
+}
+
+impl FoodFields {
+    /// The typed values, without messages.
+    fn typed(form: &FoodForm) -> Self {
+        Self {
+            name: form.name.clone(),
+            kcal: form.kcal.clone(),
+            protein: form.protein.clone(),
+            carbs: form.carbs.clone(),
+            fat: form.fat.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The typed values with a message for each invalid field.
+    fn invalid(form: &FoodForm, errors: ManualFoodErrors) -> Self {
+        Self {
+            name_error: errors.name.map(food_name_message),
+            kcal_error: errors.kcal.map(kcal_message),
+            protein_error: errors.protein_g.map(macro_message),
+            carbs_error: errors.carbs_g.map(macro_message),
+            fat_error: errors.fat_g.map(macro_message),
+            macros_error: errors.macros_over_limit.then_some(MACROS_OVER_LIMIT),
+            ..Self::typed(form)
+        }
+    }
+
+    /// The typed values with the message for a name another manual food
+    /// has.
+    fn duplicate(form: &FoodForm) -> Self {
+        Self {
+            name_error: Some(DUPLICATE_FOOD_NAME),
+            ..Self::typed(form)
+        }
+    }
+
+    const fn is_invalid(&self) -> bool {
+        self.name_error.is_some()
+            || self.kcal_error.is_some()
+            || self.protein_error.is_some()
+            || self.carbs_error.is_some()
+            || self.fat_error.is_some()
+            || self.macros_error.is_some()
+    }
+}
+
+impl UnitFields {
+    const fn is_invalid(&self) -> bool {
+        self.name_error.is_some() || self.grams_error.is_some()
+    }
+}
+
+const DUPLICATE_FOOD_NAME: &str = "One of your foods already has this name.";
+const NOT_A_NUMBER: &str = "Enter a number, such as 12.5.";
+const NEGATIVE_VALUE: &str = "Enter 0 or more.";
+const MACROS_OVER_LIMIT: &str = "Protein, carbs and fat can be at most 100 g together.";
+
+const fn food_name_message(error: ManualFoodNameError) -> &'static str {
+    match error {
+        ManualFoodNameError::Empty => "Enter a name.",
+        ManualFoodNameError::TooLong => "The name can be at most 100 characters.",
+    }
+}
+
+const fn kcal_message(error: ManualFoodValueError) -> &'static str {
+    match error {
+        ManualFoodValueError::NotFinite => NOT_A_NUMBER,
+        ManualFoodValueError::Negative => NEGATIVE_VALUE,
+        ManualFoodValueError::OverLimit => "Energy can be at most 900 kcal.",
+    }
+}
+
+const fn macro_message(error: ManualFoodValueError) -> &'static str {
+    match error {
+        ManualFoodValueError::NotFinite => NOT_A_NUMBER,
+        ManualFoodValueError::Negative => NEGATIVE_VALUE,
+        ManualFoodValueError::OverLimit => "The value can be at most 100 g.",
+    }
+}
+
+/// Parses a value per 100 g of the food form. Accepts `,` or `.` as the
+/// decimal point, surrounding spaces and 0, unlike [`parse_grams`]. Gives
+/// `None` for text that isn't a number. The range is checked by
+/// [`ManualFood::new`].
+fn parse_value(text: &str) -> Option<f64> {
+    text.trim().replacen(',', ".", 1).parse().ok()
+}
+
+/// Validates the name and values, or gives the typed values with a message
+/// for each invalid field.
+fn validate_food(form: &FoodForm) -> Result<ManualFood, Box<FoodFields>> {
+    // A value that isn't a number is passed as NaN, which the domain rejects
+    // as not finite, so it gets the same message and leaves out the sum.
+    let value = |text: &str| parse_value(text).unwrap_or(f64::NAN);
+    ManualFood::new(
+        &form.name,
+        value(&form.kcal),
+        value(&form.protein),
+        value(&form.carbs),
+        value(&form.fat),
+    )
+    .map_err(|errors| Box::new(FoodFields::invalid(form, errors)))
+}
+
+/// Validates the unit row: `None` when both fields are empty, or the typed
+/// values with a message for each invalid field, as on the unit forms.
+fn validate_unit_row(form: &FoodForm) -> Result<Option<(UnitName, Grams)>, UnitFields> {
+    let unit = UnitForm {
+        name: form.unit_name.clone(),
+        grams: form.unit_grams.clone(),
+    };
+    if unit.name.trim().is_empty() && unit.grams.trim().is_empty() {
+        return Ok(None);
+    }
+    validate(&unit).map(Some)
+}
+
+/// The typed unit row, without messages.
+fn typed_unit_row(form: &FoodForm) -> UnitFields {
+    UnitFields {
+        name: form.unit_name.clone(),
+        grams: form.unit_grams.clone(),
+        ..UnitFields::default()
+    }
+}
+
+/// The page for a food, picked in the list.
+fn redirect_to_list(id: FoodId) -> Response {
+    Redirect::to(&format!("/foods?food={}", id.get())).into_response()
+}
+
+fn unprocessable_form(page: &FormPage) -> Result<Response, AppError> {
+    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+}
+
+/// `GET /foods/new`: the empty form for a food added by hand.
+pub async fn new(layout: Layout) -> Result<Html<String>, AppError> {
+    let page = FormPage::new_food(FoodFields::default(), UnitFields::default(), layout);
+    Ok(Html(page.render()?))
+}
+
+/// `POST /foods`: adds a food by hand, with its first unit if the unit row
+/// is filled in, and redirects to the foods page with it picked. Shows the
+/// form again with 422, the typed values and a message per field when a
+/// field is invalid or another manual food has the name.
+pub async fn create(
+    State(state): State<AppState>,
+    layout: Layout,
+    Form(form): Form<FoodForm>,
+) -> Result<Response, AppError> {
+    let (food, unit) = match (validate_food(&form), validate_unit_row(&form)) {
+        (Ok(food), Ok(unit)) => (food, unit),
+        (food, unit) => {
+            let fields = food.map_or_else(|fields| *fields, |_| FoodFields::typed(&form));
+            let unit = unit.err().unwrap_or_else(|| typed_unit_row(&form));
+            return unprocessable_form(&FormPage::new_food(fields, unit, layout));
+        }
+    };
+    let unit_ref = unit.as_ref().map(|(name, grams)| (name, *grams));
+    match recipe_db::create_manual_food(&state.db, &food, unit_ref).await {
+        Ok(id) => Ok(redirect_to_list(id)),
+        Err(recipe_db::Error::DuplicateFoodName { .. }) => {
+            let page =
+                FormPage::new_food(FoodFields::duplicate(&form), typed_unit_row(&form), layout);
+            unprocessable_form(&page)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_value_accepts_0_and_either_decimal_point() {
+        assert_eq!(parse_value("0"), Some(0.0));
+        assert_eq!(parse_value("12,5"), Some(12.5));
+        assert_eq!(parse_value("12.5"), Some(12.5));
+        assert_eq!(parse_value("  7 "), Some(7.0));
+        assert_eq!(parse_value(""), None);
+        assert_eq!(parse_value("   "), None);
+        assert_eq!(parse_value("abc"), None);
+        assert_eq!(parse_value("12 g"), None);
+        assert_eq!(parse_value("1,2,3"), None);
+    }
 
     #[test]
     fn foods_text_separates_thousands_with_commas() {
