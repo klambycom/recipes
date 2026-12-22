@@ -72,10 +72,28 @@ pub async fn add_food_unit(
     grams: Grams,
 ) -> Result<FoodUnitId, Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let food_id = food.get();
-    check_food(&mut tx, food_id).await?;
-    check_unique(&mut tx, food, None, name).await?;
+    check_food(&mut tx, food.get()).await?;
+    let id = insert_unit(&mut tx, food, name, grams).await?;
+    tx.commit().await?;
+    Ok(id)
+}
 
+/// Adds a unit to a food that exists, on the caller's transaction, and
+/// returns its id.
+///
+/// # Errors
+///
+/// Returns [`Error::DuplicateUnitName`] if the food has a unit with the same
+/// name without case, and [`Error::Query`] if a query fails.
+pub(crate) async fn insert_unit(
+    conn: &mut SqliteConnection,
+    food: FoodId,
+    name: &UnitName,
+    grams: Grams,
+) -> Result<FoodUnitId, Error> {
+    check_unique(&mut *conn, food, None, name).await?;
+
+    let food_id = food.get();
     let unit_name = name.as_str();
     let grams = grams.get();
     let id = sqlx::query_scalar!(
@@ -84,10 +102,8 @@ pub async fn add_food_unit(
         unit_name,
         grams,
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await?;
-
-    tx.commit().await?;
     Ok(FoodUnitId::new(id))
 }
 

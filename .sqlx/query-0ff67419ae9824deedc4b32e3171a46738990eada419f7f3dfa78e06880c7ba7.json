@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT source, removed_at IS NOT NULL AS \"removed!: bool\" FROM food WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "source",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "food",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "removed!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0ff67419ae9824deedc4b32e3171a46738990eada419f7f3dfa78e06880c7ba7"
+}

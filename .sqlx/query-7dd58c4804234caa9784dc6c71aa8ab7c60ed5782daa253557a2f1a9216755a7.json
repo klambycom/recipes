@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE food SET source_id = CAST(id AS TEXT) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7dd58c4804234caa9784dc6c71aa8ab7c60ed5782daa253557a2f1a9216755a7"
+}
