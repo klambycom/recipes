@@ -37,7 +37,7 @@
 {% if let Some(name) = taken_name %}
 <p class="form-errors" role="alert">Another of your foods is now named {{ name }}. Change this food's name to restore it.</p>
 {% endif %}
-<form method="post" action="/foods/{{ id }}/restore">
+<form method="post" action="/foods/{{ id }}/restore" class="food-restore">
   <button type="submit">Restore</button>
 </form>
 {% else %}

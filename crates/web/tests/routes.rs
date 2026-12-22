@@ -9203,7 +9203,7 @@ fn remove_button(id: i64) -> String {
 
 fn restore_button(id: i64) -> String {
     format!(
-        r#"<form method="post" action="/foods/{id}/restore">
+        r#"<form method="post" action="/foods/{id}/restore" class="food-restore">
   <button type="submit">Restore</button>"#
     )
 }
