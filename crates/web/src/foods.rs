@@ -958,22 +958,18 @@ fn validate_food(form: &FoodForm) -> Result<ManualFood, Box<FoodFields>> {
 /// Validates the unit row: `None` when both fields are empty, or the typed
 /// values with a message for each invalid field, as on the unit forms.
 fn validate_unit_row(form: &FoodForm) -> Result<Option<(UnitName, Grams)>, UnitFields> {
-    let unit = UnitForm {
-        name: form.unit_name.clone(),
-        grams: form.unit_grams.clone(),
-    };
+    let unit = unit_row(form);
     if unit.name.trim().is_empty() && unit.grams.trim().is_empty() {
         return Ok(None);
     }
     validate(&unit).map(Some)
 }
 
-/// The typed unit row, without messages.
-fn typed_unit_row(form: &FoodForm) -> UnitFields {
-    UnitFields {
+/// The unit row of the food form, as a unit form.
+fn unit_row(form: &FoodForm) -> UnitForm {
+    UnitForm {
         name: form.unit_name.clone(),
         grams: form.unit_grams.clone(),
-        ..UnitFields::default()
     }
 }
 
@@ -1005,7 +1001,9 @@ pub async fn create(
         (Ok(food), Ok(unit)) => (food, unit),
         (food, unit) => {
             let fields = food.map_or_else(|fields| *fields, |_| FoodFields::typed(&form));
-            let unit = unit.err().unwrap_or_else(|| typed_unit_row(&form));
+            let unit = unit
+                .err()
+                .unwrap_or_else(|| UnitFields::typed(&unit_row(&form)));
             return unprocessable_form(&FormPage::new_food(fields, unit, layout));
         }
     };
@@ -1013,8 +1011,11 @@ pub async fn create(
     match recipe_db::create_manual_food(&state.db, &food, unit_ref).await {
         Ok(id) => Ok(redirect_to_list(id)),
         Err(recipe_db::Error::DuplicateFoodName { .. }) => {
-            let page =
-                FormPage::new_food(FoodFields::duplicate(&form), typed_unit_row(&form), layout);
+            let page = FormPage::new_food(
+                FoodFields::duplicate(&form),
+                UnitFields::typed(&unit_row(&form)),
+                layout,
+            );
             unprocessable_form(&page)
         }
         Err(error) => Err(error.into()),
