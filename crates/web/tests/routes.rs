@@ -9130,3 +9130,64 @@ async fn editing_a_livsmedelsverket_or_unknown_food_is_a_404() {
         .unwrap();
     assert_eq!(stored.food.name, "Mjölk");
 }
+
+#[tokio::test]
+async fn panel_of_a_manual_food_says_added_by_hand_with_an_edit_link() {
+    let db = database().await;
+    let id = create_food(&db, &[]).await.get();
+
+    let response = get(app(&db), &format!("/foods/{id}/panel")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<h2>Proteinbar</h2>",
+            "<h3>In your recipes</h3>",
+            r#"<div class="food-panel-actions">"#,
+            &format!(
+                r#"<a href="/foods/{id}/edit" role="button" class="secondary outline">Edit</a>"#
+            ),
+            r#"<p class="source">Added by hand</p>"#,
+        ],
+    );
+    assert_lacks(&response, "Source:");
+    assert_lacks(&response, "food no.");
+}
+
+#[tokio::test]
+async fn food_page_of_a_manual_food_says_added_by_hand_with_an_edit_link() {
+    let db = database().await;
+    let id = create_food(&db, &[]).await.get();
+
+    let response = get(app(&db), &format!("/foods/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<h1>Proteinbar</h1>",
+            r#"<p class="food-source">Added by hand</p>"#,
+            r#"<div class="form-actions food-actions">"#,
+            &format!(
+                r#"<a href="/foods/{id}/edit" role="button" class="secondary outline">Edit</a>"#
+            ),
+            "<h2>Nutrients per 100 g</h2>",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn livsmedelsverket_food_has_no_edit_link() {
+    let db = database().await;
+    let id = insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await.get();
+
+    for uri in [format!("/foods/{id}"), format!("/foods/{id}/panel")] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_lacks(&response, "Added by hand");
+        assert_lacks(&response, "/edit");
+        assert_lacks(&response, "food-actions");
+    }
+}

@@ -28,8 +28,17 @@
 {% if let Some(name_en) = name_en %}
 <p class="food-name-en" lang="en">{{ name_en }}</p>
 {% endif %}
+{% if manual %}
+<p class="food-source">Added by hand</p>
+{% endif %}
 {% if removed %}
 <p class="food-removed">Removed from Livsmedelsverket. It isn't offered in search any more, but recipes keep it.</p>
+{% endif %}
+
+{% if manual %}
+<div class="form-actions food-actions">
+  <a href="/foods/{{ id }}/edit" role="button" class="secondary outline">Edit</a>
+</div>
 {% endif %}
 
 <section>

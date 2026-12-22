@@ -304,6 +304,8 @@ struct Panel {
     nutrients: Vec<NutrientRow>,
     recipes: Vec<RecipeLink>,
     credit: Option<Credit>,
+    /// Whether the food was added by hand, so it can be edited.
+    manual: bool,
 }
 
 /// The share of energy from protein, carbs and fat, as widths in percent
@@ -447,6 +449,7 @@ impl Panel {
                 })
                 .collect(),
             credit: Credit::new(food.source, &stored.source_id, version),
+            manual: food.source == FoodSource::Manual,
         }
     }
 }
@@ -553,6 +556,8 @@ struct Show {
     id: i64,
     name: String,
     name_en: Option<String>,
+    /// Whether the food was added by hand, so it can be edited.
+    manual: bool,
     removed: bool,
     kcal: String,
     protein: String,
@@ -615,6 +620,7 @@ impl Show {
             id: food.id.get(),
             name: food.name.clone(),
             name_en: food.name_en.clone(),
+            manual: food.source == FoodSource::Manual,
             removed: stored.removed,
             kcal: format_kcal(nutrients.kcal()),
             protein: format_grams(nutrients.protein_g()),
