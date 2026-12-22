@@ -53,6 +53,7 @@ pub struct ListQuery {
     food: String,
     shown: String,
     offset: String,
+    mine: String,
 }
 
 impl ListQuery {
@@ -80,12 +81,20 @@ impl ListQuery {
     fn food(&self) -> Option<FoodId> {
         self.food.parse().ok().map(FoodId::new)
     }
+
+    /// Whether only manual foods are listed: `mine=1`. Any other value is
+    /// off.
+    fn mine(&self) -> bool {
+        self.mine == "1"
+    }
 }
 
-/// What the links in the list keep: the query and the picked food.
+/// What the links in the list keep: the query, the "My foods" filter and
+/// the picked food.
 #[derive(Clone, Copy)]
 struct ListState<'a> {
     q: &'a str,
+    mine: bool,
     food: Option<FoodId>,
 }
 
@@ -95,24 +104,35 @@ struct Matches {
     /// Whether the query has a word to search for. Without one, every food
     /// is listed A–Ö.
     searched: bool,
+    /// Whether only manual foods are listed.
+    mine: bool,
 }
 
 impl Matches {
     /// The ranked matches of `q`, or every food A–Ö when `q` has no word of
-    /// at least 3 characters (see [`search_words`]). Removed foods are left
-    /// out.
-    async fn find(state: &AppState, q: &str) -> Result<Self, AppError> {
-        if search_words(q).is_empty() {
-            Ok(Self {
-                foods: recipe_db::list_foods(&state.db).await?,
-                searched: false,
-            })
+    /// at least 3 characters (see [`search_words`]), only the manual ones
+    /// when `mine` is set. Removed foods are left out.
+    async fn find(state: &AppState, q: &str, mine: bool) -> Result<Self, AppError> {
+        let searched = !search_words(q).is_empty();
+        let mut foods = if searched {
+            recipe_db::search_foods(&state.db, q, usize::MAX).await?
         } else {
-            Ok(Self {
-                foods: recipe_db::search_foods(&state.db, q, usize::MAX).await?,
-                searched: true,
-            })
+            recipe_db::list_foods(&state.db).await?
+        };
+        if mine {
+            foods.retain(|food| food.source == FoodSource::Manual);
         }
+        Ok(Self {
+            foods,
+            searched,
+            mine,
+        })
+    }
+
+    /// Whether the list leaves out some foods, so its length isn't the
+    /// number of foods.
+    const fn filtered(&self) -> bool {
+        self.searched || self.mine
     }
 }
 
@@ -120,6 +140,8 @@ impl Matches {
 #[template(path = "foods/index.html")]
 struct Index {
     q: String,
+    /// Whether the "My foods" box is ticked.
+    mine: bool,
     /// The number of foods, as "2,606 foods".
     all: String,
     list: List,
@@ -140,7 +162,9 @@ struct Index {
 struct List {
     q: String,
     searched: bool,
-    /// The count above the rows, as "All 2,606 foods, A–Ö" or "48 foods".
+    mine: bool,
+    /// The count above the rows, as "All 2,606 foods, A–Ö", "48 foods" or
+    /// "3 foods of your own, A–Ö".
     label: String,
     rows: Rows,
 }
@@ -156,10 +180,12 @@ impl List {
         Self {
             q: query.q.clone(),
             searched: matches.searched,
-            label: if matches.searched {
-                count
-            } else {
-                format!("All {count}, A–Ö")
+            mine: matches.mine,
+            label: match (matches.mine, matches.searched) {
+                (true, true) => format!("{count} of your own"),
+                (true, false) => format!("{count} of your own, A–Ö"),
+                (false, true) => count,
+                (false, false) => format!("All {count}, A–Ö"),
             },
             rows: Rows::new(&matches.foods, 0, query.shown(), state, recipes),
         }
@@ -253,14 +279,17 @@ struct More {
     fragment: String,
 }
 
-/// `path` with the query `q` and the picked food, each left out when there
-/// is none, and maybe one more parameter.
+/// `path` with the query `q`, `mine=1` and the picked food, each left out
+/// when there is none, and maybe one more parameter.
 fn list_url(path: &str, state: ListState<'_>, param: Option<(&str, usize)>) -> String {
     let food = state.food.map(|food| food.get().to_string());
     let param = param.map(|(key, value)| (key, value.to_string()));
     let mut params = Vec::new();
     if !state.q.is_empty() {
         params.push(("q", state.q));
+    }
+    if state.mine {
+        params.push(("mine", "1"));
     }
     if let Some(food) = &food {
         params.push(("food", food));
@@ -457,19 +486,20 @@ impl Panel {
     }
 }
 
-/// `GET /foods?q=…&food=…&shown=…`: the search field and the list, the
-/// first `shown` foods (100 by default) of the matches of `q`, or of every
-/// food A–Ö when `q` has nothing to search for, and the panel of the food
-/// `food`. When `food` isn't in the list, the panel has the list's first
-/// food, and the phone sheet starts closed.
+/// `GET /foods?q=…&mine=1&food=…&shown=…`: the search field and the list,
+/// the first `shown` foods (100 by default) of the matches of `q`, or of
+/// every food A–Ö when `q` has nothing to search for, only the manual ones
+/// with `mine=1`, and the panel of the food `food`. When `food` isn't in
+/// the list, the panel has the list's first food, and the phone sheet
+/// starts closed. The header always counts every food.
 pub async fn index(
     State(state): State<AppState>,
     query: Result<Query<ListQuery>, QueryRejection>,
     layout: Layout,
 ) -> Result<Html<String>, AppError> {
     let query = ListQuery::read(query);
-    let matches = Matches::find(&state, &query.q).await?;
-    let all = if matches.searched {
+    let matches = Matches::find(&state, &query.q, query.mine()).await?;
+    let all = if matches.filtered() {
         recipe_db::count_foods(&state.db).await?
     } else {
         matches.foods.len()
@@ -493,10 +523,12 @@ pub async fn index(
     let recipes = recipe_db::count_recipes_by_food(&state.db).await?;
     let list_state = ListState {
         q: &query.q,
+        mine: matches.mine,
         food: picked,
     };
     let page = Index {
         q: query.q.clone(),
+        mine: matches.mine,
         all: foods_text(all),
         list: List::new(&query, list_state, &matches, &recipes),
         food: picked.map(FoodId::get),
@@ -507,9 +539,10 @@ pub async fn index(
     Ok(Html(page.render()?))
 }
 
-/// `GET /foods/list?q=…&food=…&shown=…`: the list for the live search, as
-/// on [`index`], with the row of `food` marked if it is in the list. It
-/// replaces the URL with the page's, `/foods?q=…&food=…`. With `offset=N`
+/// `GET /foods/list?q=…&mine=1&food=…&shown=…`: the list for the live
+/// search and the "My foods" box, as on [`index`], with the row of `food`
+/// marked if it is in the list. It replaces the URL with the page's,
+/// `/foods?q=…&mine=1&food=…`. With `offset=N`
 /// it is only the 100 rows from `N` and the next "Show more", for "Show
 /// more" to replace itself with; an offset past the end gives nothing.
 pub async fn list(
@@ -517,10 +550,11 @@ pub async fn list(
     query: Result<Query<ListQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
     let query = ListQuery::read(query);
-    let matches = Matches::find(&state, &query.q).await?;
+    let matches = Matches::find(&state, &query.q, query.mine()).await?;
     let recipes = recipe_db::count_recipes_by_food(&state.db).await?;
     let list_state = ListState {
         q: &query.q,
+        mine: matches.mine,
         food: query.food(),
     };
     if let Some(offset) = query.offset() {
@@ -1198,7 +1232,11 @@ mod tests {
 
     #[test]
     fn list_url_leaves_out_an_empty_query_and_encodes_it() {
-        let empty = ListState { q: "", food: None };
+        let empty = ListState {
+            q: "",
+            mine: false,
+            food: None,
+        };
         assert_eq!(list_url("/foods", empty, None), "/foods");
         assert_eq!(
             list_url("/foods", empty, Some(("shown", 200))),
@@ -1206,6 +1244,7 @@ mod tests {
         );
         let state = ListState {
             q: "röd lök&",
+            mine: false,
             food: Some(FoodId::new(7)),
         };
         assert_eq!(
@@ -1215,6 +1254,28 @@ mod tests {
         assert_eq!(
             list_url("/foods", ListState { q: "", ..state }, None),
             "/foods?food=7"
+        );
+        assert_eq!(
+            list_url(
+                "/foods",
+                ListState {
+                    mine: true,
+                    ..state
+                },
+                None
+            ),
+            "/foods?q=r%C3%B6d+l%C3%B6k%26&mine=1&food=7"
+        );
+        assert_eq!(
+            list_url(
+                "/foods",
+                ListState {
+                    mine: true,
+                    ..empty
+                },
+                None
+            ),
+            "/foods?mine=1"
         );
     }
 }

@@ -1,5 +1,9 @@
 {% if rows.rows.is_empty() %}
-{% if searched %}
+{% if mine && searched %}
+<p class="empty-results">None of your own foods match “{{ q }}”.</p>
+{% else if mine %}
+<p class="empty-results">No foods of your own yet. <a href="/foods/new">New food</a></p>
+{% else if searched %}
 <p class="empty-results">No foods match “{{ q }}”.</p>
 {% else %}
 <p class="empty-results">There are no foods yet.</p>

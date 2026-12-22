@@ -9462,3 +9462,276 @@ async fn foods_list_badges_manual_foods_as_my_food() {
     );
     assert_eq!(response.body.matches("My food<").count(), 1);
 }
+
+/// [`food_row`] for a manual food, with its "My food" badge.
+fn my_food_row(
+    href: &str,
+    current: bool,
+    id: FoodId,
+    name: &str,
+    kcal: &str,
+    protein: &str,
+) -> String {
+    food_row(href, current, id, name, kcal, protein, 0).replacen(
+        &format!("<span>{name}"),
+        &format!(r#"<span>{name} <span class="badge my-food">My food</span>"#),
+        1,
+    )
+}
+
+const MINE_CHECKBOX: &str = r##"<label class="foods-mine"><input type="checkbox" name="mine" value="1" hx-get="/foods/list" hx-trigger="change" hx-target="#food-list" hx-include="closest form"> My foods</label>"##;
+const MINE_CHECKBOX_CHECKED: &str = r##"<label class="foods-mine"><input type="checkbox" name="mine" value="1" checked hx-get="/foods/list" hx-trigger="change" hx-target="#food-list" hx-include="closest form"> My foods</label>"##;
+
+/// The link of a food's row with `mine=1`, as [`food_href`].
+fn my_food_href(q: &str, id: FoodId, shown: usize) -> String {
+    let q = if q.is_empty() {
+        String::new()
+    } else {
+        format!("{}&", serde_urlencoded::to_string([("q", q)]).unwrap())
+    };
+    format!("/foods?{q}mine=1&food={}&shown={shown}", id.get())
+}
+
+#[tokio::test]
+async fn foods_search_form_has_the_my_foods_box_reloading_the_list() {
+    let db = database().await;
+
+    let response = get(app(&db), "/foods").await;
+
+    assert_in_order(
+        &response,
+        &[
+            r#"<form class="foods-search" method="get" action="/foods">"#,
+            r#"<input id="food-q""#,
+            MINE_CHECKBOX,
+            r#"<input type="hidden" name="food""#,
+            "</form>",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn foods_page_with_mine_lists_only_my_foods_and_counts_every_food() {
+    let db = database().await;
+    insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let bar = create_food(&db, &[]).await;
+    let agg = create_food(&db, &[("name", "Ägg från gården")]).await;
+    insert_food(&db, "Banan", [95.0, 1.1, 21.0, 0.3]).await;
+
+    let response = get(app(&db), "/foods?mine=1").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<p>4 foods</p>");
+    assert_contains(&response, MINE_CHECKBOX_CHECKED);
+    assert_contains(&response, &hidden_food_input(&bar.get().to_string()));
+    assert_food_panel(&response, false, bar);
+    assert_in_order(
+        &response,
+        &[
+            &foods_list_head("2 foods of your own, A–Ö"),
+            &my_food_row(
+                &my_food_href("", bar, 100),
+                true,
+                bar,
+                "Proteinbar",
+                "350",
+                "30.0",
+            ),
+            &my_food_row(
+                &my_food_href("", agg, 100),
+                false,
+                agg,
+                "Ägg från gården",
+                "350",
+                "30.0",
+            ),
+            "</ul>",
+        ],
+    );
+    assert_eq!(food_rows(&response), 2);
+    assert_lacks(&response, "Mjölk");
+    assert_lacks(&response, "Banan");
+}
+
+#[tokio::test]
+async fn foods_search_with_mine_lists_only_my_matches() {
+    let db = database().await;
+    insert_food(&db, "Proteinpulver", [380.0, 80.0, 5.0, 5.0]).await;
+    let bar = create_food(&db, &[]).await;
+    create_food(&db, &[("name", "Müsli")]).await;
+
+    let response = get(app(&db), "/foods?q=protein&mine=1").await;
+
+    assert_contains(&response, "<p>3 foods</p>");
+    assert_contains(&response, r#"name="q" value="protein""#);
+    assert_contains(&response, MINE_CHECKBOX_CHECKED);
+    assert_contains(&response, &foods_list_head("1 food of your own"));
+    assert_contains(
+        &response,
+        &my_food_row(
+            &my_food_href("protein", bar, 100),
+            true,
+            bar,
+            "Proteinbar",
+            "350",
+            "30.0",
+        ),
+    );
+    assert_eq!(food_rows(&response), 1);
+    assert_lacks(&response, "Proteinpulver");
+}
+
+#[tokio::test]
+async fn foods_page_with_another_mine_value_lists_every_food() {
+    let db = database().await;
+    let mjolk = insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    create_food(&db, &[]).await;
+
+    for uri in ["/foods?mine=", "/foods?mine=0", "/foods?mine=yes"] {
+        let response = get(app(&db), uri).await;
+
+        assert_contains(&response, &foods_list_head("All 2 foods, A–Ö"));
+        assert_contains(&response, MINE_CHECKBOX);
+        assert_contains(
+            &response,
+            &food_row(
+                &food_href("", mjolk, 100),
+                true,
+                mjolk,
+                "Mjölk",
+                "60",
+                "3.5",
+                0,
+            ),
+        );
+        assert_lacks(&response, "mine=");
+    }
+}
+
+#[tokio::test]
+async fn foods_list_with_mine_keeps_it_in_the_rows_and_the_url() {
+    let db = database().await;
+    insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let bar = create_food(&db, &[]).await;
+
+    let response = get(app(&db), "/foods/list?mine=1").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_fragment(&response);
+    assert_eq!(replace_url(&response), Some("/foods?mine=1"));
+    assert_in_order(
+        &response,
+        &[
+            &foods_list_head("1 food of your own, A–Ö"),
+            &my_food_row(
+                &my_food_href("", bar, 100),
+                false,
+                bar,
+                "Proteinbar",
+                "350",
+                "30.0",
+            ),
+        ],
+    );
+    assert_lacks(&response, "Mjölk");
+
+    let response = get(
+        app(&db),
+        &format!("/foods/list?q=protein&mine=1&food={}", bar.get()),
+    )
+    .await;
+
+    assert_eq!(
+        replace_url(&response),
+        Some(format!("/foods?q=protein&mine=1&food={}", bar.get()).as_str())
+    );
+    assert_contains(
+        &response,
+        &my_food_row(
+            &my_food_href("protein", bar, 100),
+            true,
+            bar,
+            "Proteinbar",
+            "350",
+            "30.0",
+        ),
+    );
+}
+
+#[tokio::test]
+async fn foods_show_more_with_mine_keeps_it() {
+    let db = database().await;
+    let ids = insert_numbered_foods(&db, 150).await;
+    sqlx::query("UPDATE food SET source = 'manual', source_id = CAST(id AS TEXT)")
+        .execute(&db)
+        .await
+        .unwrap();
+    insert_food(&db, "Gurka", [12.0, 0.6, 2.0, 0.1]).await;
+    let first = ids[0].get();
+
+    let response = get(app(&db), "/foods?mine=1").await;
+
+    assert_eq!(food_rows(&response), 100);
+    assert_contains(&response, "<p>151 foods</p>");
+    assert_contains(&response, &foods_list_head("150 foods of your own, A–Ö"));
+    assert_contains(
+        &response,
+        &more_item(
+            &format!("/foods?mine=1&food={first}&shown=200"),
+            &format!("/foods/list?mine=1&food={first}&offset=100"),
+            50,
+            "150 foods",
+        ),
+    );
+
+    let response = get(
+        app(&db),
+        &format!("/foods/list?mine=1&food={first}&offset=100"),
+    )
+    .await;
+
+    assert_eq!(food_rows(&response), 50);
+    assert_contains(
+        &response,
+        &my_food_row(
+            &my_food_href("", ids[100], 200),
+            false,
+            ids[100],
+            "Mat 101",
+            "100",
+            "1.0",
+        ),
+    );
+    assert_lacks(&response, "Gurka");
+    assert_lacks(&response, "more-button");
+}
+
+#[tokio::test]
+async fn foods_page_with_mine_and_no_foods_of_my_own_says_so() {
+    let db = database().await;
+    insert_food(&db, "Mjölk", [60.0, 3.5, 4.8, 3.0]).await;
+    let removed = create_food(&db, &[]).await;
+    remove_food(&db, removed).await;
+
+    for uri in ["/foods?mine=1", "/foods/list?mine=1"] {
+        let response = get(app(&db), uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_contains(
+            &response,
+            r#"<p class="empty-results">No foods of your own yet. <a href="/foods/new">New food</a></p>"#,
+        );
+        assert_lacks(&response, "pick-list");
+        assert_lacks(&response, "Proteinbar");
+    }
+    let response = get(app(&db), "/foods?mine=1").await;
+    assert_contains(&response, "<p>1 food</p>");
+
+    create_food(&db, &[]).await;
+    let response = get(app(&db), "/foods?q=zzz&mine=1").await;
+
+    assert_contains(
+        &response,
+        r#"<p class="empty-results">None of your own foods match “zzz”.</p>"#,
+    );
+}

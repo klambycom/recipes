@@ -12,11 +12,13 @@
   <p>{{ all }}</p>
   <a href="/foods/new" role="button">New food</a>
 </div>
-{#- Without JavaScript the form is a plain search; with htmx the field
-    fetches the list as you type. Both send the panel's food, so it stays
-    picked. #}
+{#- Without JavaScript the form is a plain search, and Enter in the field
+    also sends the "My foods" box; with htmx the field fetches the list as
+    you type, and the box when it is ticked. Both send the panel's food,
+    so it stays picked. #}
 <form class="foods-search" method="get" action="/foods">
   <input id="food-q" type="search" name="q" value="{{ q }}" placeholder="Search foods, in Swedish or English" aria-label="Search foods" autocomplete="off" hx-get="/foods/list" hx-trigger="input changed delay:300ms, search" hx-target="#food-list" hx-include="closest form">
+  <label class="foods-mine"><input type="checkbox" name="mine" value="1"{% if mine %} checked{% endif %} hx-get="/foods/list" hx-trigger="change" hx-target="#food-list" hx-include="closest form"> My foods</label>
   <input type="hidden" name="food" value="{% if let Some(food) = food %}{{ food }}{% endif %}">
 </form>
 <div class="food-split">
