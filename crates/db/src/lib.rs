@@ -1,10 +1,11 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
-//! food snapshot, foods and their units, food search, recipes and their
-//! images.
+//! food snapshot, foods and their units, manual foods, food search, recipes
+//! and their images.
 
 mod food;
 mod image;
 mod livsmedelsverket;
+mod manual_food;
 mod recipe;
 mod unit;
 
@@ -27,6 +28,9 @@ pub use image::{ImageInfo, StoredImage, get_recipe_image, remove_recipe_image, s
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,
+};
+pub use manual_food::{
+    create_manual_food, remove_manual_food, restore_manual_food, update_manual_food,
 };
 pub use recipe::{
     InvalidRecipe, ListedRecipe, RecipeRef, StoredRecipe, archive_recipe, count_recipes_by_food,
@@ -83,6 +87,16 @@ pub enum Error {
     /// An ingredient points at a food that doesn't exist.
     #[error("food {} not found", .0.get())]
     UnknownFood(FoodId),
+
+    /// The food isn't a manual food, so it can't be changed, removed or
+    /// restored by hand.
+    #[error("food {} is not a manual food", .0.get())]
+    NotManualFood(FoodId),
+
+    /// A manual food that isn't removed already has the name, compared
+    /// without case.
+    #[error("a manual food is already named {name:?}")]
+    DuplicateFoodName { name: String },
 
     /// The recipe has no ingredient at the position, or its text differs
     /// from the expected text: the recipe changed since it was read.

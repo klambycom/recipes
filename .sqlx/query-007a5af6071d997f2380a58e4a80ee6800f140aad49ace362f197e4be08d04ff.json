@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE food SET name = ?, kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "007a5af6071d997f2380a58e4a80ee6800f140aad49ace362f197e4be08d04ff"
+}

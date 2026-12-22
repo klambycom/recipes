@@ -63,6 +63,15 @@
   </ul>
   {% endif %}
 
+  {% if manual %}
+  <div class="food-panel-actions">
+    <a href="/foods/{{ id }}/edit" role="button" class="secondary outline">Edit</a>
+    <form method="post" action="/foods/{{ id }}/remove">
+      <button type="submit" class="secondary outline">Remove</button>
+    </form>
+  </div>
+  <p class="source">Added by hand</p>
+  {% endif %}
   {% if let Some(credit) = credit %}
   <p class="source">Source: <a href="{{ credit.source_url }}">{{ credit.source }}</a>, food no. {{ credit.number }}{% if let Some(version) = credit.version %}, version {{ version }}{% endif %} · <a href="{{ credit.licence_url }}">{{ credit.licence }}</a></p>
   {% endif %}

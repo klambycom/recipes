@@ -115,9 +115,13 @@ pub fn router(state: AppState) -> Router {
             "/recipes/{id}/ingredients/{position}/preview",
             get(ingredients::preview),
         )
-        .route("/foods", get(foods::index))
+        .route("/foods", get(foods::index).post(foods::create))
+        .route("/foods/new", get(foods::new))
         .route("/foods/list", get(foods::list))
-        .route("/foods/{id}", get(foods::show))
+        .route("/foods/{id}", get(foods::show).post(foods::update))
+        .route("/foods/{id}/edit", get(foods::edit))
+        .route("/foods/{id}/remove", post(foods::remove))
+        .route("/foods/{id}/restore", post(foods::restore))
         .route("/foods/{id}/panel", get(foods::panel))
         .route("/foods/{id}/units", post(foods::add_unit))
         .route("/foods/{id}/units/{unit_id}", post(foods::update_unit))
