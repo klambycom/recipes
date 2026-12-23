@@ -10277,6 +10277,21 @@ async fn cooking_with_several_invalid_fields_shows_a_message_for_each() {
 }
 
 #[tokio::test]
+async fn cook_post_that_isnt_a_form_returns_the_rejection_and_records_nothing() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let request = Request::post(format!("/recipes/{id}/cook"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"made":"2","portions":"2"}"#))
+        .unwrap();
+
+    let response = send(app(&db), request).await;
+
+    assert_eq!(response.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_no_batches(&db, id).await;
+}
+
+#[tokio::test]
 async fn invalid_cook_form_keeps_the_preview_for_valid_counts() {
     let db = database().await;
     let id = matched_recipe(&db).await;
