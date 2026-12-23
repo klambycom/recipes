@@ -15,6 +15,7 @@ anyhow.workspace = true
 askama.workspace = true
 axum.workspace = true
 http-body-util.workspace = true
+jiff.workspace = true
 recipe-db.workspace = true
 recipe-domain.workspace = true
 recipe-image.workspace = true

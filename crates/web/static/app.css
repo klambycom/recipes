@@ -1183,6 +1183,31 @@ article.match-panel {
   margin-left: calc(var(--pico-spacing) / 2);
 }
 
+/* The cook form: Made and Portions side by side, even on narrow phones,
+   then the preview per portion and for the whole batch. */
+.cook-form fieldset.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.cook-preview {
+  margin-bottom: var(--pico-spacing);
+}
+
+.cook-preview p {
+  margin-bottom: 0.25rem;
+}
+
+.cook-preview-total,
+.cook-preview-note {
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.cook-form .form-actions {
+  margin-top: var(--pico-spacing);
+}
+
 /* Shown in the panel when the recipe changed since the page was loaded. */
 .match-changed {
   padding: var(--pico-spacing);

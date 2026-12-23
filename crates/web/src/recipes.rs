@@ -80,22 +80,23 @@ impl From<ListedRecipe> for ListRow {
     }
 }
 
-/// The kcal and protein per serving in a list row.
+/// The kcal and protein per serving in a list row, or per portion in the
+/// cook form's preview.
 #[derive(Debug, PartialEq)]
-struct ListNutrition {
-    kcal: String,
-    protein: String,
+pub(crate) struct ListNutrition {
+    pub(crate) kcal: String,
+    pub(crate) protein: String,
     /// Whether some ingredients aren't matched, so the values are shown
     /// with "≈".
-    approximate: bool,
-    unmatched: usize,
-    ingredients: usize,
+    pub(crate) approximate: bool,
+    pub(crate) unmatched: usize,
+    pub(crate) ingredients: usize,
 }
 
 impl ListNutrition {
     /// `None` when no ingredient is matched to a food, including a recipe
     /// without ingredients.
-    fn new(nutrition: &RecipeNutrition, ingredients: usize) -> Option<Self> {
+    pub(crate) fn new(nutrition: &RecipeNutrition, ingredients: usize) -> Option<Self> {
         (nutrition.unmatched < ingredients).then(|| Self {
             kcal: format_kcal(nutrition.per_serving.kcal),
             protein: format_grams(nutrition.per_serving.protein_g),
@@ -356,19 +357,19 @@ impl Show {
 }
 
 /// The most servings the show page scales a recipe to.
-const MAX_REQUESTED_SERVINGS: u32 = 999;
+pub(crate) const MAX_REQUESTED_SERVINGS: u32 = 999;
 
-/// The query of the show page. `servings` is kept as text, so that an
-/// invalid value is ignored instead of rejected.
+/// The query of the show page and the cook form. `servings` is kept as
+/// text, so that an invalid value is ignored instead of rejected.
 #[derive(Debug, Default, Deserialize)]
 pub struct ShowQuery {
-    servings: Option<String>,
+    pub(crate) servings: Option<String>,
 }
 
 /// The servings asked for in the URL: ASCII digits only, after trimming,
 /// with a value from 1 to [`MAX_REQUESTED_SERVINGS`]. `None` for anything
 /// else.
-fn requested_servings(raw: Option<&str>) -> Option<Servings> {
+pub(crate) fn requested_servings(raw: Option<&str>) -> Option<Servings> {
     let raw = raw?.trim();
     if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;

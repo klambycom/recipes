@@ -23,6 +23,10 @@
     <details class="dropdown recipe-menu">
       <summary role="button" class="secondary outline" aria-label="Recipe actions">⋯</summary>
       <ul>
+        {#- Swapped by the servings changer, so it keeps the servings shown. #}
+        {% if !archived %}
+        <li><a id="recipe-cook" href="/recipes/{{ id }}/cook{% if scaled_from.is_some() %}?servings={{ servings }}{% endif %}">Cook</a></li>
+        {% endif %}
         <li><a href="/recipes/{{ id }}/edit">Edit</a></li>
         <li><a href="/recipes/{{ id }}/ingredients">Match ingredients</a></li>
         <li><a href="/recipes/{{ id }}/image/edit">{% if image.is_some() %}Change image{% else %}Add image{% endif %}</a></li>
@@ -61,11 +65,11 @@
     {% endif %}
     <section id="recipe-ingredients" class="recipe-ingredients">
       <h2>Ingredients <small>({{ ingredient_count }})</small></h2>
-      {#- The − and + links and Reset swap this card and the nutrition card
-          in place, and keep the servings in the address without adding to
-          the history. An error page has neither card, so it isn't swapped
-          and the address stays. #}
-      <div class="recipe-servings" hx-select:inherited="#recipe-ingredients" hx-target:inherited="#recipe-ingredients" hx-swap:inherited="outerHTML" hx-select-oob:inherited="#recipe-nutrition" hx-replace-url:inherited="true" hx-status:4xx:inherited="swap:none replace:false" hx-status:5xx:inherited="swap:none replace:false">
+      {#- The − and + links and Reset swap this card, the nutrition card and
+          the Cook link in place, and keep the servings in the address
+          without adding to the history. An error page has none of them, so
+          it isn't swapped and the address stays. #}
+      <div class="recipe-servings" hx-select:inherited="#recipe-ingredients" hx-target:inherited="#recipe-ingredients" hx-swap:inherited="outerHTML" hx-select-oob:inherited="#recipe-nutrition,#recipe-cook" hx-replace-url:inherited="true" hx-status:4xx:inherited="swap:none replace:false" hx-status:5xx:inherited="swap:none replace:false">
         <div class="servings-stepper">
           {% if let Some(fewer) = targets.fewer %}
           <a id="servings-fewer" href="/recipes/{{ id }}?servings={{ fewer }}" hx-get="/recipes/{{ id }}?servings={{ fewer }}" role="button" class="secondary outline" aria-label="Fewer servings">−</a>

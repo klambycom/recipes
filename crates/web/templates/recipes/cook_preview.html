@@ -1,0 +1,17 @@
+<div id="cook-preview" class="cook-preview">
+  {%- if let Some(figures) = preview.figures %}
+  {%- if let Some(portion) = figures.per_portion %}
+  {%- if portion.approximate %}
+  <p class="cook-preview-portion"><strong>≈ {{ portion.kcal }} kcal</strong> · <strong>≈ {{ portion.protein }} g</strong> protein per portion</p>
+  <p class="cook-preview-total">Whole batch: ≈ {{ figures.total_kcal }} kcal · ≈ {{ figures.total_protein }} g protein</p>
+  <p class="cook-preview-note">{{ portion.unmatched }} of {{ portion.ingredients }} ingredients aren't matched to a food, so the values are incomplete.</p>
+  {%- else %}
+  <p class="cook-preview-portion"><strong>{{ portion.kcal }} kcal</strong> · <strong>{{ portion.protein }} g</strong> protein per portion</p>
+  <p class="cook-preview-total">Whole batch: {{ figures.total_kcal }} kcal · {{ figures.total_protein }} g protein</p>
+  {%- endif %}
+  {%- else %}
+  <p class="cook-preview-portion"><strong>–</strong> kcal · <strong>–</strong> protein per portion</p>
+  <p class="cook-preview-note">No ingredients are matched to foods.</p>
+  {%- endif %}
+  {%- endif %}
+</div>

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% macro field_error(id, message) %}
+{% if let Some(message) = message %}
+<small id="{{ id }}-error">{{ message }}</small>
+{% endif %}
+{% endmacro %}
+
+{% block title %}Cook {{ name }} – Recipe app{% endblock %}
+
+{% block nav_recipes %} aria-current="page"{% endblock %}
+
+{% block content %}
+<h1>Cook {{ name }}</h1>
+{% if invalid %}
+<p class="form-errors" role="alert">The cook wasn't saved. Fix the fields marked below.</p>
+{% endif %}
+
+<form method="post" action="/recipes/{{ id }}/cook{{ query }}" class="cook-form">
+  {#- Changing Made or Portions updates the preview below them. #}
+  <fieldset id="cook-counts" class="grid">
+    <div>
+      <label for="made">Made (servings)</label>
+      <input id="made" name="made" type="number" min="1" max="999" step="1" value="{{ form.made }}" required{% if errors.made.is_some() %} aria-invalid="true" aria-describedby="made-error"{% endif %} hx-get="/recipes/{{ id }}/cook/preview" hx-trigger="input changed delay:300ms" hx-include="#cook-counts" hx-target="#cook-preview" hx-swap="outerHTML">
+      {% call field_error("made", errors.made) %}{% endcall %}
+    </div>
+    <div>
+      <label for="portions">Portions</label>
+      <input id="portions" name="portions" type="number" min="1" max="999" step="1" value="{{ form.portions }}" required{% if errors.portions.is_some() %} aria-invalid="true" aria-describedby="portions-error"{% endif %} hx-get="/recipes/{{ id }}/cook/preview" hx-trigger="input changed delay:300ms" hx-include="#cook-counts" hx-target="#cook-preview" hx-swap="outerHTML">
+      {% call field_error("portions", errors.portions) %}{% endcall %}
+    </div>
+  </fieldset>
+  {% include "recipes/cook_preview.html" %}
+
+  <label for="cooked_on">Cooked on</label>
+  <input id="cooked_on" name="cooked_on" type="date" max="{{ today }}" value="{{ form.cooked_on }}" required{% if errors.cooked_on.is_some() %} aria-invalid="true" aria-describedby="cooked_on-error"{% endif %}>
+  {% call field_error("cooked_on", errors.cooked_on) %}{% endcall %}
+
+  <div class="form-actions">
+    <button type="submit">Cook</button>
+    <a href="/recipes/{{ id }}{{ query }}" role="button" class="secondary outline">Cancel</a>
+  </div>
+</form>
+{% endblock %}
