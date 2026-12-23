@@ -1,5 +1,6 @@
 //! Cooking a recipe: the cook form, which records a batch, and its preview
-//! of the nutrition per portion.
+//! of the nutrition per portion; the recipe page's Cooked rows, and
+//! deleting a batch.
 
 use askama::Template;
 use axum::Form;
@@ -10,8 +11,9 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use recipe_db::Batch;
 use recipe_domain::recipe::{
-    Recipe, RecipeId, RecipeNutrition, Servings, nutrition, per_portion, scale,
+    BatchId, Recipe, RecipeId, RecipeNutrition, Servings, nutrition, per_portion, scale,
 };
 use serde::Deserialize;
 
@@ -19,7 +21,7 @@ use crate::auth::Layout;
 use crate::error::AppError;
 use crate::recipe_form::{format_grams, format_kcal};
 use crate::recipes::{
-    ListNutrition, MAX_REQUESTED_SERVINGS, ShowQuery, parse_id, requested_servings,
+    ListNutrition, MAX_REQUESTED_SERVINGS, ShowQuery, parse_id, parse_url_id, requested_servings,
 };
 use crate::routes::AppState;
 
@@ -329,6 +331,45 @@ pub async fn preview(
         preview: CookPreview::new(&recipe, &query.made, &query.portions),
     };
     Ok(Html(fragment.render()?))
+}
+
+/// A row of the recipe page's Cooked section.
+#[derive(Debug, PartialEq)]
+pub(crate) struct CookedRow {
+    pub(crate) id: i64,
+    /// The day it was cooked, `YYYY-MM-DD`.
+    pub(crate) cooked_on: String,
+    pub(crate) made: u32,
+    pub(crate) portions: u32,
+    /// Per portion. `None` when no ingredient was matched to a food: "–" is
+    /// shown.
+    pub(crate) per_portion: Option<ListNutrition>,
+}
+
+impl From<&Batch> for CookedRow {
+    fn from(batch: &Batch) -> Self {
+        Self {
+            id: batch.id.get(),
+            cooked_on: batch.cooked_on.to_string(),
+            made: batch.made_servings.get(),
+            portions: batch.portions.get(),
+            per_portion: ListNutrition::new(&batch.nutrition, batch.ingredients),
+        }
+    }
+}
+
+/// `POST /batches/{id}/delete`: deletes the batch and redirects to its
+/// recipe's Cooked section. An unknown batch is a 404.
+pub async fn delete(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Redirect, AppError> {
+    let id = BatchId::new(parse_url_id(&id)?);
+    let recipe_id = recipe_db::delete_batch(&state.db, id).await?;
+    Ok(Redirect::to(&format!(
+        "/recipes/{}#cooked",
+        recipe_id.get()
+    )))
 }
 
 #[cfg(test)]

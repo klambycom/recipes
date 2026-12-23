@@ -117,6 +117,7 @@ pub fn router(state: AppState) -> Router {
             "/recipes/{id}/ingredients/{position}/preview",
             get(ingredients::preview),
         )
+        .route("/batches/{id}/delete", post(batches::delete))
         .route("/foods", get(foods::index).post(foods::create))
         .route("/foods/new", get(foods::new))
         .route("/foods/list", get(foods::list))

@@ -824,6 +824,56 @@ article.recipe-nutrition .nutrition-note {
   font-size: 0.9em;
 }
 
+/* The Cooked card under the nutrition: one row per batch, with its Delete
+   button at the end. */
+article.recipe-cooked {
+  margin-top: calc(var(--pico-spacing) * 2);
+}
+
+article.recipe-cooked h2 {
+  font-size: 1.25rem;
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+ul.cooked-list {
+  margin: 0;
+  padding: 0;
+}
+
+ul.cooked-list li {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pico-spacing);
+  margin: 0;
+  padding: calc(var(--pico-spacing) / 2) 0;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+ul.cooked-list li:last-child {
+  border-bottom: 0;
+}
+
+ul.cooked-list p {
+  margin: 0;
+}
+
+.cooked-nutrition {
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+ul.cooked-list form {
+  margin: 0;
+}
+
+ul.cooked-list button {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
 @media (min-width: 1024px) {
   .recipe-layout {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

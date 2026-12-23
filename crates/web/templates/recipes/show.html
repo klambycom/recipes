@@ -161,6 +161,33 @@
         <p class="nutrition-note">No ingredients are matched to foods yet. <a href="/recipes/{{ id }}/ingredients">Match ingredients</a></p>
         {% endif %}
       </article>
+
+      {% if !cooked.is_empty() %}
+      <article id="cooked" class="recipe-cooked">
+        <h2>Cooked</h2>
+        <ul class="cooked-list">
+          {% for batch in cooked %}
+          <li>
+            <div>
+              <p class="cooked-made"><time datetime="{{ batch.cooked_on }}">{{ batch.cooked_on }}</time> · Made {{ batch.made }} · {{ batch.portions }} {% if batch.portions == 1 %}portion{% else %}portions{% endif %}</p>
+              {%- if let Some(portion) = batch.per_portion %}
+              {%- if portion.approximate %}
+              <p class="cooked-nutrition">≈ {{ portion.kcal }} kcal · ≈ {{ portion.protein }} g protein per portion</p>
+              {%- else %}
+              <p class="cooked-nutrition">{{ portion.kcal }} kcal · {{ portion.protein }} g protein per portion</p>
+              {%- endif %}
+              {%- else %}
+              <p class="cooked-nutrition">– kcal · – protein per portion</p>
+              {%- endif %}
+            </div>
+            <form method="post" action="/batches/{{ batch.id }}/delete">
+              <button type="submit" class="secondary outline">Delete</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+      </article>
+      {% endif %}
     </section>
   </div>
 </div>

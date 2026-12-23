@@ -10359,3 +10359,234 @@ async fn archived_recipe_menu_has_no_cook() {
         assert_lacks(&response, "/cook");
     }
 }
+
+/// Cooks `made` servings of recipe `id` in `portions` on `cooked_on`, and
+/// returns the batch's id.
+async fn cook(
+    db: &SqlitePool,
+    id: i64,
+    made: u32,
+    portions: u32,
+    cooked_on: jiff::civil::Date,
+) -> i64 {
+    recipe_db::cook_recipe(
+        db,
+        RecipeId::new(id),
+        Servings::new(made).unwrap(),
+        Servings::new(portions).unwrap(),
+        cooked_on,
+    )
+    .await
+    .unwrap()
+    .get()
+}
+
+const COOKED_SECTION: &str = r#"<article id="cooked" class="recipe-cooked">"#;
+
+/// A row of the Cooked section: its date and counts, its values per
+/// portion, and its Delete button.
+fn cooked_row(
+    batch: i64,
+    cooked_on: jiff::civil::Date,
+    counts: &str,
+    per_portion: &str,
+) -> [String; 3] {
+    [
+        format!(
+            r#"<p class="cooked-made"><time datetime="{cooked_on}">{cooked_on}</time> · {counts}</p>"#
+        ),
+        format!(r#"<p class="cooked-nutrition">{per_portion}</p>"#),
+        format!(
+            r#"<form method="post" action="/batches/{batch}/delete">
+              <button type="submit" class="secondary outline">Delete</button>
+            </form>"#
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn cooked_section_lists_batches_newest_first() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let today = today();
+    let yesterday = today.yesterday().unwrap();
+    let older = cook(&db, id, 2, 2, yesterday).await;
+    let newer = cook(&db, id, 2, 1, yesterday).await;
+    let newest = cook(&db, id, 3, 6, today).await;
+
+    for uri in [
+        format!("/recipes/{id}"),
+        format!("/recipes/{id}?servings=3"),
+    ] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        let rows = [
+            cooked_row(
+                newest,
+                today,
+                "Made 3 · 6 portions",
+                "100 kcal · 10.0 g protein per portion",
+            ),
+            cooked_row(
+                newer,
+                yesterday,
+                "Made 2 · 1 portion",
+                "400 kcal · 40.0 g protein per portion",
+            ),
+            cooked_row(
+                older,
+                yesterday,
+                "Made 2 · 2 portions",
+                "200 kcal · 20.0 g protein per portion",
+            ),
+        ];
+        let mut needles = vec![
+            r#"<article id="recipe-nutrition""#,
+            COOKED_SECTION,
+            "<h2>Cooked</h2>",
+        ];
+        needles.extend(rows.iter().flatten().map(String::as_str));
+        needles.push("</article>");
+        assert_in_order(&response, &needles);
+        assert_eq!(response.body.matches("/delete\"").count(), 3, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn cooked_rows_are_approximate_or_dashes_like_the_preview() {
+    let db = database().await;
+    let today = today();
+    let (partial, _) = scalable_recipe(&db).await;
+    let mut unmatched = draft("Sallad", 2);
+    unmatched.ingredients = vec![ingredient(None, "1 sallad", None)];
+    let unmatched = create(&db, &unmatched).await;
+    let empty = create(&db, &draft("Tom", 2)).await;
+
+    let batch = cook(&db, partial, 2, 4, today).await;
+    let response = get(app(&db), &format!("/recipes/{partial}")).await;
+    assert_in_order(
+        &response,
+        &cooked_row(
+            batch,
+            today,
+            "Made 2 · 4 portions",
+            "≈ 100 kcal · ≈ 10.0 g protein per portion",
+        )
+        .each_ref()
+        .map(String::as_str),
+    );
+
+    for id in [unmatched, empty] {
+        let batch = cook(&db, id, 2, 2, today).await;
+        let response = get(app(&db), &format!("/recipes/{id}")).await;
+        assert_in_order(
+            &response,
+            &cooked_row(
+                batch,
+                today,
+                "Made 2 · 2 portions",
+                "– kcal · – protein per portion",
+            )
+            .each_ref()
+            .map(String::as_str),
+        );
+    }
+}
+
+#[tokio::test]
+async fn recipe_page_without_batches_has_no_cooked_section() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let other = create(&db, &draft("Gryta", 4)).await;
+    cook(&db, other, 2, 2, today()).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_lacks(&response, r#"id="cooked""#);
+    assert_lacks(&response, "<h2>Cooked</h2>");
+    assert_lacks(&response, "/batches/");
+}
+
+#[tokio::test]
+async fn archived_recipe_page_still_shows_its_cooked_section() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let batch = cook(&db, id, 2, 2, today()).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, COOKED_SECTION);
+    assert_contains(
+        &response,
+        &cooked_row(
+            batch,
+            today(),
+            "Made 2 · 2 portions",
+            "200 kcal · 20.0 g protein per portion",
+        )[2],
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_batch_removes_it_and_redirects_to_the_cooked_section() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let kept = cook(&db, id, 2, 2, today()).await;
+    let deleted = cook(&db, id, 3, 3, today()).await;
+
+    let response = post_form(app(&db), &format!("/batches/{deleted}/delete"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        header(&response, &header::LOCATION),
+        format!("/recipes/{id}#cooked")
+    );
+    let batches = recipe_db::list_batches(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    let ids: Vec<i64> = batches.iter().map(|batch| batch.id.get()).collect();
+    assert_eq!(ids, [kept]);
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_contains(&response, &format!(r#"action="/batches/{kept}/delete""#));
+    assert_lacks(&response, &format!(r#"action="/batches/{deleted}/delete""#));
+
+    // Without batches left, the section is gone.
+    let response = post_form(app(&db), &format!("/batches/{kept}/delete"), &[]).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_no_batches(&db, id).await;
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+    assert_lacks(&response, COOKED_SECTION);
+}
+
+#[tokio::test]
+async fn deleting_an_unknown_or_malformed_batch_returns_404_page() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let batch = cook(&db, id, 2, 2, today()).await;
+    let deleted = cook(&db, id, 2, 2, today()).await;
+    post_form(app(&db), &format!("/batches/{deleted}/delete"), &[]).await;
+
+    for path in [
+        deleted.to_string(),
+        "999".to_owned(),
+        format!("0{batch}"),
+        format!("+{batch}"),
+        "abc".to_owned(),
+    ] {
+        let response = post_form(app(&db), &format!("/batches/{path}/delete"), &[]).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
+        assert_full_page(&response);
+    }
+    let batches = recipe_db::list_batches(&db, RecipeId::new(id))
+        .await
+        .unwrap();
+    assert_eq!(batches.len(), 1);
+}
