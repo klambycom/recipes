@@ -69,7 +69,8 @@ pub enum InvalidBatch {
 /// Returns [`Error::RecipeNotFound`] if no recipe has the id,
 /// [`Error::InvalidRecipe`] or [`Error::InvalidFood`] if the stored recipe
 /// can't be read, and [`Error::Query`] if a query fails. Nothing is written
-/// in any of these cases.
+/// in any of these cases. An archived recipe is not an error: it is cooked
+/// like any other.
 pub async fn cook_recipe(
     pool: &SqlitePool,
     recipe_id: RecipeId,
