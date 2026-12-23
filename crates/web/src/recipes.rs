@@ -430,8 +430,9 @@ pub(crate) fn groups<'a, T>(lines: impl Iterator<Item = (Option<&'a str>, T)>) -
 }
 
 /// `GET /recipes/{id}`: one recipe with its nutrition and its batches.
-/// Archived recipes are shown too, with a notice. A valid `servings` parameter that differs from
-/// the recipe's own scales the page; an invalid or repeated one is ignored.
+/// Archived recipes are shown too, with a notice. A valid `servings`
+/// parameter that differs from the recipe's own scales the page; an invalid
+/// or repeated one is ignored.
 pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
