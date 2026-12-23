@@ -9792,7 +9792,7 @@ fn cook_count_field(id: i64, name: &str, value: &str, invalid: bool) -> String {
         String::new()
     };
     format!(
-        r##"<input id="{name}" name="{name}" type="number" min="1" max="999" step="1" value="{value}" required{invalid} hx-get="/recipes/{id}/cook/preview" hx-trigger="input changed delay:300ms" hx-include="#cook-counts" hx-target="#cook-preview" hx-swap="outerHTML">"##
+        r##"<input id="{name}" name="{name}" type="number" min="1" max="999" step="1" value="{value}" required{invalid} hx-get="/recipes/{id}/cook/preview" hx-trigger="input changed delay:300ms" hx-include="#cook-counts" hx-sync="#cook-counts:replace" hx-target="#cook-preview" hx-swap="outerHTML">"##
     )
 }
 
@@ -9968,6 +9968,23 @@ async fn cook_form_shows_the_preview_for_its_starting_values() {
     assert_eq!(response.status, StatusCode::OK);
     // 3 servings of a recipe for 2 is 600 kcal, in 3 portions.
     assert_contains(&response, &exact_preview("200", "20.0", "600", "60.0"));
+}
+
+#[tokio::test]
+async fn cook_form_previews_share_one_sync_queue_so_the_last_edit_wins() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}/cook")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    let sync = r##"hx-sync="#cook-counts:replace""##;
+    assert_eq!(response.body.matches("hx-sync=").count(), 2);
+    assert_eq!(response.body.matches(sync).count(), 2);
+    assert_in_order(
+        &response,
+        &[r#"<input id="made""#, sync, r#"<input id="portions""#, sync],
+    );
 }
 
 #[tokio::test]
