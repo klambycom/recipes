@@ -25,6 +25,24 @@ impl RecipeId {
     }
 }
 
+/// A batch's internal id: one cook of a recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BatchId(i64);
+
+impl BatchId {
+    /// Wraps a stored id.
+    #[must_use]
+    pub const fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    /// The stored id.
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
 /// A recipe's name: trimmed and not empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecipeName(String);

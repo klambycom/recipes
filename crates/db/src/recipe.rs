@@ -115,8 +115,66 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
     // One read transaction, so the recipe and its rows are from the same
     // moment.
     let mut tx = pool.begin().await?;
-    let recipe_id = id.get();
+    let Some(row) = read_recipe_row(&mut tx, id).await? else {
+        return Ok(None);
+    };
+    let ingredients = read_ingredients(&mut tx, id).await?;
+    let steps = read_steps(&mut tx, id).await?;
+    let image = read_image_info(&mut tx, id).await?;
+    tx.commit().await?;
 
+    let (created_at, updated_at, archived_at) = (row.created_at, row.updated_at, row.archived_at);
+    Ok(Some(StoredRecipe {
+        recipe: row.into_recipe(ingredients, steps),
+        created_at,
+        updated_at,
+        archived_at,
+        image,
+    }))
+}
+
+/// A validated `recipe` row: everything of a recipe except its ingredients,
+/// steps and image.
+pub(crate) struct RecipeRow {
+    id: RecipeId,
+    name: RecipeName,
+    description: Option<Description>,
+    servings: Servings,
+    source_url: Option<SourceUrl>,
+    times: Times,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    archived_at: Option<Timestamp>,
+}
+
+impl RecipeRow {
+    /// The recipe with these ingredients and steps.
+    pub(crate) fn into_recipe(self, ingredients: Vec<Ingredient>, steps: Vec<Step>) -> Recipe {
+        Recipe {
+            id: self.id,
+            name: self.name,
+            description: self.description,
+            servings: self.servings,
+            source_url: self.source_url,
+            times: self.times,
+            ingredients,
+            steps,
+        }
+    }
+}
+
+/// Reads and validates a `recipe` row, archived or not, on the caller's
+/// connection. Returns `None` if no recipe has the id.
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidRecipe`] if a stored field or timestamp is
+/// invalid, and [`Error::Query`] if the query fails.
+pub(crate) async fn read_recipe_row(
+    conn: &mut SqliteConnection,
+    id: RecipeId,
+) -> Result<Option<RecipeRow>, Error> {
+    let recipe_id = id.get();
     let Some(row) = sqlx::query!(
         "SELECT name, description, servings, source_url,
                 prep_minutes, cook_minutes, total_minutes,
@@ -124,7 +182,7 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
          FROM recipe WHERE id = ?",
         recipe_id
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(None);
@@ -133,44 +191,25 @@ pub async fn get_recipe(pool: &SqlitePool, id: RecipeId) -> Result<Option<Stored
     let invalid = |reason: InvalidRecipe| Error::InvalidRecipe { id, reason };
     let value = |err: RecipeError| invalid(err.into());
 
-    let name = RecipeName::new(&row.name).map_err(value)?;
-    let description = row.description.as_deref().and_then(Description::new);
-    let servings = servings(row.servings).map_err(invalid)?;
-    let source_url = row
-        .source_url
-        .as_deref()
-        .map(SourceUrl::new)
-        .transpose()
-        .map_err(value)?;
-    let times = times(row.prep_minutes, row.cook_minutes, row.total_minutes).map_err(invalid)?;
-    let created_at = timestamp("created_at", row.created_at).map_err(invalid)?;
-    let updated_at = timestamp("updated_at", row.updated_at).map_err(invalid)?;
-    let archived_at = row
-        .archived_at
-        .map(|value| timestamp("archived_at", value))
-        .transpose()
-        .map_err(invalid)?;
-
-    let ingredients = read_ingredients(&mut tx, id).await?;
-    let steps = read_steps(&mut tx, id).await?;
-    let image = read_image_info(&mut tx, id).await?;
-    tx.commit().await?;
-
-    Ok(Some(StoredRecipe {
-        recipe: Recipe {
-            id,
-            name,
-            description,
-            servings,
-            source_url,
-            times,
-            ingredients,
-            steps,
-        },
-        created_at,
-        updated_at,
-        archived_at,
-        image,
+    Ok(Some(RecipeRow {
+        id,
+        name: RecipeName::new(&row.name).map_err(value)?,
+        description: row.description.as_deref().and_then(Description::new),
+        servings: servings(row.servings).map_err(invalid)?,
+        source_url: row
+            .source_url
+            .as_deref()
+            .map(SourceUrl::new)
+            .transpose()
+            .map_err(value)?,
+        times: times(row.prep_minutes, row.cook_minutes, row.total_minutes).map_err(invalid)?,
+        created_at: timestamp("created_at", row.created_at).map_err(invalid)?,
+        updated_at: timestamp("updated_at", row.updated_at).map_err(invalid)?,
+        archived_at: row
+            .archived_at
+            .map(|value| timestamp("archived_at", value))
+            .transpose()
+            .map_err(invalid)?,
     }))
 }
 
@@ -703,7 +742,7 @@ async fn insert_children(
 }
 
 /// Reads a recipe's ingredients in order, with their foods, removed or not.
-async fn read_ingredients(
+pub(crate) async fn read_ingredients(
     conn: &mut SqliteConnection,
     id: RecipeId,
 ) -> Result<Vec<Ingredient>, Error> {
@@ -769,7 +808,10 @@ async fn read_ingredients(
 }
 
 /// Reads a recipe's steps in order.
-async fn read_steps(conn: &mut SqliteConnection, id: RecipeId) -> Result<Vec<Step>, Error> {
+pub(crate) async fn read_steps(
+    conn: &mut SqliteConnection,
+    id: RecipeId,
+) -> Result<Vec<Step>, Error> {
     let recipe_id = id.get();
     let rows = sqlx::query!(
         "SELECT section, text FROM recipe_step WHERE recipe_id = ? ORDER BY position",

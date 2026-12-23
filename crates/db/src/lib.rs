@@ -1,7 +1,8 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
-//! food snapshot, foods and their units, manual foods, food search, recipes
-//! and their images.
+//! food snapshot, foods and their units, manual foods, food search, recipes,
+//! their images and their batches.
 
+mod batch;
 mod food;
 mod image;
 mod livsmedelsverket;
@@ -15,11 +16,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use recipe_domain::food::FoodId;
-use recipe_domain::recipe::RecipeId;
+use recipe_domain::recipe::{BatchId, RecipeId};
 use recipe_domain::unit::{FoodUnitId, UnitName};
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
+pub use batch::{Batch, InvalidBatch, cook_recipe, delete_batch, list_batches};
 pub use food::{
     InvalidFood, StoredFood, count_foods, get_food, get_food_source_version, list_foods,
     search_foods,
@@ -111,6 +113,19 @@ pub enum Error {
         id: RecipeId,
         #[source]
         reason: InvalidRecipe,
+    },
+
+    /// No batch has the id.
+    #[error("batch {} not found", .0.get())]
+    BatchNotFound(BatchId),
+
+    /// A stored batch can't be read: a count is out of range, or its date or
+    /// timestamp doesn't parse. This means a corrupt database.
+    #[error("stored batch {} is invalid", id.get())]
+    InvalidBatch {
+        id: BatchId,
+        #[source]
+        reason: InvalidBatch,
     },
 
     /// The food has no unit with the id: it doesn't exist, or belongs to

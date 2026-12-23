@@ -47,9 +47,9 @@ pub enum AppError {
 impl From<recipe_db::Error> for AppError {
     fn from(error: recipe_db::Error) -> Self {
         match error {
-            recipe_db::Error::RecipeNotFound(_) | recipe_db::Error::FoodUnitNotFound { .. } => {
-                Self::NotFound
-            }
+            recipe_db::Error::RecipeNotFound(_)
+            | recipe_db::Error::BatchNotFound(_)
+            | recipe_db::Error::FoodUnitNotFound { .. } => Self::NotFound,
             error => Self::Db(error),
         }
     }
@@ -238,6 +238,14 @@ mod tests {
     fn recipe_not_found_is_not_found() {
         let id = recipe_domain::recipe::RecipeId::new(1);
         let err = AppError::from(recipe_db::Error::RecipeNotFound(id));
+        assert!(matches!(err, AppError::NotFound), "{err:?}");
+        assert_eq!(err.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn batch_not_found_is_not_found() {
+        let id = recipe_domain::recipe::BatchId::new(1);
+        let err = AppError::from(recipe_db::Error::BatchNotFound(id));
         assert!(matches!(err, AppError::NotFound), "{err:?}");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
     }
