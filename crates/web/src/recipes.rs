@@ -18,6 +18,7 @@ use recipe_import::{FetchError, ImportedRecipe, Limits, ParseError};
 use serde::Deserialize;
 
 use crate::auth::Layout;
+use crate::batches::CookedRow;
 use crate::error::{self, AppError};
 use crate::images::{image_url, thumbnail_url};
 use crate::ingredient_match::format_weight;
@@ -80,22 +81,23 @@ impl From<ListedRecipe> for ListRow {
     }
 }
 
-/// The kcal and protein per serving in a list row.
+/// The kcal and protein per serving in a list row, or per portion in the
+/// cook form's preview and the recipe page's Cooked rows.
 #[derive(Debug, PartialEq)]
-struct ListNutrition {
-    kcal: String,
-    protein: String,
+pub(crate) struct ListNutrition {
+    pub(crate) kcal: String,
+    pub(crate) protein: String,
     /// Whether some ingredients aren't matched, so the values are shown
     /// with "≈".
-    approximate: bool,
-    unmatched: usize,
-    ingredients: usize,
+    pub(crate) approximate: bool,
+    pub(crate) unmatched: usize,
+    pub(crate) ingredients: usize,
 }
 
 impl ListNutrition {
     /// `None` when no ingredient is matched to a food, including a recipe
     /// without ingredients.
-    fn new(nutrition: &RecipeNutrition, ingredients: usize) -> Option<Self> {
+    pub(crate) fn new(nutrition: &RecipeNutrition, ingredients: usize) -> Option<Self> {
         (nutrition.unmatched < ingredients).then(|| Self {
             kcal: format_kcal(nutrition.per_serving.kcal),
             protein: format_grams(nutrition.per_serving.protein_g),
@@ -178,6 +180,9 @@ struct Show {
     /// The recipe's image: the page then uses the image layout, and the
     /// menu says "Change image" instead of "Add image".
     image: Option<ImageView>,
+    /// The recipe's batches, newest first. The Cooked section is left out
+    /// when there are none.
+    cooked: Vec<CookedRow>,
     layout: Layout,
 }
 
@@ -329,6 +334,7 @@ impl Show {
             nutrition: Nutrition::new(recipe),
             archived,
             image: image.map(|image| ImageView::new(recipe.id, image)),
+            cooked: Vec::new(),
             layout,
         }
     }
@@ -356,19 +362,19 @@ impl Show {
 }
 
 /// The most servings the show page scales a recipe to.
-const MAX_REQUESTED_SERVINGS: u32 = 999;
+pub(crate) const MAX_REQUESTED_SERVINGS: u32 = 999;
 
-/// The query of the show page. `servings` is kept as text, so that an
-/// invalid value is ignored instead of rejected.
+/// The query of the show page and the cook form. `servings` is kept as
+/// text, so that an invalid value is ignored instead of rejected.
 #[derive(Debug, Default, Deserialize)]
 pub struct ShowQuery {
-    servings: Option<String>,
+    pub(crate) servings: Option<String>,
 }
 
 /// The servings asked for in the URL: ASCII digits only, after trimming,
 /// with a value from 1 to [`MAX_REQUESTED_SERVINGS`]. `None` for anything
 /// else.
-fn requested_servings(raw: Option<&str>) -> Option<Servings> {
+pub(crate) fn requested_servings(raw: Option<&str>) -> Option<Servings> {
     let raw = raw?.trim();
     if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -423,9 +429,10 @@ pub(crate) fn groups<'a, T>(lines: impl Iterator<Item = (Option<&'a str>, T)>) -
     groups
 }
 
-/// `GET /recipes/{id}`: one recipe with its nutrition. Archived recipes are
-/// shown too, with a notice. A valid `servings` parameter that differs from
-/// the recipe's own scales the page; an invalid or repeated one is ignored.
+/// `GET /recipes/{id}`: one recipe with its nutrition and its batches.
+/// Archived recipes are shown too, with a notice. A valid `servings`
+/// parameter that differs from the recipe's own scales the page; an invalid
+/// or repeated one is ignored.
 pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -442,12 +449,14 @@ pub async fn show(
         .and_then(|Query(query)| requested_servings(query.servings.as_deref()));
     let archived = stored.archived_at.is_some();
     let image = stored.image.as_ref();
-    let page = match requested {
+    let mut page = match requested {
         Some(servings) if servings != recipe.servings => {
             Show::scaled(recipe, servings, archived, image, layout)
         }
         _ => Show::new(recipe, archived, image, layout),
     };
+    let batches = recipe_db::list_batches(&state.db, id).await?;
+    page.cooked = batches.iter().map(CookedRow::from).collect();
     Ok(Html(page.render()?))
 }
 

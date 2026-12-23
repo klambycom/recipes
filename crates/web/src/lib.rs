@@ -5,6 +5,7 @@
 
 mod assets;
 pub mod auth;
+mod batches;
 pub mod config;
 pub mod error;
 mod foods;

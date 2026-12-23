@@ -25,6 +25,24 @@ impl RecipeId {
     }
 }
 
+/// A batch's internal id: one cook of a recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BatchId(i64);
+
+impl BatchId {
+    /// Wraps a stored id.
+    #[must_use]
+    pub const fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    /// The stored id.
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
 /// A recipe's name: trimmed and not empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecipeName(String);
@@ -488,6 +506,24 @@ pub fn nutrition_of<'a>(
             protein_g: total.protein_g / servings,
             carbs_g: total.carbs_g / servings,
             fat_g: total.fat_g / servings,
+        },
+        unmatched,
+    }
+}
+
+/// The nutrition of a batch with these totals split into `portions`:
+/// `total` as given, and `per_serving` for one portion, the totals divided
+/// by `portions`.
+#[must_use]
+pub fn per_portion(total: NutrientTotals, unmatched: usize, portions: Servings) -> RecipeNutrition {
+    let portions = f64::from(portions.get());
+    RecipeNutrition {
+        total,
+        per_serving: NutrientTotals {
+            kcal: total.kcal / portions,
+            protein_g: total.protein_g / portions,
+            carbs_g: total.carbs_g / portions,
+            fat_g: total.fat_g / portions,
         },
         unmatched,
     }
@@ -981,6 +1017,26 @@ mod tests {
             let nutrition = nutrition_of(servings(count), [Some((&a, grams(50.0)))]);
             assert_totals(nutrition.total, [50.0, 1.0, 1.5, 2.0]);
             assert_totals(nutrition.per_serving, expected);
+        }
+    }
+
+    #[test]
+    fn per_portion_divides_the_totals_by_the_portions() {
+        let total = NutrientTotals {
+            kcal: 1200.0,
+            protein_g: 90.0,
+            carbs_g: 40.0,
+            fat_g: 20.0,
+        };
+        for (count, expected) in [
+            (1, [1200.0, 90.0, 40.0, 20.0]),
+            (4, [300.0, 22.5, 10.0, 5.0]),
+            (5, [240.0, 18.0, 8.0, 4.0]),
+        ] {
+            let nutrition = per_portion(total, 1, servings(count));
+            assert_eq!(nutrition.total, total);
+            assert_totals(nutrition.per_serving, expected);
+            assert_eq!(nutrition.unmatched, 1);
         }
     }
 
