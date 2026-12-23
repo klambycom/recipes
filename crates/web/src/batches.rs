@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use recipe_domain::recipe::{
-    NutrientTotals, Recipe, RecipeId, RecipeNutrition, Servings, nutrition, scale,
+    Recipe, RecipeId, RecipeNutrition, Servings, nutrition, per_portion, scale,
 };
 use serde::Deserialize;
 
@@ -104,22 +104,6 @@ fn portions_message(error: CountError) -> &'static str {
     match error {
         CountError::Empty => "Enter how many portions you split it into.",
         CountError::Invalid => COUNT_INVALID,
-    }
-}
-
-/// The nutrition of a batch: the totals as given, and per portion the
-/// totals divided by `portions`.
-fn per_portion(totals: NutrientTotals, unmatched: usize, portions: Servings) -> RecipeNutrition {
-    let divisor = f64::from(portions.get());
-    RecipeNutrition {
-        total: totals,
-        per_serving: NutrientTotals {
-            kcal: totals.kcal / divisor,
-            protein_g: totals.protein_g / divisor,
-            carbs_g: totals.carbs_g / divisor,
-            fat_g: totals.fat_g / divisor,
-        },
-        unmatched,
     }
 }
 
@@ -350,6 +334,7 @@ pub async fn preview(
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use recipe_domain::recipe::NutrientTotals;
 
     use super::*;
 
@@ -442,23 +427,6 @@ mod tests {
             carbs_g: 40.0,
             fat_g: 20.0,
         }
-    }
-
-    #[test]
-    fn per_portion_divides_the_totals_by_the_portions() {
-        let batch = per_portion(totals(1200.0, 90.0), 1, Servings::new(4).unwrap());
-
-        assert_eq!(batch.total, totals(1200.0, 90.0));
-        assert_eq!(
-            batch.per_serving,
-            NutrientTotals {
-                kcal: 300.0,
-                protein_g: 22.5,
-                carbs_g: 10.0,
-                fat_g: 5.0,
-            }
-        );
-        assert_eq!(batch.unmatched, 1);
     }
 
     fn figures(unmatched: usize, ingredients: usize) -> CookFigures {

@@ -8,7 +8,7 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 use recipe_domain::recipe::{
-    BatchId, NutrientTotals, RecipeId, RecipeNutrition, Servings, nutrition, scale,
+    BatchId, NutrientTotals, RecipeId, RecipeNutrition, Servings, nutrition, per_portion, scale,
 };
 use sqlx::SqlitePool;
 
@@ -228,13 +228,6 @@ impl BatchRow {
             carbs_g: self.carbs_g,
             fat_g: self.fat_g,
         };
-        let divisor = f64::from(portions.get());
-        let per_serving = NutrientTotals {
-            kcal: total.kcal / divisor,
-            protein_g: total.protein_g / divisor,
-            carbs_g: total.carbs_g / divisor,
-            fat_g: total.fat_g / divisor,
-        };
 
         Ok(Batch {
             id,
@@ -242,11 +235,7 @@ impl BatchRow {
             cooked_on,
             made_servings,
             portions,
-            nutrition: RecipeNutrition {
-                total,
-                per_serving,
-                unmatched,
-            },
+            nutrition: per_portion(total, unmatched, portions),
             ingredients,
             created_at,
         })
