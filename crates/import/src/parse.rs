@@ -486,6 +486,25 @@ mod tests {
     }
 
     #[test]
+    fn a_recipe_wins_over_an_item_list_in_the_same_array_or_graph() {
+        let list = r#"{"@type": "ItemList", "name": "Fler recept", "itemListElement": []}"#;
+        let recipe = r#"{"@type": "Recipe", "name": "Gryta"}"#;
+
+        for json in [
+            format!("[{list}, {recipe}]"),
+            format!("[{recipe}, {list}]"),
+            format!(r#"{{"@graph": [{list}, {recipe}]}}"#),
+            format!(r#"{{"@graph": [{recipe}, {list}]}}"#),
+        ] {
+            assert_eq!(
+                parse_recipe(&page(&[&json])).unwrap().name.as_deref(),
+                Some("Gryta"),
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
     fn a_recipe_with_an_item_list_as_instructions_is_a_recipe() {
         let html = page(&[r#"{
             "@type": "Recipe",
