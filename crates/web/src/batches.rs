@@ -219,7 +219,7 @@ impl CookPage {
         Self {
             id: recipe.id.get(),
             name: recipe.name.as_str().to_owned(),
-            query: requested.map_or_default(|servings| format!("?servings={}", servings.get())),
+            query: servings_query(requested),
             preview: CookPreview::new(recipe, &form.made, &form.portions),
             form,
             today: today.to_string(),
@@ -235,6 +235,11 @@ fn requested(query: Result<Query<ShowQuery>, QueryRejection>) -> Option<Servings
     query
         .ok()
         .and_then(|Query(query)| requested_servings(query.servings.as_deref()))
+}
+
+/// `?servings=N` for `requested`, or empty without one.
+fn servings_query(requested: Option<Servings>) -> String {
+    requested.map_or_default(|servings| format!("?servings={}", servings.get()))
 }
 
 async fn recipe(state: &AppState, id: &str) -> Result<Recipe, AppError> {
@@ -280,9 +285,10 @@ pub async fn form(
     Ok(Html(page.render()?))
 }
 
-/// `POST /recipes/{id}/cook`: records the batch and redirects to the
-/// recipe's Cooked section, or shows the form again with 422 and everything
-/// typed. A missing recipe is a 404, even for an invalid form.
+/// `POST /recipes/{id}/cook[?servings=N]`: records the batch and redirects
+/// to the recipe's Cooked section, keeping a valid `servings` like Cancel,
+/// or shows the form again with 422 and everything typed. A missing recipe
+/// is a 404, even for an invalid form.
 pub async fn cook(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -295,14 +301,19 @@ pub async fn cook(
         Ok(form) => form,
         Err(rejection) => return Ok(rejection.into_response()),
     };
+    let requested = requested(query);
     let today = today();
     match form.validate(today) {
         Ok((made, portions, cooked_on)) => {
             recipe_db::cook_recipe(&state.db, recipe.id, made, portions, cooked_on).await?;
-            Ok(Redirect::to(&format!("/recipes/{}#cooked", recipe.id.get())).into_response())
+            let query = servings_query(requested);
+            Ok(
+                Redirect::to(&format!("/recipes/{}{query}#cooked", recipe.id.get()))
+                    .into_response(),
+            )
         }
         Err(errors) => {
-            let page = CookPage::new(&recipe, requested(query), form, errors, today, layout);
+            let page = CookPage::new(&recipe, requested, form, errors, today, layout);
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
         }
     }

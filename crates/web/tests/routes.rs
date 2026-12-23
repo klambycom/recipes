@@ -10095,9 +10095,10 @@ async fn cooking_records_a_batch_and_redirects_to_the_cooked_section() {
     .await;
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
+    // The servings the form was opened with are kept, like on Cancel.
     assert_eq!(
         header(&response, &header::LOCATION),
-        format!("/recipes/{id}#cooked")
+        format!("/recipes/{id}?servings=3#cooked")
     );
     let batches = recipe_db::list_batches(&db, RecipeId::new(id))
         .await
@@ -10110,6 +10111,36 @@ async fn cooking_records_a_batch_and_redirects_to_the_cooked_section() {
     assert_eq!(batch.portions.get(), 6);
     assert_eq!(batch.nutrition.total.kcal, 600.0);
     assert_eq!(batch.nutrition.per_serving.kcal, 100.0);
+}
+
+#[tokio::test]
+async fn cooking_without_a_valid_servings_redirects_to_the_unscaled_recipe() {
+    let db = database().await;
+    let id = matched_recipe(&db).await;
+    let today = today().to_string();
+
+    for query in [
+        "",
+        "?servings=",
+        "?servings=0",
+        "?servings=abc",
+        "?servings=1000",
+        "?servings=3&servings=4",
+    ] {
+        let response = post_form(
+            app(&db),
+            &format!("/recipes/{id}/cook{query}"),
+            &[("made", "2"), ("portions", "2"), ("cooked_on", &today)],
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::SEE_OTHER, "{query}");
+        assert_eq!(
+            header(&response, &header::LOCATION),
+            format!("/recipes/{id}#cooked"),
+            "{query}"
+        );
+    }
 }
 
 #[tokio::test]
