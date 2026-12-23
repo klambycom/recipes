@@ -30,6 +30,8 @@ pub struct ImportedStep {
 pub enum ParseError {
     #[error("no recipe found")]
     NoRecipe,
+    #[error("the page lists recipes but has no recipe")]
+    RecipeList,
 }
 
 /// Reads the first schema.org `Recipe` in the page's JSON-LD scripts.
@@ -37,13 +39,18 @@ pub enum ParseError {
 ///
 /// # Errors
 ///
-/// [`ParseError::NoRecipe`] if no script holds a `Recipe`.
+/// [`ParseError::RecipeList`] if no script holds a `Recipe` but one holds an
+/// `ItemList`, and [`ParseError::NoRecipe`] if no script holds either.
 pub fn parse_recipe(html: &str) -> Result<ImportedRecipe, ParseError> {
-    json_ld_values(html)
-        .iter()
-        .find_map(find_recipe)
-        .map(recipe_from_json)
-        .ok_or(ParseError::NoRecipe)
+    let values = json_ld_values(html);
+    if let Some(recipe) = values.iter().find_map(find_recipe) {
+        return Ok(recipe_from_json(recipe));
+    }
+    if values.iter().any(has_item_list) {
+        Err(ParseError::RecipeList)
+    } else {
+        Err(ParseError::NoRecipe)
+    }
 }
 
 /// The contents of every `<script type="application/ld+json">` that is
@@ -66,6 +73,18 @@ fn find_recipe(value: &Value) -> Option<&Value> {
         Value::Object(_) if has_type(value, "Recipe") => Some(value),
         Value::Object(object) => object.get("@graph").and_then(find_recipe),
         _ => None,
+    }
+}
+
+/// Whether a JSON-LD value holds an `ItemList` in the same places as
+/// [`find_recipe`] looks: the value itself, an item of a top-level array, or
+/// an item of `@graph`.
+fn has_item_list(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(has_item_list),
+        Value::Object(_) if has_type(value, "ItemList") => true,
+        Value::Object(object) => object.get("@graph").is_some_and(has_item_list),
+        _ => false,
     }
 }
 
@@ -419,6 +438,103 @@ mod tests {
     }
 
     #[test]
+    fn a_page_shaped_like_a_recipe_category_page_is_a_recipe_list() {
+        let html = page(&[r#"[
+            {"@context": "https://schema.org", "@type": "Corporation", "name": "Exempelköket"},
+            {
+              "@context": "https://schema.org",
+              "@type": "ItemList",
+              "itemListElement": [
+                {"@type": "ListItem", "position": 1, "url": "https://example.com/recept/kottbullar"},
+                {"@type": "ListItem", "position": 2, "url": "https://example.com/recept/pannbiff"}
+              ]
+            },
+            {"@context": "https://schema.org", "@type": "Article", "headline": "Köttbullar"}
+        ]"#]);
+
+        assert_eq!(parse_recipe(&html), Err(ParseError::RecipeList));
+    }
+
+    #[test]
+    fn an_item_list_in_graph_is_a_recipe_list() {
+        let html = page(&[r#"{"@graph": [
+            {"@type": "WebSite", "name": "Exempelköket"},
+            {"@type": "ItemList", "itemListElement": []}
+        ]}"#]);
+
+        assert_eq!(parse_recipe(&html), Err(ParseError::RecipeList));
+    }
+
+    #[test]
+    fn an_item_list_with_several_types_is_a_recipe_list() {
+        let html = page(&[r#"{"@type": ["CollectionPage", "ItemList"], "itemListElement": []}"#]);
+
+        assert_eq!(parse_recipe(&html), Err(ParseError::RecipeList));
+    }
+
+    #[test]
+    fn a_recipe_wins_over_an_item_list_in_another_script() {
+        let list = r#"{"@type": "ItemList", "itemListElement": []}"#;
+        let recipe = r#"{"@type": "Recipe", "name": "Gryta"}"#;
+
+        for scripts in [[list, recipe], [recipe, list]] {
+            assert_eq!(
+                parse_recipe(&page(&scripts)).unwrap().name.as_deref(),
+                Some("Gryta")
+            );
+        }
+    }
+
+    #[test]
+    fn a_recipe_wins_over_an_item_list_in_the_same_array_or_graph() {
+        let list = r#"{"@type": "ItemList", "name": "Fler recept", "itemListElement": []}"#;
+        let recipe = r#"{"@type": "Recipe", "name": "Gryta"}"#;
+
+        for json in [
+            format!("[{list}, {recipe}]"),
+            format!("[{recipe}, {list}]"),
+            format!(r#"{{"@graph": [{list}, {recipe}]}}"#),
+            format!(r#"{{"@graph": [{recipe}, {list}]}}"#),
+        ] {
+            assert_eq!(
+                parse_recipe(&page(&[&json])).unwrap().name.as_deref(),
+                Some("Gryta"),
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recipe_with_an_item_list_as_instructions_is_a_recipe() {
+        let html = page(&[r#"{
+            "@type": "Recipe",
+            "name": "Gryta",
+            "recipeInstructions": {"@type": "ItemList", "itemListElement": ["Blanda."]}
+        }"#]);
+
+        let recipe = parse_recipe(&html).unwrap();
+
+        assert_eq!(recipe.name.as_deref(), Some("Gryta"));
+        assert_eq!(recipe.steps, vec![step(None, "Blanda.")]);
+    }
+
+    #[test]
+    fn a_page_with_only_a_breadcrumb_list_has_no_recipe() {
+        let html = page(&[r#"{"@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Recept"}
+        ]}"#]);
+
+        assert_eq!(parse_recipe(&html), Err(ParseError::NoRecipe));
+    }
+
+    #[test]
+    fn an_item_list_in_invalid_json_has_no_recipe() {
+        let html = page(&[r#"{"@type": "ItemList", "itemListElement": [ "#]);
+
+        assert_eq!(parse_recipe(&html), Err(ParseError::NoRecipe));
+    }
+
+    #[test]
     fn a_partial_recipe_is_filled_with_what_was_found() {
         let html = page(&[r#"{"@type": "Recipe", "description": "Bara en beskrivning."}"#]);
 
@@ -497,6 +613,37 @@ mod tests {
             json!(null),
         ] {
             assert_eq!(find_recipe(&value), None, "{value}");
+        }
+    }
+
+    // has_item_list
+
+    #[test]
+    fn finds_item_lists_where_recipes_are_looked_for() {
+        for value in [
+            json!({"@type": "ItemList", "itemListElement": []}),
+            json!({"@type": ["CollectionPage", "ItemList"]}),
+            json!([{"@type": "Person"}, {"@type": "ItemList"}]),
+            json!({"@graph": [{"@type": "WebSite"}, {"@type": "ItemList"}]}),
+            json!([{"@graph": [{"@type": "ItemList"}]}]),
+        ] {
+            assert!(has_item_list(&value), "{value}");
+        }
+    }
+
+    #[test]
+    fn finds_no_item_list_in_other_values() {
+        for value in [
+            json!({"@type": "BreadcrumbList", "itemListElement": []}),
+            json!({"@type": "itemlist"}),
+            json!({"@type": "Recipe", "recipeInstructions": {"@type": "ItemList"}}),
+            json!({"name": "Ingen typ", "itemListElement": []}),
+            json!({"@graph": []}),
+            json!([]),
+            json!("ItemList"),
+            json!(null),
+        ] {
+            assert!(!has_item_list(&value), "{value}");
         }
     }
 

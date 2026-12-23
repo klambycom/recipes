@@ -14,7 +14,7 @@ use recipe_db::{ImageInfo, ListedRecipe};
 use recipe_domain::recipe::{
     Ingredient, NutrientTotals, Recipe, RecipeId, RecipeNutrition, Servings, nutrition, scale,
 };
-use recipe_import::{FetchError, ImportedRecipe, Limits};
+use recipe_import::{FetchError, ImportedRecipe, Limits, ParseError};
 use serde::Deserialize;
 
 use crate::auth::Layout;
@@ -687,7 +687,7 @@ async fn import_recipe(url: &str, allowed: Arc<[IpAddr]>) -> Result<ImportedReci
     };
     recipe_import::parse_recipe(&html).map_err(|err| {
         tracing::warn!(url, error = %err, "recipe import failed");
-        "No recipe found on that page.".to_owned()
+        parse_message(&err)
     })
 }
 
@@ -703,6 +703,9 @@ fn fetch_message(error: &FetchError) -> String {
     match error {
         FetchError::InvalidUrl(_) => "Enter a valid http:// or https:// URL.".to_owned(),
         FetchError::Transport(_) => FETCH_FAILED.to_owned(),
+        FetchError::Status(403) => {
+            "The site blocks automatic import. Enter the recipe by hand instead.".to_owned()
+        }
         FetchError::Status(status) => {
             format!("The page couldn't be fetched: the site answered with status {status}.")
         }
@@ -710,6 +713,18 @@ fn fetch_message(error: &FetchError) -> String {
         FetchError::Blocked(_) => {
             "That address is on a private network and can't be imported from.".to_owned()
         }
+    }
+}
+
+/// The message for the user. [`ParseError`]'s own messages are for logs.
+fn parse_message(error: &ParseError) -> String {
+    match error {
+        ParseError::RecipeList => {
+            "That page lists several recipes. Open one of them and import its address.".to_owned()
+        }
+        ParseError::NoRecipe => "No recipe found on that page. Some sites add their recipes \
+                                 with JavaScript, which the import can't read."
+            .to_owned(),
     }
 }
 
@@ -725,6 +740,10 @@ mod tests {
                 "Enter a valid http:// or https:// URL.",
             ),
             (
+                FetchError::Status(403),
+                "The site blocks automatic import. Enter the recipe by hand instead.",
+            ),
+            (
                 FetchError::Status(404),
                 "The page couldn't be fetched: the site answered with status 404.",
             ),
@@ -738,6 +757,23 @@ mod tests {
             ),
         ] {
             assert_eq!(fetch_message(&error), expected, "{error}");
+        }
+    }
+
+    #[test]
+    fn each_parse_error_has_a_message_for_the_user() {
+        for (error, expected) in [
+            (
+                ParseError::RecipeList,
+                "That page lists several recipes. Open one of them and import its address.",
+            ),
+            (
+                ParseError::NoRecipe,
+                "No recipe found on that page. Some sites add their recipes with JavaScript, \
+                 which the import can't read.",
+            ),
+        ] {
+            assert_eq!(parse_message(&error), expected, "{error}");
         }
     }
 

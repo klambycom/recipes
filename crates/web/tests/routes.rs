@@ -6626,6 +6626,19 @@ const NO_RECIPE_PAGE: &str = r#"<html><head>
 <script type="application/ld+json">{"@type": "WebSite", "name": "Exempelköket"}</script>
 </head><body><p>Ingen recept här.</p></body></html>"#;
 
+/// A page shaped like a recipe site's category page: an `ItemList` of
+/// recipe links and no `Recipe`.
+const RECIPE_LIST_PAGE: &str = r#"<html><head>
+<script type="application/ld+json">[
+  {"@type": "Corporation", "name": "Exempelköket"},
+  {"@type": "ItemList", "itemListElement": [
+    {"@type": "ListItem", "position": 1, "url": "https://example.com/recept/kottbullar"},
+    {"@type": "ListItem", "position": 2, "url": "https://example.com/recept/pannkakor"}
+  ]},
+  {"@type": "Article", "headline": "Köttbullar"}
+]</script>
+</head><body><p>Många recept här.</p></body></html>"#;
+
 /// A recipe page named after the `User-Agent` the request came with.
 async fn user_agent_page(headers: HeaderMap) -> impl axum::response::IntoResponse {
     let user_agent = headers
@@ -6651,6 +6664,11 @@ async fn serve_pages() -> String {
         .route("/recipe", html(RECIPE_PAGE))
         .route("/no-yield", html(NO_YIELD_PAGE))
         .route("/no-recipe", html(NO_RECIPE_PAGE))
+        .route("/recipe-list", html(RECIPE_LIST_PAGE))
+        .route(
+            "/forbidden",
+            axum::routing::get(|| async { StatusCode::FORBIDDEN }),
+        )
         .route("/user-agent", axum::routing::get(user_agent_page));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -6889,7 +6907,19 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
             closed,
             "The page couldn't be fetched. Check the URL and try again.",
         ),
-        (format!("{base}/no-recipe"), "No recipe found on that page."),
+        (
+            format!("{base}/forbidden"),
+            "The site blocks automatic import. Enter the recipe by hand instead.",
+        ),
+        (
+            format!("{base}/no-recipe"),
+            "No recipe found on that page. Some sites add their recipes with JavaScript, \
+             which the import can't read.",
+        ),
+        (
+            format!("{base}/recipe-list"),
+            "That page lists several recipes. Open one of them and import its address.",
+        ),
         (
             "http://10.0.0.1/recipe".to_owned(),
             "That address is on a private network and can't be imported from.",
