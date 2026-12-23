@@ -1,7 +1,7 @@
 # 0017 – A batch stores its own nutrition totals, not the recipe's lines
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
+- **Date:** 2026-12-22
 
 ## Context
 

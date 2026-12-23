@@ -20,4 +20,4 @@ Decisions that are hard to reverse, constrain future work, or reject an alternat
 | 0014 | [Authentication through Authelia forward auth; recipes and foods are shared](0014-authelia-forward-auth-shared-data.md) | Accepted | 2026-12-20 |
 | 0015 | [CSRF protection with Fetch Metadata and Origin checks, no tokens](0015-csrf-fetch-metadata-no-tokens.md) | Accepted | 2026-12-20 |
 | 0016 | [Outbound fetches refuse non-public addresses, checked in the resolver](0016-outbound-fetches-refuse-non-public-addresses.md) | Accepted | 2026-12-20 |
-| 0017 | [A batch stores its own nutrition totals, not the recipe's lines](0017-batch-stores-its-own-nutrition-totals.md) | Accepted | 2026-12-23 |
+| 0017 | [A batch stores its own nutrition totals, not the recipe's lines](0017-batch-stores-its-own-nutrition-totals.md) | Accepted | 2026-12-22 |
