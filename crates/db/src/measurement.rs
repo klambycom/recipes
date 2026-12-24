@@ -158,6 +158,9 @@ pub async fn update_measurement(
 ) -> Result<(), Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let measurement_id = id.get();
+    // Check that the entry is the user's before checking the date, so an
+    // unknown id or another user's id always gives not found, never a
+    // duplicate date.
     let exists = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM measurement WHERE id = ? AND username = ?)
            AS "exists!: bool""#,
