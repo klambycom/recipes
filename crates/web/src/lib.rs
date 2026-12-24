@@ -7,6 +7,7 @@ mod assets;
 pub mod auth;
 mod batches;
 pub mod config;
+mod dates;
 pub mod error;
 mod foods;
 mod images;
