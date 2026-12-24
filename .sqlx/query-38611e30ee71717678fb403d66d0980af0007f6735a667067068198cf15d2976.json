@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, measured_on, weight_kg, waist_cm, created_at, updated_at\n         FROM measurement WHERE id = ? AND username = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "measurement",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "measured_on",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "measurement",
+            "name": "measured_on"
+          }
+        }
+      },
+      {
+        "name": "weight_kg",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "measurement",
+            "name": "weight_kg"
+          }
+        }
+      },
+      {
+        "name": "waist_cm",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "measurement",
+            "name": "waist_cm"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "measurement",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "measurement",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "38611e30ee71717678fb403d66d0980af0007f6735a667067068198cf15d2976"
+}

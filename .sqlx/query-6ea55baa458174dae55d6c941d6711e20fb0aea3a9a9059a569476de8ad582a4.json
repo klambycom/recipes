@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE measurement\n         SET measured_on = ?, weight_kg = ?, waist_cm = ?, updated_at = ?\n         WHERE id = ? AND username = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "6ea55baa458174dae55d6c941d6711e20fb0aea3a9a9059a569476de8ad582a4"
+}

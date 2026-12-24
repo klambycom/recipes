@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM measurement WHERE id = ? AND username = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c978a7e131e0513cdcdfca71241d620bfbdf0df10346979b2d7401e7ffa251f5"
+}
