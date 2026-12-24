@@ -133,6 +133,9 @@ pub fn router(state: AppState) -> Router {
             post(foods::delete_unit),
         )
         .route("/weight", get(weight::index).post(weight::log))
+        .route("/weight/{id}", post(weight::update))
+        .route("/weight/{id}/edit", get(weight::edit))
+        .route("/weight/{id}/delete", post(weight::delete))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),

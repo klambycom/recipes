@@ -1,20 +1,6 @@
 {% extends "base.html" %}
 
-{% macro field_error(id, message) %}
-{% if let Some(message) = message %}
-<small id="{{ id }}-error">{{ message }}</small>
-{% endif %}
-{% endmacro %}
-
-{#- A weight or waist field. Without either value, both point to the
-    message under them. #}
-{% macro value_field(id, label, value, error, missing) %}
-<div>
-  <label for="{{ id }}">{{ label }}</label>
-  <input id="{{ id }}" name="{{ id }}" type="text" inputmode="decimal" autocomplete="off" value="{{ value }}"{% if error.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-error"{% else if missing %} aria-invalid="true" aria-describedby="values-error"{% endif %}>
-  {% call field_error(id, error) %}{% endcall %}
-</div>
-{% endmacro %}
+{% import "weight/fields.html" as weight %}
 
 {#- A value in the history, with its change since the previous one. #}
 {% macro history_value(value) -%}
@@ -33,19 +19,7 @@
   <p class="form-errors" role="alert">The entry wasn't saved. Fix the fields marked below.</p>
   {% endif %}
   <form method="post" action="/weight" class="weight-form">
-    <label for="measured_on">Date</label>
-    <input id="measured_on" name="measured_on" type="date" max="{{ today }}" value="{{ form.measured_on }}" required{% if errors.measured_on.is_some() || errors.duplicate.is_some() %} aria-invalid="true" aria-describedby="measured_on-error"{% endif %}>
-    {% if let Some(duplicate) = errors.duplicate %}
-    <small id="measured_on-error">You already logged on {{ duplicate.date }}. <a href="/weight/{{ duplicate.id }}/edit">Edit that entry</a></small>
-    {% else %}
-    {% call field_error("measured_on", errors.measured_on) %}{% endcall %}
-    {% endif %}
-
-    <fieldset class="grid">
-      {% call value_field("weight", "Weight (kg)", form.weight, errors.weight, errors.missing.is_some()) %}{% endcall %}
-      {% call value_field("waist", "Waist (cm)", form.waist, errors.waist, errors.missing.is_some()) %}{% endcall %}
-    </fieldset>
-    {% call field_error("values", errors.missing) %}{% endcall %}
+    {% call weight::fields(form, errors, today) %}{% endcall %}
 
     <div class="form-actions">
       <button type="submit">Log</button>
@@ -64,6 +38,7 @@
         <th scope="col">Date</th>
         <th scope="col">Weight</th>
         <th scope="col">Waist</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -72,6 +47,12 @@
         <td><time datetime="{{ row.measured_on }}">{{ row.measured_on }}</time></td>
         <td>{% call history_value(row.weight) %}{% endcall %}</td>
         <td>{% call history_value(row.waist) %}{% endcall %}</td>
+        <td class="weight-actions">
+          <a href="/weight/{{ row.id }}/edit">Edit</a>
+          <form method="post" action="/weight/{{ row.id }}/delete">
+            <button type="submit" class="secondary outline">Delete</button>
+          </form>
+        </td>
       </tr>
       {% endfor %}
     </tbody>

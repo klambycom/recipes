@@ -1,10 +1,10 @@
 //! The weight page: logging the signed-in user's weight and waist
-//! measurement for a day, and their history with the change since the
-//! previous value.
+//! measurement for a day, their history with the change since the previous
+//! value, and editing and deleting an entry.
 
 use askama::Template;
-use axum::extract::State;
 use axum::extract::rejection::FormRejection;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Extension, Form};
@@ -16,6 +16,7 @@ use serde::Deserialize;
 use crate::auth::{CurrentUser, Layout};
 use crate::dates::{PastDateError, parse_past_date, today};
 use crate::error::AppError;
+use crate::recipes::parse_url_id;
 use crate::routes::AppState;
 
 /// Parses a weight or waist field. Accepts `,` or `.` as the decimal point
@@ -85,6 +86,7 @@ fn format_change(change: f64) -> String {
 /// A row of the history.
 #[derive(Debug, PartialEq)]
 struct HistoryRow {
+    id: i64,
     /// `YYYY-MM-DD`.
     measured_on: String,
     /// `None` when the entry has no weight: "–" is shown.
@@ -114,6 +116,7 @@ fn history(entries: &[StoredMeasurement]) -> Vec<HistoryRow> {
         .iter()
         .zip(changes(entries))
         .map(|(entry, change)| HistoryRow {
+            id: entry.id.get(),
             measured_on: entry.measured_on.to_string(),
             weight: HistoryValue::new(entry.measurement.weight_kg(), change.weight_kg, format_kg),
             waist: HistoryValue::new(entry.measurement.waist_cm(), change.waist_cm, format_cm),
@@ -153,7 +156,7 @@ fn waist_message(error: ValueError) -> String {
     }
 }
 
-/// The messages next to the log form's fields.
+/// The messages next to the fields of the log and edit forms.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct WeightErrors {
     measured_on: Option<&'static str>,
@@ -184,7 +187,7 @@ impl WeightErrors {
     }
 }
 
-/// The posted log form. A missing field is empty.
+/// The posted log or edit form. A missing field is empty.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct WeightForm {
@@ -194,6 +197,18 @@ pub struct WeightForm {
 }
 
 impl WeightForm {
+    /// The edit form for a stored entry: its date, and each value with one
+    /// decimal, or empty without it.
+    fn stored(entry: &StoredMeasurement) -> Self {
+        let value =
+            |value: Option<f64>| value.map_or_else(String::new, |value| format!("{value:.1}"));
+        Self {
+            measured_on: entry.measured_on.to_string(),
+            weight: value(entry.measurement.weight_kg()),
+            waist: value(entry.measurement.waist_cm()),
+        }
+    }
+
     /// The validated date and values, or a message for each invalid field.
     fn validate(&self, today: Date) -> Result<(Date, Measurement), WeightErrors> {
         // A value that isn't a number is passed as NaN, which the domain
@@ -303,6 +318,114 @@ pub async fn log(
     };
     let page = WeightPage::new(&state, &user, form, errors, today, layout).await?;
     Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+}
+
+/// Parses the id in a weight URL, see [`parse_url_id`].
+fn parse_id(id: &str) -> Result<MeasurementId, AppError> {
+    parse_url_id(id).map(MeasurementId::new)
+}
+
+#[derive(Template)]
+#[template(path = "weight/edit.html")]
+struct EditPage {
+    id: i64,
+    form: WeightForm,
+    /// Today, the latest date allowed.
+    today: String,
+    errors: WeightErrors,
+    invalid: bool,
+    layout: Layout,
+}
+
+impl EditPage {
+    fn new(
+        id: MeasurementId,
+        form: WeightForm,
+        errors: WeightErrors,
+        today: Date,
+        layout: Layout,
+    ) -> Self {
+        Self {
+            id: id.get(),
+            form,
+            today: today.to_string(),
+            invalid: errors != WeightErrors::default(),
+            errors,
+            layout,
+        }
+    }
+}
+
+/// `GET /weight/{id}/edit`: the edit form, with the entry's date and
+/// values. An unknown id, or another user's, is a 404.
+pub async fn edit(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    layout: Layout,
+) -> Result<Html<String>, AppError> {
+    let id = parse_id(&id)?;
+    let entry = recipe_db::get_measurement(&state.db, &user.username, id).await?;
+    let form = WeightForm::stored(&entry);
+    let page = EditPage::new(id, form, WeightErrors::default(), today(), layout);
+    Ok(Html(page.render()?))
+}
+
+/// `POST /weight/{id}`: saves the entry's date and values, removing an
+/// emptied value, and redirects to `/weight`. Shows the form again with
+/// 422 like [`log`], also for a date that another entry has. An unknown
+/// id, or another user's, is a 404.
+pub async fn update(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    layout: Layout,
+    form: Result<Form<WeightForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    let today = today();
+    let errors = match form.validate(today) {
+        Ok((measured_on, measurement)) => {
+            match recipe_db::update_measurement(
+                &state.db,
+                &user.username,
+                id,
+                measured_on,
+                &measurement,
+            )
+            .await
+            {
+                Ok(()) => return Ok(Redirect::to("/weight").into_response()),
+                Err(recipe_db::Error::DuplicateMeasurementDate { existing }) => {
+                    WeightErrors::duplicate(existing, measured_on)
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(errors) => {
+            // Only the user's own entry gets the form back.
+            recipe_db::get_measurement(&state.db, &user.username, id).await?;
+            errors
+        }
+    };
+    let page = EditPage::new(id, form, errors, today, layout);
+    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+}
+
+/// `POST /weight/{id}/delete`: deletes the entry and redirects to
+/// `/weight`. An unknown id, or another user's, is a 404.
+pub async fn delete(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+) -> Result<Redirect, AppError> {
+    let id = parse_id(&id)?;
+    recipe_db::delete_measurement(&state.db, &user.username, id).await?;
+    Ok(Redirect::to("/weight"))
 }
 
 #[cfg(test)]
@@ -434,6 +557,7 @@ mod tests {
             rows,
             [
                 HistoryRow {
+                    id: 21,
                     measured_on: "2026-12-21".to_owned(),
                     weight: Some(HistoryValue {
                         text: "81.6 kg".to_owned(),
@@ -442,6 +566,7 @@ mod tests {
                     waist: None,
                 },
                 HistoryRow {
+                    id: 20,
                     measured_on: "2026-12-20".to_owned(),
                     weight: Some(HistoryValue {
                         text: "82.0 kg".to_owned(),

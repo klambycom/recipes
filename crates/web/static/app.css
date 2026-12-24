@@ -1904,6 +1904,23 @@ article.weight-history table {
   margin-bottom: 0;
 }
 
+/* Edit and Delete at the end of each row, side by side. */
+td.weight-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+td.weight-actions form {
+  display: inline;
+  margin: 0 0 0 var(--pico-spacing);
+}
+
+td.weight-actions button {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+}
+
 .weight-change {
   font-size: 0.875rem;
   color: var(--pico-muted-color);
