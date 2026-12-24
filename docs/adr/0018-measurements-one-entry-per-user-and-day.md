@@ -11,7 +11,7 @@ The weight log lets each signed-in user record their body weight and waist measu
 
 We store body measurements in one `measurement` table (`crates/db/migrations/0009_measurement.sql`):
 
-- **One entry per user and day.** `measured_on` is a calendar date stored as `YYYY-MM-DD` (ADR 0004), with `UNIQUE (username, measured_on)`. Logging on a day that already has an entry is refused with the existing entry's id (`Error::DuplicateMeasurementDate` in `crates/db/src/measurement.rs`), so the user edits that entry instead. Nothing is merged or overwritten.
+- **One entry per user and day.** `measured_on` is a calendar date stored as `YYYY-MM-DD` (ADR 0004), with `UNIQUE (username, measured_on)`. Logging on a day that already has an entry is refused with the existing entry's id (`check_date` in `crates/db/src/measurement.rs` returns `Error::DuplicateMeasurementDate`), so the user edits that entry instead. Nothing is merged or overwritten.
 - **Weight and waist in one row.** `weight_kg` and `waist_cm` are each nullable, and a `CHECK` requires at least one. `Measurement::new` in `crates/domain/src/measurement.rs` enforces the same rule, rounds both to one decimal, and checks the ranges (20–400 kg, 30–300 cm).
 - **Keyed by username.** A `username TEXT NOT NULL` column holds `CurrentUser::username`. Every query in `crates/db/src/measurement.rs` filters on it, and another user's entry is reported as not found, the same as an unknown id.
 - **Hard delete.** Nothing references a measurement, so an entry is deleted outright.
