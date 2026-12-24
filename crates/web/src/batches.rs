@@ -8,9 +8,7 @@ use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use jiff::Timestamp;
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use recipe_db::Batch;
 use recipe_domain::recipe::{
     BatchId, Recipe, RecipeId, RecipeNutrition, Servings, nutrition, per_portion, scale,
@@ -18,6 +16,7 @@ use recipe_domain::recipe::{
 use serde::Deserialize;
 
 use crate::auth::Layout;
+use crate::dates::{PastDateError, parse_past_date, today};
 use crate::error::AppError;
 use crate::recipe_form::{format_grams, format_kcal};
 use crate::recipes::{
@@ -25,55 +24,14 @@ use crate::recipes::{
 };
 use crate::routes::AppState;
 
-/// Today in `Europe/Stockholm` (ADR 0004), never in the system zone.
-pub(crate) fn today() -> Date {
-    let zone =
-        TimeZone::get("Europe/Stockholm").expect("the bundled time-zone data has Europe/Stockholm");
-    Timestamp::now().to_zoned_datetime(zone).date()
-}
-
-/// Why a "Cooked on" date was refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CookedOnError {
-    Empty,
-    /// Not a date written `YYYY-MM-DD`.
-    Malformed,
-    /// After today: planned cooks belong to the weekly plan.
-    Future,
-}
-
-impl CookedOnError {
-    fn message(self) -> &'static str {
-        match self {
-            Self::Empty => "Enter the day you cooked it.",
-            Self::Malformed => "Enter a date such as 2026-12-24.",
-            Self::Future => "The date can't be in the future.",
-        }
+/// The message for a refused "Cooked on" date. A future date is refused
+/// because planned cooks belong to the weekly plan.
+const fn cooked_on_message(error: PastDateError) -> &'static str {
+    match error {
+        PastDateError::Empty => "Enter the day you cooked it.",
+        PastDateError::Malformed => "Enter a date such as 2026-12-24.",
+        PastDateError::Future => "The date can't be in the future.",
     }
-}
-
-/// Parses the "Cooked on" field: a date written `YYYY-MM-DD`, after
-/// trimming, and not after `today`.
-pub(crate) fn parse_cooked_on(input: &str, today: Date) -> Result<Date, CookedOnError> {
-    let input = input.trim();
-    if input.is_empty() {
-        return Err(CookedOnError::Empty);
-    }
-    // jiff also reads forms such as `20261224` or a date with a time, so the
-    // shape is checked first.
-    let shaped = input.len() == 10
-        && input.bytes().enumerate().all(|(index, byte)| match index {
-            4 | 7 => byte == b'-',
-            _ => byte.is_ascii_digit(),
-        });
-    if !shaped {
-        return Err(CookedOnError::Malformed);
-    }
-    let date: Date = input.parse().map_err(|_| CookedOnError::Malformed)?;
-    if date > today {
-        return Err(CookedOnError::Future);
-    }
-    Ok(date)
 }
 
 /// Why a "Made" or "Portions" value was refused.
@@ -178,13 +136,13 @@ impl CookForm {
         match (
             parse_count(&self.made),
             parse_count(&self.portions),
-            parse_cooked_on(&self.cooked_on, today),
+            parse_past_date(&self.cooked_on, today),
         ) {
             (Ok(made), Ok(portions), Ok(cooked_on)) => Ok((made, portions, cooked_on)),
             (made, portions, cooked_on) => Err(CookErrors {
                 made: made.err().map(made_message),
                 portions: portions.err().map(portions_message),
-                cooked_on: cooked_on.err().map(CookedOnError::message),
+                cooked_on: cooked_on.err().map(cooked_on_message),
             }),
         }
     }
@@ -385,75 +343,9 @@ pub async fn delete(
 
 #[cfg(test)]
 mod tests {
-    use jiff::civil::date;
     use recipe_domain::recipe::NutrientTotals;
 
     use super::*;
-
-    const TODAY: Date = date(2026, 12, 23);
-
-    #[test]
-    fn cooked_on_accepts_today_and_past_dates() {
-        for (input, expected) in [
-            ("2026-12-23", TODAY),
-            (" 2026-12-23 ", TODAY),
-            ("2026-12-22", date(2026, 12, 22)),
-            ("2024-02-29", date(2024, 2, 29)),
-        ] {
-            assert_eq!(parse_cooked_on(input, TODAY), Ok(expected), "{input:?}");
-        }
-    }
-
-    #[test]
-    fn cooked_on_refuses_future_dates() {
-        for input in ["2026-12-24", "2027-01-01"] {
-            assert_eq!(
-                parse_cooked_on(input, TODAY),
-                Err(CookedOnError::Future),
-                "{input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn cooked_on_refuses_an_empty_value() {
-        for input in ["", "  "] {
-            assert_eq!(
-                parse_cooked_on(input, TODAY),
-                Err(CookedOnError::Empty),
-                "{input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn cooked_on_refuses_anything_but_yyyy_mm_dd() {
-        for input in [
-            "23/12/2026",
-            "20261223",
-            "2026-12-23T12:00",
-            "2026-1-5",
-            "2026-02-30",
-            "2026-13-01",
-            "+2026-12-2",
-            "yesterday",
-        ] {
-            assert_eq!(
-                parse_cooked_on(input, TODAY),
-                Err(CookedOnError::Malformed),
-                "{input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn today_is_a_date_in_stockholm() {
-        let zone = TimeZone::get("Europe/Stockholm").unwrap();
-        let before = Timestamp::now().to_zoned_datetime(zone.clone()).date();
-        let today = today();
-        let after = Timestamp::now().to_zoned_datetime(zone).date();
-        assert!(before <= today && today <= after, "{today}");
-    }
 
     #[test]
     fn counts_are_whole_numbers_from_1_to_999() {

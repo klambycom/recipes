@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% import "weight/fields.html" as weight %}
+
+{#- A value in the history, with its change since the previous one. #}
+{% macro history_value(value) -%}
+{% if let Some(value) = value %}{{ value.text }}{% if let Some(change) = value.change %} <small class="weight-change">{{ change }}</small>{% endif %}{% else %}–{% endif %}
+{%- endmacro %}
+
+{% block title %}Weight – Recipe app{% endblock %}
+
+{% block nav_weight %} aria-current="page"{% endblock %}
+
+{% block content %}
+<h1>Weight</h1>
+
+<article class="weight-log">
+  {% if invalid %}
+  <p class="form-errors" role="alert">The entry wasn't saved. Fix the fields marked below.</p>
+  {% endif %}
+  <form method="post" action="/weight" class="weight-form">
+    {% call weight::fields(form, errors, today) %}{% endcall %}
+
+    <div class="form-actions">
+      <button type="submit">Log</button>
+    </div>
+  </form>
+</article>
+
+<article class="weight-history">
+  <h2>History</h2>
+  {% if rows.is_empty() %}
+  <p class="weight-empty">No entries yet.</p>
+  {% else %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Weight</th>
+        <th scope="col">Waist</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><time datetime="{{ row.measured_on }}">{{ row.measured_on }}</time></td>
+        <td>{% call history_value(row.weight) %}{% endcall %}</td>
+        <td>{% call history_value(row.waist) %}{% endcall %}</td>
+        <td class="weight-actions">
+          <a href="/weight/{{ row.id }}/edit">Edit</a>
+          <form method="post" action="/weight/{{ row.id }}/delete">
+            <button type="submit" class="secondary outline">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</article>
+{% endblock %}

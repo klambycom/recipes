@@ -7,6 +7,7 @@ mod assets;
 pub mod auth;
 mod batches;
 pub mod config;
+mod dates;
 pub mod error;
 mod foods;
 mod images;
@@ -15,6 +16,7 @@ mod ingredients;
 pub mod recipe_form;
 mod recipes;
 pub mod routes;
+mod weight;
 
 pub use routes::{AppState, router};
 

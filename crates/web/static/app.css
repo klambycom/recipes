@@ -1874,6 +1874,64 @@ ul.unit-chips li span {
   }
 }
 
+/* The weight page: the log form in a card, with weight and waist side by
+   side even on narrow phones, then the history as a table, each change
+   muted after its value. */
+.weight-form fieldset.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+/* Without either value, the message is under both. Pico only colors a
+   message right after an invalid field. */
+.weight-form small#values-error {
+  display: block;
+  margin: 0 0 var(--pico-spacing);
+  color: var(--pico-del-color);
+}
+
+.weight-form .form-actions {
+  margin-top: var(--pico-spacing);
+}
+
+article.weight-history h2 {
+  font-size: 1.25rem;
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+article.weight-history table {
+  --pico-background-color: transparent;
+  margin-bottom: 0;
+}
+
+/* Edit and Delete at the end of each row, side by side. */
+td.weight-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+td.weight-actions form {
+  display: inline;
+  margin: 0 0 0 var(--pico-spacing);
+}
+
+td.weight-actions button {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+}
+
+.weight-change {
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+  white-space: nowrap;
+}
+
+.weight-empty {
+  margin: 0;
+  color: var(--pico-muted-color);
+}
+
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
 .form-errors {
   color: var(--pico-del-color);

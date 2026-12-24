@@ -1,12 +1,13 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
 //! food snapshot, foods and their units, manual foods, food search, recipes,
-//! their images and their batches.
+//! their images and their batches, and users' body measurements.
 
 mod batch;
 mod food;
 mod image;
 mod livsmedelsverket;
 mod manual_food;
+mod measurement;
 mod recipe;
 mod unit;
 
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use recipe_domain::food::FoodId;
+use recipe_domain::measurement::MeasurementId;
 use recipe_domain::recipe::{BatchId, RecipeId};
 use recipe_domain::unit::{FoodUnitId, UnitName};
 use sqlx::migrate::{MigrateError, Migrator};
@@ -33,6 +35,10 @@ pub use livsmedelsverket::{
 };
 pub use manual_food::{
     create_manual_food, remove_manual_food, restore_manual_food, update_manual_food,
+};
+pub use measurement::{
+    InvalidMeasurement, StoredMeasurement, create_measurement, delete_measurement, get_measurement,
+    list_measurements, update_measurement,
 };
 pub use recipe::{
     InvalidRecipe, ListedRecipe, RecipeRef, StoredRecipe, archive_recipe, count_recipes_by_food,
@@ -144,6 +150,25 @@ pub enum Error {
         id: FoodUnitId,
         #[source]
         reason: InvalidFoodUnit,
+    },
+
+    /// The user has no measurement with the id: it doesn't exist, or
+    /// belongs to another user.
+    #[error("measurement {} not found", .0.get())]
+    MeasurementNotFound(MeasurementId),
+
+    /// The user already has a measurement on the day.
+    #[error("measurement {} is already on that date", existing.get())]
+    DuplicateMeasurementDate { existing: MeasurementId },
+
+    /// A stored measurement can't be read: its values fail the domain's
+    /// validation, or its date or a timestamp doesn't parse. This means a
+    /// corrupt database.
+    #[error("stored measurement {} is invalid", id.get())]
+    InvalidMeasurement {
+        id: MeasurementId,
+        #[source]
+        reason: InvalidMeasurement,
     },
 }
 
