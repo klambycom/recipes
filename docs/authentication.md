@@ -26,7 +26,7 @@ In forward mode, the app reads two headers, with Authelia's default names. The n
 
 | Header | Used as | When it is missing, empty or not UTF-8 |
 | --- | --- | --- |
-| `Remote-User` | The username. Future per-user data is keyed by it. | The request gets a 401 |
+| `Remote-User` | The username. Per-user data, such as weight and waist entries, is keyed by it. | The request gets a 401 |
 | `Remote-Name` | The display name in the footer | The username is shown instead |
 
 - Both values are trimmed, so a `Remote-User` that is only whitespace counts as empty.
@@ -84,7 +84,7 @@ Add the middleware to the app's ingress, for example with the annotation `traefi
 
 ## What users share
 
-Every signed-in user sees and changes the same data: all recipes, foods and food units are shared. There is no user table yet. Data that belongs to one user, such as a food log or weigh-ins, will be keyed by the `Remote-User` username when it is added. Renaming a user in Authelia would then detach their data.
+Every signed-in user sees and changes the same recipes, foods, food units and batches. Weight and waist entries belong to one user: they are keyed by the `Remote-User` username, and each user sees only their own ([ADR 0018](adr/0018-measurements-one-entry-per-user-and-day.md)). There is no user table. Renaming a user in Authelia detaches their entries: the new username starts with an empty history, and the old entries stay under the old one. Data added later that belongs to one user, such as a food log, is keyed the same way.
 
 ## Local testing
 

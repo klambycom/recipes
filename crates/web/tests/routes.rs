@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use recipe_db::SqlitePool;
 use recipe_domain::food::{FoodId, FoodSource};
+use recipe_domain::measurement::Measurement;
 use recipe_domain::recipe::{
     Description, Grams, IngredientDraft, RecipeDraft, RecipeId, RecipeName, Servings, SourceUrl,
     Step, Times,
@@ -259,6 +260,31 @@ async fn nav_links_to_foods_after_recipes() {
             r#"<a href="/foods"><svg class="nav-icon""#,
             "<span>Foods</span></a>",
         ],
+    );
+}
+
+#[tokio::test]
+async fn nav_links_to_weight_after_foods() {
+    let db = database().await;
+
+    let response = get(app(&db), "/").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            r#"<a href="/foods"><svg class="nav-icon""#,
+            r#"<a href="/weight"><svg class="nav-icon""#,
+            "<span>Weight</span></a>",
+        ],
+    );
+    // Only Log and Plan are still to come.
+    assert_eq!(
+        response
+            .body
+            .matches(r#"aria-disabled="true" title="Coming soon""#)
+            .count(),
+        2
     );
 }
 
@@ -10637,4 +10663,451 @@ async fn deleting_an_unknown_or_malformed_batch_returns_404_page() {
         .await
         .unwrap();
     assert_eq!(batches.len(), 1);
+}
+
+/// Stores a measurement for `username`, as the weight page would.
+async fn measure(
+    db: &SqlitePool,
+    username: &str,
+    measured_on: &str,
+    weight_kg: Option<f64>,
+    waist_cm: Option<f64>,
+) -> i64 {
+    let measurement = Measurement::new(weight_kg, waist_cm).unwrap();
+    recipe_db::create_measurement(db, username, measured_on.parse().unwrap(), &measurement)
+        .await
+        .unwrap()
+        .get()
+}
+
+/// The user's stored entries, newest first, as (date, weight, waist).
+async fn measurements(db: &SqlitePool, username: &str) -> Vec<(String, Option<f64>, Option<f64>)> {
+    recipe_db::list_measurements(db, username)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|stored| {
+            (
+                stored.measured_on.to_string(),
+                stored.measurement.weight_kg(),
+                stored.measurement.waist_cm(),
+            )
+        })
+        .collect()
+}
+
+async fn assert_no_measurements(db: &SqlitePool, username: &str) {
+    let measurements = measurements(db, username).await;
+    assert_eq!(measurements.len(), 0, "{measurements:?}");
+}
+
+/// The weight form's date field with `value`, and today as its `max`.
+fn measured_on_field(value: &str, invalid: bool) -> String {
+    let invalid = if invalid {
+        r#" aria-invalid="true" aria-describedby="measured_on-error""#
+    } else {
+        ""
+    };
+    format!(
+        r#"<input id="measured_on" name="measured_on" type="date" max="{}" value="{value}" required{invalid}>"#,
+        today()
+    )
+}
+
+/// A value field of the weight form. `described_by` is the id of the
+/// message it points to when it is marked invalid.
+fn measure_field(name: &str, value: &str, described_by: Option<&str>) -> String {
+    let invalid = described_by
+        .map_or_default(|id| format!(r#" aria-invalid="true" aria-describedby="{id}-error""#));
+    format!(
+        r#"<input id="{name}" name="{name}" type="text" inputmode="decimal" autocomplete="off" value="{value}"{invalid}>"#
+    )
+}
+
+const WEIGHT_FORM_INVALID: &str = r#"<p class="form-errors" role="alert">The entry wasn't saved. Fix the fields marked below.</p>"#;
+const NO_ENTRIES: &str = r#"<p class="weight-empty">No entries yet.</p>"#;
+
+/// A row of the weight history, with the cells of weight and waist.
+fn history_row(date: &str, weight: &str, waist: &str) -> String {
+    format!(
+        "<tr>\n        <td><time datetime=\"{date}\">{date}</time></td>\n        <td>{weight}</td>\n        <td>{waist}</td>\n      </tr>"
+    )
+}
+
+fn with_change(value: &str, change: &str) -> String {
+    format!(r#"{value} <small class="weight-change">{change}</small>"#)
+}
+
+#[tokio::test]
+async fn weight_page_has_the_form_with_today_and_no_entries() {
+    let db = database().await;
+
+    let response = get(app(&db), "/weight").await;
+
+    assert_current_section(&response, "/weight");
+    assert_contains(&response, "<title>Weight – Recipe app</title>");
+    assert_in_order(
+        &response,
+        &[
+            "<h1>Weight</h1>",
+            r#"<form method="post" action="/weight" class="weight-form">"#,
+            r#"<label for="measured_on">Date</label>"#,
+            &measured_on_field(&today().to_string(), false),
+            r#"<label for="weight">Weight (kg)</label>"#,
+            &measure_field("weight", "", None),
+            r#"<label for="waist">Waist (cm)</label>"#,
+            &measure_field("waist", "", None),
+            r#"<button type="submit">Log</button>"#,
+            "</form>",
+            "<h2>History</h2>",
+            NO_ENTRIES,
+        ],
+    );
+    assert_lacks(&response, WEIGHT_FORM_INVALID);
+    assert_lacks(&response, "<table>");
+    assert_lacks(&response, "<small id=");
+}
+
+#[tokio::test]
+async fn weight_history_lists_entries_newest_first_with_their_changes() {
+    let db = database().await;
+    measure(&db, "local", "2025-03-01", Some(82.3), Some(91.0)).await;
+    measure(&db, "local", "2025-03-04", Some(81.9), None).await;
+    measure(&db, "local", "2025-03-02", None, Some(91.5)).await;
+    measure(&db, "local", "2025-03-03", Some(82.3), Some(91.5)).await;
+
+    let response = get(app(&db), "/weight").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_lacks(&response, NO_ENTRIES);
+    assert_in_order(
+        &response,
+        &[
+            r#"<th scope="col">Date</th>"#,
+            r#"<th scope="col">Weight</th>"#,
+            r#"<th scope="col">Waist</th>"#,
+            &history_row("2025-03-04", &with_change("81.9 kg", "−0.4"), "–"),
+            &history_row(
+                "2025-03-03",
+                &with_change("82.3 kg", "±0.0"),
+                &with_change("91.5 cm", "±0.0"),
+            ),
+            &history_row("2025-03-02", "–", &with_change("91.5 cm", "+0.5")),
+            &history_row("2025-03-01", "82.3 kg", "91.0 cm"),
+        ],
+    );
+    // The edit and delete links come with the edit page.
+    assert_lacks(&response, "/edit");
+    assert_lacks(&response, "/delete");
+}
+
+#[tokio::test]
+async fn logging_stores_the_entry_and_redirects_to_the_weight_page() {
+    let db = database().await;
+    let today = today().to_string();
+
+    let response = post_form(
+        app(&db),
+        "/weight",
+        &[
+            ("measured_on", &today),
+            ("weight", " 82,46 "),
+            ("waist", ""),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&response, &header::LOCATION), "/weight");
+    assert_eq!(
+        measurements(&db, "local").await,
+        [(today.clone(), Some(82.5), None)]
+    );
+    let page = get(app(&db), "/weight").await;
+    assert_contains(&page, &history_row(&today, "82.5 kg", "–"));
+}
+
+#[tokio::test]
+async fn logging_only_a_waist_on_a_past_date_is_allowed() {
+    let db = database().await;
+
+    let response = post_form(
+        app(&db),
+        "/weight",
+        &[
+            ("measured_on", "2025-06-01"),
+            ("weight", ""),
+            ("waist", "91.5"),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        measurements(&db, "local").await,
+        [("2025-06-01".to_owned(), None, Some(91.5))]
+    );
+}
+
+#[tokio::test]
+async fn logging_invalid_fields_shows_the_page_again_with_a_message() {
+    let db = database().await;
+    measure(&db, "local", "2025-03-01", Some(82.0), None).await;
+    let today = today().to_string();
+    let tomorrow = self::today().tomorrow().unwrap().to_string();
+
+    for (measured_on, weight, waist, field, message) in [
+        ("", "82", "", "measured_on", "Enter the day you measured."),
+        (
+            "24/12/2026",
+            "82",
+            "",
+            "measured_on",
+            "Enter a date such as 2026-12-24.",
+        ),
+        (
+            tomorrow.as_str(),
+            "82",
+            "",
+            "measured_on",
+            "The date can't be in the future.",
+        ),
+        (&today, "abc", "", "weight", "Enter a number, such as 82.5."),
+        (&today, "inf", "", "weight", "Enter a number, such as 82.5."),
+        (
+            &today,
+            "19.94",
+            "",
+            "weight",
+            "Enter a weight from 20 to 400 kg.",
+        ),
+        (
+            &today,
+            "400.05",
+            "",
+            "weight",
+            "Enter a weight from 20 to 400 kg.",
+        ),
+        (&today, "", "9l", "waist", "Enter a number, such as 91.5."),
+        (
+            &today,
+            "",
+            "29,9",
+            "waist",
+            "Enter a waist measurement from 30 to 300 cm.",
+        ),
+        (
+            &today,
+            "",
+            "301",
+            "waist",
+            "Enter a waist measurement from 30 to 300 cm.",
+        ),
+        (
+            &today,
+            " ",
+            "",
+            "values",
+            "Enter a weight or a waist measurement.",
+        ),
+    ] {
+        let response = post_form(
+            app(&db),
+            "/weight",
+            &[
+                ("measured_on", measured_on),
+                ("weight", weight),
+                ("waist", waist),
+            ],
+        )
+        .await;
+
+        let case = format!("{measured_on:?} {weight:?} {waist:?}");
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{case}");
+        assert_current_section_of_invalid(&response);
+        assert_contains(&response, WEIGHT_FORM_INVALID);
+        // Everything typed is kept, the invalid field is marked, and the
+        // history is still shown.
+        let described_by = |name: &'static str| match field {
+            "values" => Some("values"),
+            _ => (field == name).then_some(name),
+        };
+        assert_in_order(
+            &response,
+            &[
+                &measured_on_field(measured_on, field == "measured_on"),
+                &measure_field("weight", weight, described_by("weight")),
+                &measure_field("waist", waist, described_by("waist")),
+                &history_row("2025-03-01", "82.0 kg", "–"),
+            ],
+        );
+        let message = message.replace('\'', "&#39;");
+        assert_contains(
+            &response,
+            &format!(r#"<small id="{field}-error">{message}</small>"#),
+        );
+        assert_eq!(response.body.matches("<small id=").count(), 1, "{case}");
+    }
+
+    assert_eq!(measurements(&db, "local").await.len(), 1);
+}
+
+/// Asserts that a 422 page is the full page with the Weight tab current.
+#[track_caller]
+fn assert_current_section_of_invalid(response: &TestResponse) {
+    assert_full_page(response);
+    assert_eq!(response.body.matches(CURRENT_PAGE).count(), 1);
+    assert_contains(response, &format!(r#"<a href="/weight" {CURRENT_PAGE}>"#));
+}
+
+#[tokio::test]
+async fn logging_a_bad_weight_never_saves_the_waist_alone() {
+    let db = database().await;
+    let today = today().to_string();
+
+    let response = post_form(
+        app(&db),
+        "/weight",
+        &[
+            ("measured_on", &today),
+            ("weight", "abc"),
+            ("waist", "91.5"),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_contains(
+        &response,
+        r#"<small id="weight-error">Enter a number, such as 82.5.</small>"#,
+    );
+    assert_contains(&response, &measure_field("waist", "91.5", None));
+    assert_no_measurements(&db, "local").await;
+}
+
+#[tokio::test]
+async fn logging_several_invalid_fields_shows_a_message_for_each() {
+    let db = database().await;
+
+    let response = post_form(
+        app(&db),
+        "/weight",
+        &[("measured_on", ""), ("weight", "500"), ("waist", "x")],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_in_order(
+        &response,
+        &[
+            r#"<small id="measured_on-error">Enter the day you measured.</small>"#,
+            r#"<small id="weight-error">Enter a weight from 20 to 400 kg.</small>"#,
+            r#"<small id="waist-error">Enter a number, such as 91.5.</small>"#,
+        ],
+    );
+    assert_lacks(&response, "values-error");
+}
+
+#[tokio::test]
+async fn logging_on_a_date_with_an_entry_links_to_it_and_changes_nothing() {
+    let db = database().await;
+    let id = measure(&db, "local", "2025-03-01", Some(82.0), None).await;
+
+    let response = post_form(
+        app(&db),
+        "/weight",
+        &[
+            ("measured_on", " 2025-03-01 "),
+            ("weight", ""),
+            ("waist", "91.5"),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_contains(&response, WEIGHT_FORM_INVALID);
+    assert_in_order(
+        &response,
+        &[
+            &measured_on_field(" 2025-03-01 ", true),
+            &format!(
+                r#"<small id="measured_on-error">You already logged on 2025-03-01. <a href="/weight/{id}/edit">Edit that entry</a></small>"#
+            ),
+            &measure_field("weight", "", None),
+            &measure_field("waist", "91.5", None),
+        ],
+    );
+    assert_eq!(response.body.matches("<small id=").count(), 1);
+    assert_eq!(
+        measurements(&db, "local").await,
+        [("2025-03-01".to_owned(), Some(82.0), None)]
+    );
+}
+
+#[tokio::test]
+async fn weight_post_that_isnt_a_form_returns_the_rejection_and_saves_nothing() {
+    let db = database().await;
+    let request = Request::post("/weight")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"weight":"82"}"#))
+        .unwrap();
+
+    let response = send(app(&db), request).await;
+
+    assert_eq!(response.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_no_measurements(&db, "local").await;
+}
+
+#[tokio::test]
+async fn weight_entries_belong_to_the_signed_in_user() {
+    let db = database().await;
+    let alice = [("Remote-User", "alice")];
+    let bob = [("Remote-User", "bob")];
+    measure(&db, "bob", "2025-03-01", Some(95.0), None).await;
+
+    // Another user's entry on the same date doesn't block alice.
+    let response = post_form_with(
+        forward_app(&db, None),
+        "/weight",
+        &alice,
+        &[
+            ("measured_on", "2025-03-01"),
+            ("weight", "60"),
+            ("waist", ""),
+        ],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+
+    let page = send(forward_app(&db, None), request_as("/weight", &alice)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_contains(&page, &history_row("2025-03-01", "60.0 kg", "–"));
+    assert_lacks(&page, "95.0 kg");
+
+    let page = send(forward_app(&db, None), request_as("/weight", &bob)).await;
+    assert_contains(&page, &history_row("2025-03-01", "95.0 kg", "–"));
+    assert_lacks(&page, "60.0 kg");
+
+    assert_eq!(
+        measurements(&db, "alice").await,
+        [("2025-03-01".to_owned(), Some(60.0), None)]
+    );
+    assert_no_measurements(&db, "local").await;
+}
+
+#[tokio::test]
+async fn weight_page_needs_a_user_in_forward_auth() {
+    let db = database().await;
+
+    let page = get(forward_app(&db, None), "/weight").await;
+    let log = post_form(
+        forward_app(&db, None),
+        "/weight",
+        &[("measured_on", "2025-03-01"), ("weight", "82")],
+    )
+    .await;
+
+    assert_unauthorized_message(&page);
+    assert_eq!(log.status, StatusCode::UNAUTHORIZED);
+    assert_no_measurements(&db, "").await;
 }

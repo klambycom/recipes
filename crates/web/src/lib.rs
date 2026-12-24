@@ -16,6 +16,7 @@ mod ingredients;
 pub mod recipe_form;
 mod recipes;
 pub mod routes;
+mod weight;
 
 pub use routes::{AppState, router};
 
