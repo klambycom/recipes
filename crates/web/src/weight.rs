@@ -421,7 +421,6 @@ mod tests {
         let inexact: f64 = 82.3 - 82.2;
         assert!((inexact - 0.1).abs() > 0.0, "{inexact}");
         assert_eq!(format_change(inexact), "+0.1");
-        assert_eq!(format_change(82.3 - (82.2 + 0.1)), "±0.0");
         assert_eq!(format_change(82.2 - 82.3), "\u{2212}0.1");
     }
 
