@@ -28,6 +28,34 @@ pub(crate) fn format_weight(grams: Grams) -> String {
     }
 }
 
+/// Minutes as "45 min", "1 h" or "1 h 15 min".
+#[must_use]
+pub(crate) fn format_minutes(minutes: u32) -> String {
+    let (hours, minutes) = (minutes / 60, minutes % 60);
+    match (hours, minutes) {
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+/// kcal as a whole number.
+#[must_use]
+pub(crate) fn format_kcal(kcal: f64) -> String {
+    format!("{kcal:.0}")
+}
+
+/// Grams with one decimal.
+#[must_use]
+pub(crate) fn format_grams(grams: f64) -> String {
+    format_one_decimal(grams)
+}
+
+/// A number with exactly one decimal: "82.0", "12.5".
+pub(crate) fn format_one_decimal(value: f64) -> String {
+    format!("{value:.1}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +94,35 @@ mod tests {
         assert_eq!(format_weight(grams(12.04)), "12");
         assert_eq!(format_weight(grams(12.96)), "13");
         assert_eq!(format_weight(grams(0.34)), "0.3");
+    }
+
+    #[test]
+    fn minutes_format_as_hours_and_minutes() {
+        for (minutes, expected) in [
+            (45, "45 min"),
+            (60, "1 h"),
+            (75, "1 h 15 min"),
+            (120, "2 h"),
+        ] {
+            assert_eq!(format_minutes(minutes), expected, "{minutes}");
+        }
+    }
+
+    #[test]
+    fn kcal_round_to_whole_numbers() {
+        assert_eq!(format_kcal(149.4), "149");
+        assert_eq!(format_kcal(149.6), "150");
+    }
+
+    #[test]
+    fn grams_round_to_one_decimal() {
+        assert_eq!(format_grams(7.44), "7.4");
+        assert_eq!(format_grams(7.46), "7.5");
+    }
+
+    #[test]
+    fn format_one_decimal_keeps_one_decimal() {
+        assert_eq!(format_one_decimal(82.0), "82.0");
+        assert_eq!(format_one_decimal(82.46), "82.5");
     }
 }

@@ -17,8 +17,7 @@ use crate::auth::Layout;
 use crate::error::AppError;
 use crate::foods::parse_food_id;
 use crate::ingredient_match::search_guess;
-use crate::numbers::{format_weight, parse_grams};
-use crate::recipe_form::{format_grams, format_kcal};
+use crate::numbers::{format_grams, format_kcal, format_weight, parse_grams};
 use crate::recipes::{Group, Nutrition, food_label, groups, parse_id};
 use crate::routes::AppState;
 
