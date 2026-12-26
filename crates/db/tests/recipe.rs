@@ -654,9 +654,12 @@ async fn same_source_skips_an_invalid_stored_url() {
     let pool = pool().await;
     let invalid = create_with_source(&pool, "Bullar", Some("https://koket.se/kladdkaka")).await;
     let valid = create_with_source(&pool, "Kladdkaka", Some("https://koket.se/kladdkaka")).await;
+    // Not a valid `SourceUrl` (only http and https are), but its comparison
+    // key would match, so it is only left out if it is skipped.
+    assert!(SourceUrl::new("ftp://koket.se/kladdkaka").is_err());
     execute(
         &pool,
-        "UPDATE recipe SET source_url = 'x' WHERE id = ?",
+        "UPDATE recipe SET source_url = 'ftp://koket.se/kladdkaka' WHERE id = ?",
         invalid,
     )
     .await;
