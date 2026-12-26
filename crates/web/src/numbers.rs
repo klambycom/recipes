@@ -21,7 +21,7 @@ pub(crate) fn parse_grams(text: &str) -> Option<Grams> {
 /// A weight with up to one decimal and no trailing `.0`: "500", "12.5".
 #[must_use]
 pub(crate) fn format_weight(grams: Grams) -> String {
-    let text = format!("{:.1}", grams.get());
+    let text = format_one_decimal(grams.get());
     match text.strip_suffix(".0") {
         Some(whole) => whole.to_owned(),
         None => text,

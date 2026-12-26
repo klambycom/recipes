@@ -62,12 +62,12 @@ fn changes(entries: &[StoredMeasurement]) -> Vec<Changes> {
 
 /// A weight with one decimal, such as "82.0 kg".
 fn format_kg(kg: f64) -> String {
-    format!("{kg:.1} kg")
+    format!("{} kg", format_one_decimal(kg))
 }
 
 /// A waist measurement with one decimal, such as "91.5 cm".
 fn format_cm(cm: f64) -> String {
-    format!("{cm:.1} cm")
+    format!("{} cm", format_one_decimal(cm))
 }
 
 /// A change with one decimal and its sign: "+0.3", "−0.4" with a real
@@ -76,9 +76,9 @@ fn format_cm(cm: f64) -> String {
 fn format_change(change: f64) -> String {
     let rounded = (change * 10.0).round() / 10.0;
     if rounded > 0.0 {
-        format!("+{rounded:.1}")
+        format!("+{}", format_one_decimal(rounded))
     } else if rounded < 0.0 {
-        format!("\u{2212}{:.1}", -rounded)
+        format!("\u{2212}{}", format_one_decimal(-rounded))
     } else {
         "±0.0".to_owned()
     }
