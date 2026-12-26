@@ -142,13 +142,12 @@ impl SourceUrl {
 
     /// A key for telling whether two source URLs point to the same page.
     ///
-    /// The scheme, any `user@` part, a leading `www.`, one
-    /// trailing `/` in the path and `utm_*` query parameters are dropped, and
-    /// the host is lowercased. The path keeps its case, and other query
-    /// parameters are kept in order. The fragment is dropped too, unless it
-    /// starts with `#/` or `#!`: some sites route through the fragment, so
-    /// such a fragment is kept as written. Works on loose URLs too, as plain
-    /// text.
+    /// The scheme, any `user@` part, a leading `www.`, one trailing `/` in the
+    /// path and `utm_*` query parameters are dropped, and the host is
+    /// lowercased. The path keeps its case, and other query parameters are
+    /// kept in order. The fragment is dropped too, unless it starts with `#/`
+    /// or `#!`: some sites route through the fragment, so such a fragment is
+    /// kept as written. Works on loose URLs too, as plain text.
     #[must_use]
     pub fn comparison_key(&self) -> String {
         let url = self.0.as_str();
@@ -832,6 +831,10 @@ mod tests {
         assert_eq!(
             key("https://www.site.se/app?utm_source=x&id=1#/recept/1"),
             "site.se/app?id=1#/recept/1"
+        );
+        assert_eq!(
+            key("https://site.se/#/r?utm_source=x"),
+            "site.se#/r?utm_source=x"
         );
         assert_ne!(
             key("https://site.se/#/recept/123"),
