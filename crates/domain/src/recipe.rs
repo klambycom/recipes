@@ -139,6 +139,45 @@ impl SourceUrl {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// A key for telling whether two source URLs point to the same page.
+    ///
+    /// The scheme, the fragment, any `user@` part, a leading `www.`, one
+    /// trailing `/` in the path and `utm_*` query parameters are dropped, and
+    /// the host is lowercased. The path keeps its case, and other query
+    /// parameters are kept in order. Works on loose URLs too, as plain text.
+    #[must_use]
+    pub fn comparison_key(&self) -> String {
+        let url = self.0.as_str();
+        let rest = url.find("://").map_or(url, |i| &url[i + 3..]);
+        let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+        let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
+
+        let authority = authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, host)| host)
+            .to_lowercase();
+        let authority = authority.strip_prefix("www.").unwrap_or(&authority);
+        let path = path.strip_suffix('/').unwrap_or(path);
+
+        let query = query
+            .split('&')
+            .filter(|param| !param.is_empty())
+            .filter(|param| {
+                let name = param.split_once('=').map_or(*param, |(name, _)| name);
+                !name.to_lowercase().starts_with("utm_")
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+
+        let mut key = format!("{authority}{path}");
+        if !query.is_empty() {
+            key.push('?');
+            key.push_str(&query);
+        }
+        key
+    }
 }
 
 /// One of the times in [`Times`].
@@ -705,6 +744,140 @@ mod tests {
                 Err(RecipeError::InvalidSourceUrl(trimmed.to_owned())),
                 "{url:?}"
             );
+        }
+    }
+
+    fn key(url: &str) -> String {
+        SourceUrl::new(url).unwrap().comparison_key()
+    }
+
+    #[test]
+    fn comparison_key_ignores_the_scheme() {
+        for url in [
+            "https://koket.se/x",
+            "http://koket.se/x",
+            "HtTpS://koket.se/x",
+        ] {
+            assert_eq!(key(url), "koket.se/x", "{url:?}");
+        }
+    }
+
+    #[test]
+    fn comparison_key_lowercases_the_host() {
+        assert_eq!(key("https://KOKET.Se/x"), "koket.se/x");
+        assert_eq!(key("https://Kökö.SE/x"), "kökö.se/x");
+    }
+
+    #[test]
+    fn comparison_key_drops_a_leading_www() {
+        assert_eq!(key("https://www.koket.se/x"), "koket.se/x");
+        assert_eq!(key("https://WWW.koket.se/x"), "koket.se/x");
+        assert_eq!(key("https://wwwkoket.se/x"), "wwwkoket.se/x");
+        assert_eq!(key("https://sub.www.koket.se/x"), "sub.www.koket.se/x");
+    }
+
+    #[test]
+    fn comparison_key_drops_the_user_part() {
+        assert_eq!(key("https://anna@koket.se/x"), "koket.se/x");
+        assert_eq!(key("https://anna:hemligt@www.koket.se/x"), "koket.se/x");
+    }
+
+    #[test]
+    fn comparison_key_keeps_the_port() {
+        assert_eq!(key("http://127.0.0.1:8080/recipe"), "127.0.0.1:8080/recipe");
+        assert_ne!(key("http://koket.se:8080/x"), key("http://koket.se/x"));
+    }
+
+    #[test]
+    fn comparison_key_keeps_the_case_of_the_path() {
+        assert_eq!(key("https://koket.se/Kladdkaka"), "koket.se/Kladdkaka");
+        assert_ne!(
+            key("https://koket.se/Kladdkaka"),
+            key("https://koket.se/kladdkaka")
+        );
+    }
+
+    #[test]
+    fn comparison_key_drops_one_trailing_slash() {
+        assert_eq!(key("https://koket.se/x/"), "koket.se/x");
+        assert_eq!(key("https://koket.se/"), "koket.se");
+        assert_eq!(key("https://koket.se"), "koket.se");
+        assert_eq!(key("https://koket.se/x//"), "koket.se/x/");
+        assert_eq!(key("https://koket.se/x/?id=1"), "koket.se/x?id=1");
+    }
+
+    #[test]
+    fn comparison_key_drops_the_fragment() {
+        assert_eq!(key("https://koket.se/x#steg"), "koket.se/x");
+        assert_eq!(key("https://koket.se/x?id=1#steg?a=b"), "koket.se/x?id=1");
+        assert_eq!(key("https://koket.se#top"), "koket.se");
+    }
+
+    #[test]
+    fn comparison_key_removes_utm_parameters_and_keeps_others_in_order() {
+        assert_eq!(
+            key("https://koket.se/x?b=2&utm_source=x&a=1&UTM_Medium=y&Utm_campaign"),
+            "koket.se/x?b=2&a=1"
+        );
+        assert_eq!(key("https://koket.se/x?utmost=1"), "koket.se/x?utmost=1");
+        assert_eq!(
+            key("https://koket.se/x?a=utm_source"),
+            "koket.se/x?a=utm_source"
+        );
+    }
+
+    #[test]
+    fn comparison_key_drops_an_empty_query() {
+        for url in [
+            "https://koket.se/x?",
+            "https://koket.se/x?utm_source=a&utm_medium=b",
+            "https://koket.se/x?&&",
+        ] {
+            assert_eq!(key(url), "koket.se/x", "{url:?}");
+        }
+    }
+
+    #[test]
+    fn comparison_key_drops_empty_parameters() {
+        assert_eq!(key("https://koket.se/x?a=1&&b=2&"), "koket.se/x?a=1&b=2");
+        assert_eq!(key("https://koket.se/x?&a=1"), "koket.se/x?a=1");
+    }
+
+    #[test]
+    fn comparison_key_handles_a_parameter_without_a_value() {
+        assert_eq!(key("https://koket.se/x?print"), "koket.se/x?print");
+        assert_eq!(key("https://koket.se/x?print&utm_x"), "koket.se/x?print");
+        assert_eq!(key("https://koket.se/x?a=1=2"), "koket.se/x?a=1=2");
+    }
+
+    #[test]
+    fn comparison_key_matches_variants_of_the_same_page() {
+        assert_eq!(
+            key("HTTPS://www.Koket.se/kladdkaka/?utm_source=x#steg"),
+            key("http://koket.se/kladdkaka")
+        );
+    }
+
+    #[test]
+    fn comparison_key_tells_different_ids_apart() {
+        assert_ne!(key("https://site.se/r?id=1"), key("https://site.se/r?id=2"));
+        assert_ne!(key("https://site.se/r?id=1"), key("https://site.se/r"));
+    }
+
+    #[test]
+    fn comparison_key_handles_loose_urls() {
+        for (url, expected) in [
+            ("https://", ""),
+            ("http://", ""),
+            ("https://inte en url", "inte en url"),
+            ("https://Inte En/Url", "inte en/Url"),
+            ("https://?utm_source=x", ""),
+            ("https:///", ""),
+            ("https://@", ""),
+            ("https://www.", ""),
+            ("https://koket.se?id=1", "koket.se?id=1"),
+        ] {
+            assert_eq!(key(url), expected, "{url:?}");
         }
     }
 
