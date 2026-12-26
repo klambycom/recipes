@@ -314,6 +314,25 @@ ul.recipe-list ul.recipe-facts {
   background: var(--pico-card-sectioning-background-color);
 }
 
+/* Shown on the form filled in by an import when recipes with the same
+   source URL exist, with the same look as the archived notice. */
+.duplicate-notice {
+  margin-bottom: var(--pico-spacing);
+  padding: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-sectioning-background-color);
+}
+
+.duplicate-notice p,
+.duplicate-notice ul {
+  margin-bottom: 0;
+}
+
+.duplicate-notice li {
+  margin-bottom: 0;
+}
+
 /* The recipe page. Phones: the name, description and facts, then the
    ingredients card, the steps and the nutrition card. Desktop (1024 px and
    up): the name spans both columns; below it the ingredients card on the
