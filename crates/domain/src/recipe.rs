@@ -142,15 +142,23 @@ impl SourceUrl {
 
     /// A key for telling whether two source URLs point to the same page.
     ///
-    /// The scheme, the fragment, any `user@` part, a leading `www.`, one
+    /// The scheme, any `user@` part, a leading `www.`, one
     /// trailing `/` in the path and `utm_*` query parameters are dropped, and
     /// the host is lowercased. The path keeps its case, and other query
-    /// parameters are kept in order. Works on loose URLs too, as plain text.
+    /// parameters are kept in order. The fragment is dropped too, unless it
+    /// starts with `#/` or `#!`: some sites route through the fragment, so
+    /// such a fragment is kept as written. Works on loose URLs too, as plain
+    /// text.
     #[must_use]
     pub fn comparison_key(&self) -> String {
         let url = self.0.as_str();
         let rest = url.find("://").map_or(url, |i| &url[i + 3..]);
-        let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+        let (rest, fragment) = rest.find('#').map_or((rest, ""), |i| rest.split_at(i));
+        let fragment = if fragment.starts_with("#/") || fragment.starts_with("#!") {
+            fragment
+        } else {
+            ""
+        };
         let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
 
@@ -176,6 +184,7 @@ impl SourceUrl {
             key.push('?');
             key.push_str(&query);
         }
+        key.push_str(fragment);
         key
     }
 }
@@ -811,6 +820,25 @@ mod tests {
         assert_eq!(key("https://koket.se/x#steg"), "koket.se/x");
         assert_eq!(key("https://koket.se/x?id=1#steg?a=b"), "koket.se/x?id=1");
         assert_eq!(key("https://koket.se#top"), "koket.se");
+    }
+
+    #[test]
+    fn comparison_key_keeps_a_routing_fragment_as_written() {
+        assert_eq!(key("https://site.se/#/recept/123"), "site.se#/recept/123");
+        assert_eq!(
+            key("https://site.se/#!/Recept/123/"),
+            "site.se#!/Recept/123/"
+        );
+        assert_eq!(
+            key("https://www.site.se/app?utm_source=x&id=1#/recept/1"),
+            "site.se/app?id=1#/recept/1"
+        );
+        assert_ne!(
+            key("https://site.se/#/recept/123"),
+            key("https://site.se/#/recept/456")
+        );
+        assert_ne!(key("https://site.se/#!123"), key("https://site.se/#!456"));
+        assert_ne!(key("https://site.se/#/recept/123"), key("https://site.se/"));
     }
 
     #[test]
