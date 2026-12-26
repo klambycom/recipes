@@ -12,6 +12,16 @@
 
 {% block content %}
 <h1>{{ title }}</h1>
+{% if !duplicates.is_empty() %}
+<div class="duplicate-notice" role="status">
+  <p>You've already imported this page:</p>
+  <ul>
+    {% for recipe in duplicates %}
+    <li><a href="/recipes/{{ recipe.id }}">{{ recipe.name }}</a>{% if recipe.archived %} (archived){% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
 {% if invalid %}
 <p class="form-errors" role="alert">The recipe wasn't saved. Fix the fields marked below.</p>
 {% endif %}

@@ -41,9 +41,10 @@ pub use measurement::{
     list_measurements, update_measurement,
 };
 pub use recipe::{
-    InvalidRecipe, ListedRecipe, RecipeRef, StoredRecipe, archive_recipe, count_recipes_by_food,
-    create_recipe, get_recipe, list_archived_recipes, list_recipes, list_recipes_using_food,
-    normalize_ingredient_text, restore_recipe, set_ingredient_food, update_recipe,
+    InvalidRecipe, ListedRecipe, RecipeRef, SameSourceRecipe, StoredRecipe, archive_recipe,
+    count_recipes_by_food, create_recipe, get_recipe, list_archived_recipes, list_recipes,
+    list_recipes_using_food, normalize_ingredient_text, recipes_with_source_url, restore_recipe,
+    set_ingredient_food, update_recipe,
 };
 pub use sqlx::SqlitePool;
 pub use unit::{

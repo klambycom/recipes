@@ -300,18 +300,37 @@ ul.recipe-list ul.recipe-facts {
   padding: calc(var(--pico-spacing) / 4) calc(var(--pico-spacing) / 2);
 }
 
-/* Shown above an archived recipe, with its Restore button beside the text,
-   or below it on narrow phones. */
-.archived-notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+/* The archived notice is shown above an archived recipe, and the duplicate
+   notice on the form filled in by an import when recipes with the same
+   source URL exist. They share this box and differ in layout. */
+.archived-notice,
+.duplicate-notice {
   margin-bottom: var(--pico-spacing);
   padding: calc(var(--pico-spacing) / 2) var(--pico-spacing);
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
   background: var(--pico-card-sectioning-background-color);
+}
+
+/* The archived notice has its Restore button beside the text, or below it
+   on narrow phones. The duplicate notice is a block with a list. */
+.archived-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+}
+
+.duplicate-notice p {
+  margin-bottom: calc(var(--pico-spacing) / 4);
+}
+
+.duplicate-notice ul {
+  margin-bottom: 0;
+}
+
+.duplicate-notice li {
+  margin-bottom: 0;
 }
 
 /* The recipe page. Phones: the name, description and facts, then the

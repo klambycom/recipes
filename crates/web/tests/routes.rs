@@ -6989,6 +6989,139 @@ async fn a_failed_import_shows_the_form_again_with_the_url_and_a_message() {
     assert_eq!(recipe_db::list_recipes(&db).await.unwrap().len(), 0);
 }
 
+/// Stores a recipe named `name` with the source URL `url` and returns its id.
+async fn create_with_source(db: &SqlitePool, name: &str, url: &str) -> i64 {
+    let mut draft = draft(name, 2);
+    draft.source_url = Some(SourceUrl::new(url).unwrap());
+    create(db, &draft).await
+}
+
+/// The source URL of the fixture recipe page, written differently but with
+/// the same comparison key.
+fn variant_of_recipe_url(base: &str) -> String {
+    let address = base.strip_prefix("http://").unwrap();
+    format!("HTTP://{address}/recipe/?utm_source=x#top")
+}
+
+#[tokio::test]
+async fn importing_a_page_already_imported_shows_a_notice_with_links() {
+    let db = database().await;
+    let base = serve_pages().await;
+    let id = create_with_source(&db, "Rödbetsgryta", &variant_of_recipe_url(&base)).await;
+
+    let response = post_form(
+        app(&db),
+        "/recipes/import",
+        &[("url", &format!("{base}/recipe"))],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            "<h1>New recipe</h1>",
+            r#"<div class="duplicate-notice" role="status">"#,
+            "<p>You've already imported this page:</p>",
+            &format!(r#"<li><a href="/recipes/{id}">Rödbetsgryta</a></li>"#),
+            r#"<form method="post" action="/recipes">"#,
+        ],
+    );
+    assert_lacks(&response, "(archived)");
+    assert_eq!(recipe_db::list_recipes(&db).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_duplicate_notice_marks_archived_recipes() {
+    let db = database().await;
+    let base = serve_pages().await;
+    let active = create_with_source(&db, "Rödbetsgryta", &variant_of_recipe_url(&base)).await;
+    let archived = create_with_source(&db, "Gammal gryta", &format!("{base}/recipe")).await;
+    recipe_db::archive_recipe(&db, RecipeId::new(archived))
+        .await
+        .unwrap();
+
+    let response = post_form(
+        app(&db),
+        "/recipes/import",
+        &[("url", &format!("{base}/recipe"))],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            r#"<div class="duplicate-notice" role="status">"#,
+            &format!(r#"<li><a href="/recipes/{archived}">Gammal gryta</a> (archived)</li>"#),
+            &format!(r#"<li><a href="/recipes/{active}">Rödbetsgryta</a></li>"#),
+        ],
+    );
+}
+
+#[tokio::test]
+async fn importing_a_new_page_shows_no_duplicate_notice() {
+    let db = database().await;
+    let base = serve_pages().await;
+    create_with_source(&db, "Annan gryta", &format!("{base}/no-yield")).await;
+    create(&db, &draft("Utan källa", 2)).await;
+
+    let response = post_form(
+        app(&db),
+        "/recipes/import",
+        &[("url", &format!("{base}/recipe"))],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<h1>New recipe</h1>");
+    assert_lacks(&response, "duplicate-notice");
+}
+
+#[tokio::test]
+async fn new_recipe_form_shows_no_duplicate_notice() {
+    let db = database().await;
+    let base = serve_pages().await;
+    create_with_source(&db, "Rödbetsgryta", &format!("{base}/recipe")).await;
+
+    let response = get(app(&db), "/recipes/new").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_contains(&response, "<h1>New recipe</h1>");
+    assert_lacks(&response, "duplicate-notice");
+}
+
+#[tokio::test]
+async fn a_failed_save_of_an_imported_url_shows_no_duplicate_notice() {
+    let db = database().await;
+    let base = serve_pages().await;
+    let url = format!("{base}/recipe");
+    create_with_source(&db, "Rödbetsgryta", &url).await;
+
+    let response = post_form(
+        app(&db),
+        "/recipes",
+        &[
+            ("name", ""),
+            ("description", ""),
+            ("servings", "4"),
+            ("source_url", &url),
+            ("prep_minutes", ""),
+            ("cook_minutes", ""),
+            ("total_minutes", ""),
+            ("ingredients", ""),
+            ("steps", ""),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_contains(&response, "wasn't saved");
+    assert_eq!(input_value(&response, "source_url"), url);
+    assert_lacks(&response, "duplicate-notice");
+    assert_eq!(recipe_db::list_recipes(&db).await.unwrap().len(), 1);
+}
+
 /// Adds a unit to a food and returns its id.
 async fn add_unit(db: &SqlitePool, food: FoodId, name: &str, grams: f64) -> i64 {
     recipe_db::add_food_unit(
