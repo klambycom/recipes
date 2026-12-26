@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use crate::auth::Layout;
 use crate::error::AppError;
-use crate::ingredient_match::{format_weight, parse_grams};
+use crate::numbers::{format_weight, parse_grams};
 use crate::recipe_form::{format_grams, format_kcal};
 use crate::recipes::parse_url_id;
 use crate::routes::AppState;

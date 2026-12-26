@@ -13,6 +13,7 @@ mod foods;
 mod images;
 pub mod ingredient_match;
 mod ingredients;
+mod numbers;
 pub mod recipe_form;
 mod recipes;
 pub mod routes;

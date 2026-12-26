@@ -22,7 +22,7 @@ use crate::auth::Layout;
 use crate::batches::CookedRow;
 use crate::error::{self, AppError};
 use crate::images::{image_url, thumbnail_url};
-use crate::ingredient_match::format_weight;
+use crate::numbers::format_weight;
 use crate::recipe_form::{
     FieldErrors, RecipeForm, form_from_import, format_grams, format_kcal, format_minutes,
     ingredients_text, steps_text,
