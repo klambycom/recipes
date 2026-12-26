@@ -475,6 +475,54 @@ pub async fn list_recipes_using_food(
     Ok(recipes)
 }
 
+/// A recipe with the same source URL as another, for warning about a
+/// duplicate import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SameSourceRecipe {
+    /// The recipe's internal id.
+    pub id: RecipeId,
+    /// The recipe's name.
+    pub name: String,
+    /// Whether the recipe is archived.
+    pub archived: bool,
+}
+
+/// Lists the recipes, archived or not, whose source URL has the same
+/// [`SourceUrl::comparison_key`] as `url`, sorted by name without case, then
+/// by id, as [`list_recipes`] sorts. A stored source URL that isn't a valid
+/// [`SourceUrl`] is skipped.
+///
+/// # Errors
+///
+/// Returns [`Error::Query`] if the query fails.
+pub async fn recipes_with_source_url(
+    pool: &SqlitePool,
+    url: &SourceUrl,
+) -> Result<Vec<SameSourceRecipe>, Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id, name, source_url AS "source_url!", archived_at
+           FROM recipe
+           WHERE source_url IS NOT NULL"#
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let key = url.comparison_key();
+    let mut recipes: Vec<SameSourceRecipe> = rows
+        .into_iter()
+        .filter(|row| {
+            SourceUrl::new(&row.source_url).is_ok_and(|stored| stored.comparison_key() == key)
+        })
+        .map(|row| SameSourceRecipe {
+            id: RecipeId::new(row.id),
+            name: row.name,
+            archived: row.archived_at.is_some(),
+        })
+        .collect();
+    recipes.sort_by_cached_key(|recipe| (recipe.name.to_lowercase(), recipe.id.get()));
+    Ok(recipes)
+}
+
 /// Replaces a recipe's fields and its whole ingredient and step lists, and
 /// sets `updated_at`. An archived recipe can be updated and stays archived.
 ///

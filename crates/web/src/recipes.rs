@@ -10,9 +10,10 @@ use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use recipe_db::{ImageInfo, ListedRecipe};
+use recipe_db::{ImageInfo, ListedRecipe, SameSourceRecipe};
 use recipe_domain::recipe::{
-    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeNutrition, Servings, nutrition, scale,
+    Ingredient, NutrientTotals, Recipe, RecipeId, RecipeNutrition, Servings, SourceUrl, nutrition,
+    scale,
 };
 use recipe_import::{FetchError, ImportedRecipe, Limits, ParseError};
 use serde::Deserialize;
@@ -492,7 +493,27 @@ struct FormPage {
     form: RecipeForm,
     errors: FieldErrors,
     invalid: bool,
+    /// The recipes with the same source URL as an import, shown in a notice.
+    /// Empty except on the form filled in by an import.
+    duplicates: Vec<DuplicateLink>,
     layout: Layout,
+}
+
+/// A link to a recipe with the same source URL as an import.
+struct DuplicateLink {
+    id: i64,
+    name: String,
+    archived: bool,
+}
+
+impl From<SameSourceRecipe> for DuplicateLink {
+    fn from(recipe: SameSourceRecipe) -> Self {
+        Self {
+            id: recipe.id.get(),
+            name: recipe.name,
+            archived: recipe.archived,
+        }
+    }
 }
 
 impl FormPage {
@@ -504,6 +525,7 @@ impl FormPage {
             form,
             invalid: errors != FieldErrors::default(),
             errors,
+            duplicates: Vec::new(),
             layout,
         }
     }
@@ -517,6 +539,7 @@ impl FormPage {
             form,
             invalid: errors != FieldErrors::default(),
             errors,
+            duplicates: Vec::new(),
             layout,
         }
     }
@@ -646,7 +669,8 @@ pub async fn import_form(layout: Layout) -> Result<Html<String>, AppError> {
 }
 
 /// `POST /recipes/import`: fetches the page and shows the new recipe form
-/// filled in from it, without saving. A failure shows the import form again
+/// filled in from it, without saving, with a notice listing the recipes that
+/// already have the same source URL. A failure shows the import form again
 /// with 422, the entered URL and a message.
 pub async fn import(
     State(state): State<AppState>,
@@ -656,11 +680,22 @@ pub async fn import(
     let url = form.url.trim();
     match import_recipe(url, Arc::clone(&state.import_allowed)).await {
         Ok(recipe) => {
-            let page = FormPage::new_recipe(
-                form_from_import(&recipe, url),
-                FieldErrors::default(),
-                layout,
-            );
+            let duplicates = match SourceUrl::new(url) {
+                Ok(source_url) => recipe_db::recipes_with_source_url(&state.db, &source_url)
+                    .await?
+                    .into_iter()
+                    .map(DuplicateLink::from)
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
+            let page = FormPage {
+                duplicates,
+                ..FormPage::new_recipe(
+                    form_from_import(&recipe, url),
+                    FieldErrors::default(),
+                    layout,
+                )
+            };
             Ok(Html(page.render()?).into_response())
         }
         Err(message) => {
