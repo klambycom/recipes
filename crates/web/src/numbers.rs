@@ -65,6 +65,19 @@ mod tests {
     }
 
     #[test]
+    fn parse_decimal_accepts_0_and_either_decimal_point() {
+        assert_eq!(parse_decimal("0"), Some(0.0));
+        assert_eq!(parse_decimal("12,5"), Some(12.5));
+        assert_eq!(parse_decimal("12.5"), Some(12.5));
+        assert_eq!(parse_decimal("  7 "), Some(7.0));
+        assert_eq!(parse_decimal(""), None);
+        assert_eq!(parse_decimal("   "), None);
+        assert_eq!(parse_decimal("abc"), None);
+        assert_eq!(parse_decimal("12 g"), None);
+        assert_eq!(parse_decimal("1,2,3"), None);
+    }
+
+    #[test]
     fn parse_decimal_parses_inf_and_nan() {
         assert_eq!(parse_decimal("inf"), Some(f64::INFINITY));
         assert!(parse_decimal("NaN").is_some_and(f64::is_nan));

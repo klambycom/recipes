@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use crate::auth::Layout;
 use crate::error::AppError;
-use crate::numbers::{format_grams, format_kcal, format_weight, parse_grams};
+use crate::numbers::{format_grams, format_kcal, format_weight, parse_decimal, parse_grams};
 use crate::recipes::parse_url_id;
 use crate::routes::AppState;
 
@@ -1007,21 +1007,15 @@ const fn macro_message(error: ManualFoodValueError) -> &'static str {
     }
 }
 
-/// Parses a value per 100 g of the food form. Accepts `,` or `.` as the
-/// decimal point, surrounding spaces and 0, unlike [`parse_grams`]. Gives
-/// `None` for text that isn't a number. `inf` and `NaN` parse, and
-/// [`ManualFood::new`] rejects them as not finite. The range is checked by
-/// [`ManualFood::new`] too.
-fn parse_value(text: &str) -> Option<f64> {
-    text.trim().replacen(',', ".", 1).parse().ok()
-}
-
 /// Validates the name and values, or gives the typed values with a message
 /// for each invalid field.
 fn validate_food(form: &FoodForm) -> Result<ManualFood, Box<FoodFields>> {
-    // A value that isn't a number is passed as NaN, which the domain rejects
-    // as not finite, so it gets the same message and leaves out the sum.
-    let value = |text: &str| parse_value(text).unwrap_or(f64::NAN);
+    // Each value per 100 g accepts 0, unlike `parse_grams`. `inf` and `NaN`
+    // parse, and `ManualFood::new` rejects them as not finite and checks the
+    // range. A value that isn't a number is passed as NaN, which the domain
+    // rejects as not finite, so it gets the same message and leaves out the
+    // sum.
+    let value = |text: &str| parse_decimal(text).unwrap_or(f64::NAN);
     ManualFood::new(
         &form.name,
         value(&form.kcal),
@@ -1206,19 +1200,6 @@ pub async fn restore(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parse_value_accepts_0_and_either_decimal_point() {
-        assert_eq!(parse_value("0"), Some(0.0));
-        assert_eq!(parse_value("12,5"), Some(12.5));
-        assert_eq!(parse_value("12.5"), Some(12.5));
-        assert_eq!(parse_value("  7 "), Some(7.0));
-        assert_eq!(parse_value(""), None);
-        assert_eq!(parse_value("   "), None);
-        assert_eq!(parse_value("abc"), None);
-        assert_eq!(parse_value("12 g"), None);
-        assert_eq!(parse_value("1,2,3"), None);
-    }
 
     #[test]
     fn foods_text_separates_thousands_with_commas() {
