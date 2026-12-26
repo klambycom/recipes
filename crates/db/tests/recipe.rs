@@ -6,10 +6,10 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use recipe_db::{
-    Error, ImageInfo, InvalidFood, InvalidRecipe, ListedRecipe, RecipeRef, SqlitePool,
-    StoredRecipe, archive_recipe, count_recipes_by_food, create_recipe, get_recipe,
+    Error, ImageInfo, InvalidFood, InvalidRecipe, ListedRecipe, RecipeRef, SameSourceRecipe,
+    SqlitePool, StoredRecipe, archive_recipe, count_recipes_by_food, create_recipe, get_recipe,
     list_archived_recipes, list_recipes, list_recipes_using_food, normalize_ingredient_text,
-    restore_recipe, set_ingredient_food, set_recipe_image, update_recipe,
+    recipes_with_source_url, restore_recipe, set_ingredient_food, set_recipe_image, update_recipe,
 };
 use recipe_domain::food::{Food, FoodId, FoodSource, Nutrients};
 use recipe_domain::recipe::{
@@ -579,6 +579,114 @@ async fn same_source_url_twice_is_allowed() {
 
     assert_ne!(first, second);
     assert_eq!(listed(&pool).await.len(), 2);
+}
+
+/// Stores a recipe with the name and source URL and returns its id.
+async fn create_with_source(pool: &SqlitePool, name: &str, url: Option<&str>) -> RecipeId {
+    let draft = RecipeDraft {
+        source_url: url.map(|url| SourceUrl::new(url).unwrap()),
+        ..draft(name, Vec::new(), Vec::new())
+    };
+    create_recipe(pool, &draft).await.unwrap()
+}
+
+async fn same_source(pool: &SqlitePool, url: &str) -> Vec<SameSourceRecipe> {
+    recipes_with_source_url(pool, &SourceUrl::new(url).unwrap())
+        .await
+        .unwrap()
+}
+
+fn same(id: RecipeId, name: &str, archived: bool) -> SameSourceRecipe {
+    SameSourceRecipe {
+        id,
+        name: name.to_owned(),
+        archived,
+    }
+}
+
+#[sqlx::test]
+async fn same_source_matches_a_url_variant() {
+    let pool = pool().await;
+    let id = create_with_source(
+        &pool,
+        "Kladdkaka",
+        Some("HTTPS://www.Koket.se/kladdkaka/?utm_source=x#steg"),
+    )
+    .await;
+    create_with_source(&pool, "Bullar", Some("https://koket.se/bullar")).await;
+
+    assert_eq!(
+        same_source(&pool, "http://koket.se/kladdkaka").await,
+        [same(id, "Kladdkaka", false)]
+    );
+}
+
+#[sqlx::test]
+async fn same_source_includes_archived_recipes() {
+    let pool = pool().await;
+    let id = create_with_source(&pool, "Kladdkaka", Some("https://koket.se/kladdkaka")).await;
+    archive_recipe(&pool, id).await.unwrap();
+
+    assert_eq!(
+        same_source(&pool, "https://koket.se/kladdkaka").await,
+        [same(id, "Kladdkaka", true)]
+    );
+}
+
+#[sqlx::test]
+async fn same_source_is_empty_without_a_match() {
+    let pool = pool().await;
+    create_with_source(&pool, "Recept 1", Some("https://site.se/r?id=1")).await;
+
+    assert_eq!(same_source(&pool, "https://site.se/r?id=2").await, []);
+}
+
+#[sqlx::test]
+async fn same_source_ignores_recipes_without_a_source_url() {
+    let pool = pool().await;
+    create_with_source(&pool, "Kladdkaka", None).await;
+
+    assert_eq!(same_source(&pool, "https://koket.se/kladdkaka").await, []);
+}
+
+#[sqlx::test]
+async fn same_source_skips_an_invalid_stored_url() {
+    let pool = pool().await;
+    let invalid = create_with_source(&pool, "Bullar", Some("https://koket.se/kladdkaka")).await;
+    let valid = create_with_source(&pool, "Kladdkaka", Some("https://koket.se/kladdkaka")).await;
+    execute(
+        &pool,
+        "UPDATE recipe SET source_url = 'x' WHERE id = ?",
+        invalid,
+    )
+    .await;
+
+    assert_eq!(
+        same_source(&pool, "https://koket.se/kladdkaka").await,
+        [same(valid, "Kladdkaka", false)]
+    );
+}
+
+#[sqlx::test]
+async fn same_source_sorts_by_name_without_case_then_by_id() {
+    let pool = pool().await;
+    let url = "https://koket.se/kladdkaka";
+    let mut ids = Vec::new();
+    for name in ["ärtsoppa", "Ärtsoppa", "äppelkaka", "Bullar", "ärtsoppa"] {
+        ids.push(create_with_source(&pool, name, Some(url)).await);
+    }
+    archive_recipe(&pool, ids[1]).await.unwrap();
+
+    assert_eq!(
+        same_source(&pool, url).await,
+        [
+            same(ids[3], "Bullar", false),
+            same(ids[2], "äppelkaka", false),
+            same(ids[0], "ärtsoppa", false),
+            same(ids[1], "Ärtsoppa", true),
+            same(ids[4], "ärtsoppa", false),
+        ]
+    );
 }
 
 #[sqlx::test]
