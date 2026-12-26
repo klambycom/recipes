@@ -16,19 +16,20 @@ use serde::Deserialize;
 use crate::auth::{CurrentUser, Layout};
 use crate::dates::{PastDateError, parse_past_date, today};
 use crate::error::AppError;
+use crate::numbers::{format_one_decimal, parse_decimal};
 use crate::recipes::parse_url_id;
 use crate::routes::AppState;
 
-/// Parses a weight or waist field. Accepts `,` or `.` as the decimal point
-/// and surrounding spaces. Gives `None` when the field is empty, and an
-/// error for text that isn't a number. `inf` and `NaN` parse, and
-/// [`Measurement::new`] rejects them as not finite.
+/// Parses a weight or waist field with [`parse_decimal`], so `,` or `.` is
+/// the decimal point and surrounding spaces are allowed. Gives `None` when
+/// the field is empty or only spaces, and an error for text that isn't a
+/// number. `inf` and `NaN` parse, and [`Measurement::new`] rejects them as
+/// not finite.
 fn parse_measure(text: &str) -> Result<Option<f64>, ()> {
-    let text = text.trim();
-    if text.is_empty() {
+    if text.trim().is_empty() {
         return Ok(None);
     }
-    text.replacen(',', ".", 1).parse().map(Some).map_err(|_| ())
+    parse_decimal(text).map(Some).ok_or(())
 }
 
 /// The change of each value since the previous, older, entry that has it.
@@ -61,12 +62,12 @@ fn changes(entries: &[StoredMeasurement]) -> Vec<Changes> {
 
 /// A weight with one decimal, such as "82.0 kg".
 fn format_kg(kg: f64) -> String {
-    format!("{kg:.1} kg")
+    format!("{} kg", format_one_decimal(kg))
 }
 
 /// A waist measurement with one decimal, such as "91.5 cm".
 fn format_cm(cm: f64) -> String {
-    format!("{cm:.1} cm")
+    format!("{} cm", format_one_decimal(cm))
 }
 
 /// A change with one decimal and its sign: "+0.3", "−0.4" with a real
@@ -75,9 +76,9 @@ fn format_cm(cm: f64) -> String {
 fn format_change(change: f64) -> String {
     let rounded = (change * 10.0).round() / 10.0;
     if rounded > 0.0 {
-        format!("+{rounded:.1}")
+        format!("+{}", format_one_decimal(rounded))
     } else if rounded < 0.0 {
-        format!("\u{2212}{:.1}", -rounded)
+        format!("\u{2212}{}", format_one_decimal(-rounded))
     } else {
         "±0.0".to_owned()
     }
@@ -200,8 +201,7 @@ impl WeightForm {
     /// The edit form for a stored entry: its date, and each value with one
     /// decimal, or empty without it.
     fn stored(entry: &StoredMeasurement) -> Self {
-        let value =
-            |value: Option<f64>| value.map_or_else(String::new, |value| format!("{value:.1}"));
+        let value = |value: Option<f64>| value.map_or_else(String::new, format_one_decimal);
         Self {
             measured_on: entry.measured_on.to_string(),
             weight: value(entry.measurement.weight_kg()),

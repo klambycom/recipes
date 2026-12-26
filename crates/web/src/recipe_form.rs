@@ -348,29 +348,6 @@ fn parse_minutes(text: &str, field: TimeField) -> Result<Option<u32>, RecipeErro
     }
 }
 
-/// Minutes as "45 min", "1 h" or "1 h 15 min".
-#[must_use]
-pub fn format_minutes(minutes: u32) -> String {
-    let (hours, minutes) = (minutes / 60, minutes % 60);
-    match (hours, minutes) {
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} h"),
-        (hours, minutes) => format!("{hours} h {minutes} min"),
-    }
-}
-
-/// kcal as a whole number.
-#[must_use]
-pub fn format_kcal(kcal: f64) -> String {
-    format!("{kcal:.0}")
-}
-
-/// Grams with one decimal.
-#[must_use]
-pub fn format_grams(grams: f64) -> String {
-    format!("{grams:.1}")
-}
-
 #[cfg(test)]
 mod tests {
     use recipe_domain::food::{Food, FoodSource, Nutrients};
@@ -990,29 +967,5 @@ mod tests {
                 line(Some("Deg"), "Blanda.")
             ]
         );
-    }
-
-    #[test]
-    fn minutes_format_as_hours_and_minutes() {
-        for (minutes, expected) in [
-            (45, "45 min"),
-            (60, "1 h"),
-            (75, "1 h 15 min"),
-            (120, "2 h"),
-        ] {
-            assert_eq!(format_minutes(minutes), expected, "{minutes}");
-        }
-    }
-
-    #[test]
-    fn kcal_round_to_whole_numbers() {
-        assert_eq!(format_kcal(149.4), "149");
-        assert_eq!(format_kcal(149.6), "150");
-    }
-
-    #[test]
-    fn grams_round_to_one_decimal() {
-        assert_eq!(format_grams(7.44), "7.4");
-        assert_eq!(format_grams(7.46), "7.5");
     }
 }

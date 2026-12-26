@@ -22,11 +22,8 @@ use crate::auth::Layout;
 use crate::batches::CookedRow;
 use crate::error::{self, AppError};
 use crate::images::{image_url, thumbnail_url};
-use crate::ingredient_match::format_weight;
-use crate::recipe_form::{
-    FieldErrors, RecipeForm, form_from_import, format_grams, format_kcal, format_minutes,
-    ingredients_text, steps_text,
-};
+use crate::numbers::{format_grams, format_kcal, format_minutes, format_weight};
+use crate::recipe_form::{FieldErrors, RecipeForm, form_from_import, ingredients_text, steps_text};
 use crate::routes::AppState;
 
 /// Parses an id in a URL. A malformed or out-of-range id is a 404, not
@@ -55,7 +52,7 @@ struct List {
 struct ListRow {
     id: i64,
     name: String,
-    /// The description on one line, see [`one_line`].
+    /// The description on one line, see [`collapse_whitespace`].
     description: Option<String>,
     /// The thumbnail's URL, `None` without an image.
     thumbnail: Option<String>,
@@ -73,7 +70,10 @@ impl From<ListedRecipe> for ListRow {
         Self {
             id,
             name: summary.name.as_str().to_owned(),
-            description: summary.description.as_ref().map(|d| one_line(d.as_str())),
+            description: summary
+                .description
+                .as_ref()
+                .map(|d| collapse_whitespace(d.as_str())),
             thumbnail: image.map(|image| thumbnail_url(id, &image.hash)),
             initial: initial(summary.name.as_str()),
             servings: summary.servings.get(),
@@ -118,7 +118,7 @@ fn initial(name: &str) -> String {
 
 /// The text with its line breaks, blank lines and runs of spaces collapsed
 /// into single spaces, for a description clamped to two lines.
-fn one_line(text: &str) -> String {
+fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -855,9 +855,9 @@ mod tests {
     }
 
     #[test]
-    fn one_line_collapses_line_breaks_and_blank_lines() {
+    fn collapse_whitespace_joins_line_breaks_and_blank_lines() {
         assert_eq!(
-            one_line("  Oven-baked salmon,\nnew potatoes.\r\n\r\n\tA  quick sauce. "),
+            collapse_whitespace("  Oven-baked salmon,\nnew potatoes.\r\n\r\n\tA  quick sauce. "),
             "Oven-baked salmon, new potatoes. A quick sauce."
         );
     }

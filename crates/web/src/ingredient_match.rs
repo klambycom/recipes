@@ -1,7 +1,5 @@
-//! Matching ingredient lines to foods: the guessed search query, the grams
-//! field and how a matched weight is shown. Pure logic, no IO.
-
-use recipe_domain::recipe::Grams;
+//! Matching ingredient lines to foods: the search query guessed from a line.
+//! Pure logic, no IO.
 
 const UNITS: [&str; 15] = [
     "g", "kg", "hg", "dl", "cl", "ml", "l", "msk", "tsk", "krm", "st", "burk", "paket", "förp",
@@ -36,32 +34,9 @@ fn is_unit(word: &str) -> bool {
     word == "ca" || UNITS.contains(&word.as_str())
 }
 
-/// Parses a weight in grams, or the amount in the matching editor. Accepts
-/// `,` or `.` as the decimal point and surrounding spaces. Gives `None`
-/// unless the value is finite and greater than 0.
-#[must_use]
-pub fn parse_grams(text: &str) -> Option<Grams> {
-    let grams = text.trim().replacen(',', ".", 1).parse::<f64>().ok()?;
-    Grams::new(grams).ok()
-}
-
-/// A weight with up to one decimal and no trailing `.0`: "500", "12.5".
-#[must_use]
-pub fn format_weight(grams: Grams) -> String {
-    let text = format!("{:.1}", grams.get());
-    match text.strip_suffix(".0") {
-        Some(whole) => whole.to_owned(),
-        None => text,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn grams(value: f64) -> Grams {
-        Grams::new(value).unwrap()
-    }
 
     #[test]
     fn search_guess_drops_amounts_and_units() {
@@ -147,31 +122,5 @@ mod tests {
         assert_eq!(search_guess("(2 st) -"), "");
         assert_eq!(search_guess(""), "");
         assert_eq!(search_guess("   "), "");
-    }
-
-    #[test]
-    fn parse_grams_accepts_numbers() {
-        assert_eq!(parse_grams("500"), Some(grams(500.0)));
-        assert_eq!(parse_grams("1,5"), Some(grams(1.5)));
-        assert_eq!(parse_grams(" 12.5 "), Some(grams(12.5)));
-        assert_eq!(parse_grams("0.04"), Some(grams(0.04)));
-    }
-
-    #[test]
-    fn parse_grams_rejects_invalid_values() {
-        for text in [
-            "0", "0,0", "-1", "abc", "NaN", "inf", "-inf", "", "   ", "1,5,3",
-        ] {
-            assert_eq!(parse_grams(text), None, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn format_weight_shows_up_to_one_decimal() {
-        assert_eq!(format_weight(grams(500.0)), "500");
-        assert_eq!(format_weight(grams(12.5)), "12.5");
-        assert_eq!(format_weight(grams(12.04)), "12");
-        assert_eq!(format_weight(grams(12.96)), "13");
-        assert_eq!(format_weight(grams(0.34)), "0.3");
     }
 }
