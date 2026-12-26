@@ -17,7 +17,7 @@
   <p>You've already imported this page:</p>
   <ul>
     {% for recipe in duplicates %}
-    <li><a href="/recipes/{{ recipe.id.get() }}">{{ recipe.name }}</a>{% if recipe.archived %} (archived){% endif %}</li>
+    <li><a href="/recipes/{{ recipe.id }}">{{ recipe.name }}</a>{% if recipe.archived %} (archived){% endif %}</li>
     {% endfor %}
   </ul>
 </div>

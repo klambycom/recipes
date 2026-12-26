@@ -495,8 +495,25 @@ struct FormPage {
     invalid: bool,
     /// The recipes with the same source URL as an import, shown in a notice.
     /// Empty except on the form filled in by an import.
-    duplicates: Vec<SameSourceRecipe>,
+    duplicates: Vec<DuplicateLink>,
     layout: Layout,
+}
+
+/// A link to a recipe with the same source URL as an import.
+struct DuplicateLink {
+    id: i64,
+    name: String,
+    archived: bool,
+}
+
+impl From<SameSourceRecipe> for DuplicateLink {
+    fn from(recipe: SameSourceRecipe) -> Self {
+        Self {
+            id: recipe.id.get(),
+            name: recipe.name,
+            archived: recipe.archived,
+        }
+    }
 }
 
 impl FormPage {
@@ -664,9 +681,11 @@ pub async fn import(
     match import_recipe(url, Arc::clone(&state.import_allowed)).await {
         Ok(recipe) => {
             let duplicates = match SourceUrl::new(url) {
-                Ok(source_url) => {
-                    recipe_db::recipes_with_source_url(&state.db, &source_url).await?
-                }
+                Ok(source_url) => recipe_db::recipes_with_source_url(&state.db, &source_url)
+                    .await?
+                    .into_iter()
+                    .map(DuplicateLink::from)
+                    .collect(),
                 Err(_) => Vec::new(),
             };
             let page = FormPage {

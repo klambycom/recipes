@@ -324,7 +324,10 @@ ul.recipe-list ul.recipe-facts {
   background: var(--pico-card-sectioning-background-color);
 }
 
-.duplicate-notice p,
+.duplicate-notice p {
+  margin-bottom: calc(var(--pico-spacing) / 4);
+}
+
 .duplicate-notice ul {
   margin-bottom: 0;
 }
