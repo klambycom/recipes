@@ -1,124 +1,19 @@
-use std::cell::RefCell;
-use std::io;
-use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Once;
+mod support;
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
-use http_body_util::BodyExt;
 use recipe_db::SqlitePool;
 use recipe_domain::food::{FoodId, FoodSource};
 use recipe_domain::measurement::{Measurement, MeasurementId};
-use recipe_domain::recipe::{
-    Description, Grams, IngredientDraft, RecipeDraft, RecipeId, RecipeName, Servings, SourceUrl,
-    Step, Times,
-};
+use recipe_domain::recipe::{Description, Grams, RecipeId, Servings, SourceUrl, Step, Times};
 use recipe_domain::unit::{FoodUnitId, UnitName};
-use recipe_web::auth::Auth;
-use recipe_web::{AppState, VERSION, router};
-use tower::ServiceExt;
-
-/// A migrated in-memory database with a single connection, so every request
-/// sees the same database.
-async fn database() -> SqlitePool {
-    let pool = recipe_db::connect_in_memory().await.unwrap();
-    recipe_db::migrate(&pool).await.unwrap();
-    pool
-}
-
-/// The app's state, with URL import allowed to fetch from the tests' local
-/// servers on `127.0.0.1`.
-fn state(db: &SqlitePool, auth: Auth) -> AppState {
-    AppState::new(db.clone(), auth).with_import_allowed([IpAddr::V4(Ipv4Addr::LOCALHOST)])
-}
-
-fn app(db: &SqlitePool) -> Router {
-    router(state(db, Auth::Disabled))
-}
-
-/// The router with forward auth, as behind Authelia.
-fn forward_app(db: &SqlitePool, logout_url: Option<&str>) -> Router {
-    let auth = Auth::Forward {
-        logout_url: logout_url.map(str::to_owned),
-    };
-    router(state(db, auth))
-}
-
-struct TestResponse {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: String,
-}
-
-async fn send(app: Router, request: Request<Body>) -> TestResponse {
-    let response = app.oneshot(request).await.unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    TestResponse {
-        status,
-        headers,
-        body: String::from_utf8(bytes.to_vec()).unwrap(),
-    }
-}
-
-async fn get(app: Router, uri: &str) -> TestResponse {
-    send(app, Request::get(uri).body(Body::empty()).unwrap()).await
-}
-
-/// Posts the fields as a URL-encoded form, like a browser.
-async fn post_form(app: Router, uri: &str, fields: &[(&str, &str)]) -> TestResponse {
-    let request = Request::post(uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(serde_urlencoded::to_string(fields).unwrap()))
-        .unwrap();
-    send(app, request).await
-}
-
-fn header<'a>(response: &'a TestResponse, name: &header::HeaderName) -> &'a str {
-    response
-        .headers
-        .get(name)
-        .unwrap_or_else(|| panic!("missing {name} header"))
-        .to_str()
-        .unwrap()
-}
-
-fn assert_full_page(response: &TestResponse) {
-    assert!(
-        response.body.starts_with("<!doctype html>"),
-        "{}",
-        response.body
-    );
-    assert!(response.body.contains("<nav>"), "{}", response.body);
-    assert!(
-        response
-            .body
-            .contains(r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">"#),
-        "{}",
-        response.body
-    );
-    assert!(
-        response
-            .body
-            .contains(r#"<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">"#),
-        "{}",
-        response.body
-    );
-    assert!(
-        response
-            .body
-            .contains(&format!("recipe-app {VERSION}</small>")),
-        "{}",
-        response.body
-    );
-}
-
-fn assert_fragment(response: &TestResponse) {
-    assert!(!response.body.contains("<html"), "{}", response.body);
-    assert!(!response.body.contains("<nav>"), "{}", response.body);
-}
+use support::{
+    CURRENT_PAGE, TestResponse, app, assert_contains, assert_current_section, assert_fragment,
+    assert_full_page, assert_in_order, assert_lacks, assert_unauthorized_message, capture_logs,
+    create, database, draft, forward_app, get, get_image, header, htmx_request, ingredient,
+    insert_food, post_form, post_form_with, request_as, send, step, take_logs, today,
+};
 
 #[tokio::test]
 async fn healthz_returns_ok_when_database_answers() {
@@ -139,49 +34,6 @@ async fn healthz_returns_503_when_database_is_unavailable() {
 
     assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(response.body, "database unavailable");
-}
-
-thread_local! {
-    static LOGS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Starts collecting the current thread's log lines at INFO and above, and
-/// drops any collected so far.
-///
-/// One global subscriber writes into a buffer per thread. A subscriber per
-/// test (`set_default`) is flaky: tracing caches across threads whether a log
-/// call is enabled, so a parallel test without a subscriber can switch it off
-/// for the test that captures. `#[tokio::test]` runs each test on its own
-/// thread, so a test only sees its own logs.
-fn capture_logs() {
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_ansi(false)
-            .with_writer(|| ThreadLogs)
-            .finish();
-        tracing::subscriber::set_global_default(subscriber).unwrap();
-    });
-    take_logs();
-}
-
-/// Returns and clears the log lines collected on the current thread.
-fn take_logs() -> String {
-    LOGS.with_borrow_mut(|logs| String::from_utf8(std::mem::take(logs)).unwrap())
-}
-
-struct ThreadLogs;
-
-impl io::Write for ThreadLogs {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        LOGS.with_borrow_mut(|logs| logs.extend_from_slice(buf));
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 #[tokio::test]
@@ -303,22 +155,6 @@ async fn brand_shows_the_bowl_and_the_name_linking_home() {
     );
 }
 
-const CURRENT_PAGE: &str = r#"aria-current="page""#;
-
-/// Asserts that the page marks one nav link as the current page: the link
-/// to `href`.
-fn assert_current_section(response: &TestResponse, href: &str) {
-    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
-    assert_full_page(response);
-    assert_eq!(
-        response.body.matches(CURRENT_PAGE).count(),
-        1,
-        "{}",
-        response.body
-    );
-    assert_contains(response, &format!(r#"<a href="{href}" {CURRENT_PAGE}>"#));
-}
-
 #[tokio::test]
 async fn recipe_pages_mark_recipes_as_the_current_section() {
     let db = database().await;
@@ -408,7 +244,7 @@ async fn static_asset_has_content_type_and_etag() {
     );
     assert_eq!(header(&response, &header::CACHE_CONTROL), "no-cache");
     assert!(
-        response.body == include_str!("../static/htmx.min.js"),
+        response.body == include_str!("../../static/htmx.min.js"),
         "body differs from static/htmx.min.js"
     );
     let etag = header(&response, &header::ETAG).to_owned();
@@ -436,7 +272,7 @@ async fn recipe_script_is_served_as_javascript() {
         "text/javascript; charset=utf-8"
     );
     assert!(
-        response.body == include_str!("../static/recipe.js"),
+        response.body == include_str!("../../static/recipe.js"),
         "body differs from static/recipe.js"
     );
 }
@@ -459,7 +295,7 @@ async fn favicon_svg_is_served_as_svg() {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(header(&response, &header::CONTENT_TYPE), "image/svg+xml");
     assert!(
-        response.body == include_str!("../static/favicon.svg"),
+        response.body == include_str!("../../static/favicon.svg"),
         "body differs from static/favicon.svg"
     );
 }
@@ -475,7 +311,7 @@ async fn touch_icon_is_served_as_png() {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(&header::CONTENT_TYPE), "image/png");
     assert!(response.body.starts_with(PNG_SIGNATURE));
-    assert!(response.body == include_bytes!("../static/apple-touch-icon.png"));
+    assert!(response.body == include_bytes!("../../static/apple-touch-icon.png"));
 }
 
 #[tokio::test]
@@ -487,7 +323,7 @@ async fn favicon_ico_is_served_at_the_root_with_an_etag() {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(&header::CONTENT_TYPE), "image/x-icon");
     assert_eq!(response.header(&header::CACHE_CONTROL), "no-cache");
-    assert!(response.body == include_bytes!("../static/favicon.ico"));
+    assert!(response.body == include_bytes!("../../static/favicon.ico"));
     // An ICONDIR with one image, which is a PNG starting at byte 22.
     assert!(response.body.starts_with(&[0, 0, 1, 0, 1, 0]));
     assert!(response.body[22..].starts_with(PNG_SIGNATURE));
@@ -525,14 +361,6 @@ async fn broken_database() -> SqlitePool {
         .await
         .unwrap();
     db
-}
-
-fn htmx_request(uri: &str, request_type: Option<&str>) -> Request<Body> {
-    let mut request = Request::get(uri).header("HX-Request", "true");
-    if let Some(request_type) = request_type {
-        request = request.header("HX-Request-Type", request_type);
-    }
-    request.body(Body::empty()).unwrap()
 }
 
 #[tokio::test]
@@ -583,31 +411,6 @@ async fn server_error_for_full_htmx_request_returns_error_page() {
     assert_full_page(&response);
     assert!(
         response.body.contains("<h2>500 Internal Server Error</h2>"),
-        "{}",
-        response.body
-    );
-}
-
-fn request_as(uri: &str, headers: &[(&str, &str)]) -> Request<Body> {
-    let mut request = Request::get(uri);
-    for &(name, value) in headers {
-        request = request.header(name, value);
-    }
-    request.body(Body::empty()).unwrap()
-}
-
-fn assert_unauthorized_message(response: &TestResponse) {
-    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
-    assert!(header(response, &header::CONTENT_TYPE).starts_with("text/html"));
-    assert!(
-        response.body.contains("<h2>401 Unauthorized</h2>"),
-        "{}",
-        response.body
-    );
-    assert!(
-        response
-            .body
-            .contains("You&#39;re not signed in. This app expects to run behind Authelia."),
         "{}",
         response.body
     );
@@ -848,22 +651,6 @@ async fn unknown_static_asset_returns_404_without_a_user_in_forward_auth() {
     assert_eq!(response.status, StatusCode::NOT_FOUND);
 }
 
-/// Posts the fields as a URL-encoded form, with extra headers.
-async fn post_form_with(
-    app: Router,
-    uri: &str,
-    headers: &[(&str, &str)],
-    fields: &[(&str, &str)],
-) -> TestResponse {
-    let mut request =
-        Request::post(uri).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    for &(name, value) in headers {
-        request = request.header(name, value);
-    }
-    let body = Body::from(serde_urlencoded::to_string(fields).unwrap());
-    send(app, request.body(body).unwrap()).await
-}
-
 fn assert_forbidden_message(response: &TestResponse) {
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert!(header(response, &header::CONTENT_TYPE).starts_with("text/html"));
@@ -1072,93 +859,6 @@ async fn cross_site_post_to_an_unknown_path_returns_403() {
     .await;
 
     assert_forbidden_message(&response);
-}
-
-/// Inserts a Livsmedelsverket food with the given values per 100 g and
-/// returns its id. Unchecked, like the db tests: `just prepare` doesn't cover
-/// test code.
-async fn insert_food(db: &SqlitePool, name: &str, nutrients: [f64; 4]) -> FoodId {
-    let [kcal, protein_g, carbs_g, fat_g] = nutrients;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO food (source, source_id, name, kcal, protein_g, carbs_g, fat_g)
-         VALUES ('livsmedelsverket', ?, ?, ?, ?, ?, ?)
-         RETURNING id",
-    )
-    .bind(name)
-    .bind(name)
-    .bind(kcal)
-    .bind(protein_g)
-    .bind(carbs_g)
-    .bind(fat_g)
-    .fetch_one(db)
-    .await
-    .unwrap();
-    FoodId::new(id)
-}
-
-/// A draft with the given servings and no description, source URL, times,
-/// ingredients or steps.
-fn draft(name: &str, servings: u32) -> RecipeDraft {
-    RecipeDraft {
-        name: RecipeName::new(name).unwrap(),
-        description: None,
-        servings: Servings::new(servings).unwrap(),
-        source_url: None,
-        times: Times::default(),
-        ingredients: Vec::new(),
-        steps: Vec::new(),
-    }
-}
-
-fn ingredient(section: Option<&str>, text: &str, food: Option<(FoodId, f64)>) -> IngredientDraft {
-    IngredientDraft::new(
-        section,
-        text,
-        food.map(|(id, grams)| (id, Grams::new(grams).unwrap())),
-    )
-    .unwrap()
-}
-
-fn step(section: Option<&str>, text: &str) -> Step {
-    Step::new(section, text).unwrap()
-}
-
-async fn create(db: &SqlitePool, draft: &RecipeDraft) -> i64 {
-    recipe_db::create_recipe(db, draft).await.unwrap().get()
-}
-
-#[track_caller]
-fn assert_contains(response: &TestResponse, needle: &str) {
-    assert!(
-        response.body.contains(needle),
-        "missing {needle:?} in:\n{}",
-        response.body
-    );
-}
-
-#[track_caller]
-fn assert_lacks(response: &TestResponse, needle: &str) {
-    assert!(
-        !response.body.contains(needle),
-        "unexpected {needle:?} in:\n{}",
-        response.body
-    );
-}
-
-/// Checks that the body contains the needles in this order, each after the
-/// end of the one before.
-#[track_caller]
-fn assert_in_order(response: &TestResponse, needles: &[&str]) {
-    let mut rest = response.body.as_str();
-    for needle in needles {
-        let Some(at) = rest.find(needle) else {
-            panic!(
-                "missing {needle:?} in order {needles:?} in:\n{}",
-                response.body
-            );
-        };
-        rest = &rest[at + needle.len()..];
-    }
 }
 
 #[tokio::test]
@@ -2176,45 +1876,6 @@ async fn set_image(db: &SqlitePool, id: i64, jpeg: &[u8], size: (u32, u32), hash
     recipe_db::set_recipe_image(db, RecipeId::new(id), jpeg, size.0, size.1, hash)
         .await
         .unwrap();
-}
-
-struct BytesResponse {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: Vec<u8>,
-}
-
-impl BytesResponse {
-    #[track_caller]
-    fn header(&self, name: &header::HeaderName) -> &str {
-        self.headers
-            .get(name)
-            .unwrap_or_else(|| panic!("missing {name} header"))
-            .to_str()
-            .unwrap()
-    }
-}
-
-/// Sends the request and keeps the body as bytes, for responses that
-/// aren't text.
-async fn send_bytes(app: Router, request: Request<Body>) -> BytesResponse {
-    let response = app.oneshot(request).await.unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    BytesResponse {
-        status,
-        headers,
-        body: body.to_vec(),
-    }
-}
-
-async fn get_image(app: Router, uri: &str, if_none_match: Option<&str>) -> BytesResponse {
-    let mut request = Request::get(uri);
-    if let Some(etag) = if_none_match {
-        request = request.header(header::IF_NONE_MATCH, etag);
-    }
-    send_bytes(app, request.body(Body::empty()).unwrap()).await
 }
 
 const IMMUTABLE: &str = "private, max-age=31536000, immutable";
@@ -9923,12 +9584,6 @@ async fn foods_page_with_mine_and_no_foods_of_my_own_says_so() {
         &response,
         r#"<p class="empty-results">None of your own foods match “zzz”.</p>"#,
     );
-}
-
-/// Today in Stockholm, as the cook form computes it.
-fn today() -> jiff::civil::Date {
-    let zone = jiff::tz::TimeZone::get("Europe/Stockholm").unwrap();
-    jiff::Timestamp::now().to_zoned_datetime(zone).date()
 }
 
 async fn assert_no_batches(db: &SqlitePool, id: i64) {
