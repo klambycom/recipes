@@ -6,11 +6,11 @@ use recipe_db::SqlitePool;
 use recipe_domain::food::FoodId;
 use recipe_domain::recipe::{Description, RecipeId, SourceUrl, Times};
 
+use crate::images::{HASH, JPEG, THUMBNAIL_V, image_menu_item, set_image, thumbnail_src};
 use crate::support::{
     TestResponse, app, assert_contains, assert_full_page, assert_in_order, assert_lacks, create,
     database, draft, get, header, ingredient, insert_food, post_form, step,
 };
-use crate::{HASH, JPEG, THUMBNAIL_V, image_menu_item, set_image, thumbnail_src};
 
 #[tokio::test]
 async fn recipe_list_without_recipes_shows_empty_state() {
