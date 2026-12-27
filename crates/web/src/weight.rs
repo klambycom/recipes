@@ -5,7 +5,6 @@
 use askama::Template;
 use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Extension, Form};
 use jiff::civil::Date;
@@ -15,7 +14,7 @@ use serde::Deserialize;
 
 use crate::auth::{CurrentUser, Layout};
 use crate::dates::{PastDateError, parse_past_date, today};
-use crate::error::AppError;
+use crate::error::{self, AppError};
 use crate::ids::parse_url_id;
 use crate::numbers::{format_one_decimal, parse_decimal};
 use crate::routes::AppState;
@@ -317,7 +316,7 @@ pub async fn log(
         Err(errors) => errors,
     };
     let page = WeightPage::new(&state, &user, form, errors, today, layout).await?;
-    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+    error::unprocessable(&page)
 }
 
 /// Parses the id in a weight URL, see [`parse_url_id`].
@@ -413,7 +412,7 @@ pub async fn update(
         }
     };
     let page = EditPage::new(id, form, errors, today, layout);
-    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+    error::unprocessable(&page)
 }
 
 /// `POST /weight/{id}/delete`: deletes the entry and redirects to

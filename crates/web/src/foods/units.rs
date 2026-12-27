@@ -5,7 +5,6 @@ use askama::Template;
 use axum::Form;
 use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use recipe_db::StoredFood;
 use recipe_domain::food::FoodSource;
@@ -15,7 +14,7 @@ use serde::Deserialize;
 
 use super::{food, not_found_if_unknown, parse_food_id, redirect};
 use crate::auth::Layout;
-use crate::error::AppError;
+use crate::error::{self, AppError};
 use crate::ids::parse_url_id;
 use crate::numbers::{format_grams, format_kcal, parse_grams};
 use crate::routes::AppState;
@@ -156,10 +155,6 @@ pub(super) fn validate(form: &UnitForm) -> Result<(UnitName, Grams), UnitFields>
     }
 }
 
-pub(super) fn unprocessable(page: &Show) -> Result<Response, AppError> {
-    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
-}
-
 /// `GET /foods/{id}`: the food, its nutrients and its units. Removed foods
 /// are shown too, with a note.
 pub async fn show(
@@ -190,7 +185,7 @@ pub async fn add_unit(
     let invalid = |fields: UnitFields| {
         let mut page = Show::new(&stored, &units, layout);
         page.add = fields;
-        unprocessable(&page)
+        error::unprocessable(&page)
     };
 
     let (name, grams) = match validate(&form) {
@@ -229,7 +224,7 @@ pub async fn update_unit(
         if let Some(row) = page.units.iter_mut().find(|row| row.id == unit_id.get()) {
             row.fields = fields;
         }
-        unprocessable(&page)
+        error::unprocessable(&page)
     };
 
     let (name, grams) = match validate(&form) {

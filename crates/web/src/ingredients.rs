@@ -14,7 +14,7 @@ use recipe_domain::unit::{BUILT_IN_UNITS, FoodUnit, KnownUnit, resolve_unit};
 use serde::Deserialize;
 
 use crate::auth::Layout;
-use crate::error::AppError;
+use crate::error::{self, AppError};
 use crate::foods::parse_food_id;
 use crate::ids::parse_url_id;
 use crate::ingredient_match::search_guess;
@@ -743,7 +743,7 @@ async fn invalid(
         food_error,
         note: None,
     };
-    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(panel.render()?)).into_response())
+    error::unprocessable(&panel)
 }
 
 /// `POST /recipes/{id}/ingredients/{position}`: matches the line to the

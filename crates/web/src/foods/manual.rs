@@ -4,7 +4,6 @@ use askama::Template;
 use axum::Form;
 use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_db::StoredFood;
 use recipe_domain::food::{
@@ -15,10 +14,10 @@ use recipe_domain::recipe::Grams;
 use recipe_domain::unit::UnitName;
 use serde::Deserialize;
 
-use super::units::{Show, UnitFields, UnitForm, unprocessable, validate};
+use super::units::{Show, UnitFields, UnitForm, validate};
 use super::{food, not_found_if_unknown, parse_food_id, redirect};
 use crate::auth::Layout;
-use crate::error::AppError;
+use crate::error::{self, AppError};
 use crate::numbers::parse_decimal;
 use crate::routes::AppState;
 
@@ -248,10 +247,6 @@ async fn manual_food(state: &AppState, id: FoodId) -> Result<StoredFood, AppErro
         .ok_or(AppError::NotFound)
 }
 
-fn unprocessable_form(page: &FormPage) -> Result<Response, AppError> {
-    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
-}
-
 /// `GET /foods/new`: the empty form for a food added by hand.
 pub async fn new(layout: Layout) -> Result<Html<String>, AppError> {
     let page = FormPage::new_food(FoodFields::default(), UnitFields::default(), layout);
@@ -274,7 +269,7 @@ pub async fn create(
             let unit = unit
                 .err()
                 .unwrap_or_else(|| UnitFields::typed(&unit_row(&form)));
-            return unprocessable_form(&FormPage::new_food(fields, unit, layout));
+            return error::unprocessable(&FormPage::new_food(fields, unit, layout));
         }
     };
     let unit_ref = unit.as_ref().map(|(name, grams)| (name, *grams));
@@ -286,7 +281,7 @@ pub async fn create(
                 UnitFields::typed(&unit_row(&form)),
                 layout,
             );
-            unprocessable_form(&page)
+            error::unprocessable(&page)
         }
         Err(error) => Err(error.into()),
     }
@@ -325,14 +320,14 @@ pub async fn update(
     let food = match validate_food(&form) {
         Ok(food) => food,
         Err(fields) => {
-            return unprocessable_form(&FormPage::edit_food(&stored, *fields, layout));
+            return error::unprocessable(&FormPage::edit_food(&stored, *fields, layout));
         }
     };
     match recipe_db::update_manual_food(&state.db, id, &food).await {
         Ok(()) => Ok(Redirect::to(&saved_url(&stored)).into_response()),
         Err(recipe_db::Error::DuplicateFoodName { .. }) => {
             let page = FormPage::edit_food(&stored, FoodFields::duplicate(&form), layout);
-            unprocessable_form(&page)
+            error::unprocessable(&page)
         }
         Err(error) => Err(not_found_if_unknown(error)),
     }
@@ -370,7 +365,7 @@ pub async fn restore(
             let (stored, units) = food(&state, id).await?;
             let mut page = Show::new(&stored, &units, layout);
             page.taken_name = Some(name);
-            unprocessable(&page)
+            error::unprocessable(&page)
         }
         Err(error) => Err(not_found_if_unknown(error)),
     }

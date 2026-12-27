@@ -88,6 +88,11 @@ impl IntoResponse for AppError {
     }
 }
 
+/// Renders `page` as a 422 response, for a form sent back with errors.
+pub(crate) fn unprocessable(page: &impl Template) -> Result<Response, AppError> {
+    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+}
+
 /// Formats an error and all its sources as `outer: inner: innermost`, like
 /// anyhow's `{:#}`.
 ///

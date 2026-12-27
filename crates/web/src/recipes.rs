@@ -8,7 +8,6 @@ use askama::Template;
 use axum::Form;
 use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use recipe_db::{ImageInfo, ListedRecipe, SameSourceRecipe};
 use recipe_domain::recipe::{
@@ -584,7 +583,7 @@ pub async fn create(
         }
         Err(errors) => {
             let page = FormPage::new_recipe(form, *errors, layout);
-            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+            error::unprocessable(&page)
         }
     }
 }
@@ -628,7 +627,7 @@ pub async fn update(
         }
         Err(errors) => {
             let page = FormPage::edit_recipe(id, form, *errors, layout);
-            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+            error::unprocessable(&page)
         }
     }
 }
@@ -695,7 +694,7 @@ pub async fn import(
                 error: Some(message),
                 layout,
             };
-            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+            error::unprocessable(&page)
         }
     }
 }
