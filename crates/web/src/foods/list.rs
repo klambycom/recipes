@@ -12,7 +12,7 @@ use axum::response::{Html, IntoResponse, Response};
 use recipe_domain::food::{Food, FoodId, FoodSource, search_words};
 use serde::Deserialize;
 
-use super::Panel;
+use super::panel::Panel;
 use crate::auth::Layout;
 use crate::error::AppError;
 use crate::numbers::{format_grams, format_kcal};
