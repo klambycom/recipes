@@ -21,20 +21,11 @@ use serde::Deserialize;
 use crate::auth::Layout;
 use crate::batches::CookedRow;
 use crate::error::{self, AppError};
+use crate::ids::parse_url_id;
 use crate::images::{image_url, thumbnail_url};
 use crate::numbers::{format_grams, format_kcal, format_minutes, format_weight};
 use crate::recipe_form::{FieldErrors, RecipeForm, form_from_import, ingredients_text, steps_text};
 use crate::routes::AppState;
-
-/// Parses an id in a URL. A malformed or out-of-range id is a 404, not
-/// axum's default 400: nothing lives at that address. So is a non-canonical
-/// form such as `+5` or `007`, so each recipe or food has one URL.
-pub(crate) fn parse_url_id(id: &str) -> Result<i64, AppError> {
-    match id.parse::<i64>() {
-        Ok(parsed) if parsed.to_string() == id => Ok(parsed),
-        _ => Err(AppError::NotFound),
-    }
-}
 
 /// Parses the id in a recipe URL, see [`parse_url_id`].
 pub(crate) fn parse_id(id: &str) -> Result<RecipeId, AppError> {

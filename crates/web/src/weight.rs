@@ -16,8 +16,8 @@ use serde::Deserialize;
 use crate::auth::{CurrentUser, Layout};
 use crate::dates::{PastDateError, parse_past_date, today};
 use crate::error::AppError;
+use crate::ids::parse_url_id;
 use crate::numbers::{format_one_decimal, parse_decimal};
-use crate::recipes::parse_url_id;
 use crate::routes::AppState;
 
 /// Parses a weight or waist field with [`parse_decimal`], so `,` or `.` is
