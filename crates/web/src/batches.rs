@@ -6,7 +6,6 @@ use askama::Template;
 use axum::Form;
 use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use jiff::civil::Date;
 use recipe_db::Batch;
@@ -17,7 +16,7 @@ use serde::Deserialize;
 
 use crate::auth::Layout;
 use crate::dates::{PastDateError, parse_past_date, today};
-use crate::error::AppError;
+use crate::error::{self, AppError};
 use crate::ids::parse_url_id;
 use crate::numbers::{format_grams, format_kcal};
 use crate::recipes::{
@@ -273,7 +272,7 @@ pub async fn cook(
         }
         Err(errors) => {
             let page = CookPage::new(&recipe, requested, form, errors, today, layout);
-            Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(page.render()?)).into_response())
+            error::unprocessable(&page)
         }
     }
 }
