@@ -16,6 +16,7 @@ use serde::Deserialize;
 use crate::auth::Layout;
 use crate::error::AppError;
 use crate::foods::parse_food_id;
+use crate::ids::parse_url_id;
 use crate::ingredient_match::search_guess;
 use crate::numbers::{format_grams, format_kcal, format_weight, parse_grams};
 use crate::recipes::{Group, Nutrition, food_label, groups, parse_id};
@@ -24,13 +25,10 @@ use crate::routes::AppState;
 /// How many foods a search in the editor shows, besides the stored match.
 const SEARCH_LIMIT: usize = 20;
 
-/// Parses the position in an ingredient URL, like [`parse_id`]: a malformed
+/// Parses the position in an ingredient URL, see [`parse_url_id`]: a malformed
 /// or non-canonical position (`abc`, `-1`, `+1`, `01`) is a 404.
 fn parse_position(position: &str) -> Result<u32, AppError> {
-    match position.parse::<u32>() {
-        Ok(parsed) if parsed.to_string() == position => Ok(parsed),
-        _ => Err(AppError::NotFound),
-    }
+    parse_url_id(position)
 }
 
 /// One ingredient line in the list, with its match.
