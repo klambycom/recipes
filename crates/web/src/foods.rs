@@ -22,8 +22,8 @@ use serde::Deserialize;
 
 use crate::auth::Layout;
 use crate::error::AppError;
+use crate::ids::parse_url_id;
 use crate::numbers::{format_grams, format_kcal, format_weight, parse_decimal, parse_grams};
-use crate::recipes::parse_url_id;
 use crate::routes::AppState;
 
 /// Parses the food id in a food URL, see [`parse_url_id`].

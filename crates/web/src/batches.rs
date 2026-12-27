@@ -18,9 +18,10 @@ use serde::Deserialize;
 use crate::auth::Layout;
 use crate::dates::{PastDateError, parse_past_date, today};
 use crate::error::AppError;
+use crate::ids::parse_url_id;
 use crate::numbers::{format_grams, format_kcal};
 use crate::recipes::{
-    ListNutrition, MAX_REQUESTED_SERVINGS, ShowQuery, parse_id, parse_url_id, requested_servings,
+    ListNutrition, MAX_REQUESTED_SERVINGS, ShowQuery, parse_id, requested_servings,
 };
 use crate::routes::AppState;
 
