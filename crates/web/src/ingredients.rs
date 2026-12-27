@@ -25,8 +25,8 @@ use crate::routes::AppState;
 /// How many foods a search in the editor shows, besides the stored match.
 const SEARCH_LIMIT: usize = 20;
 
-/// Parses the position in an ingredient URL, see [`parse_url_id`]: a malformed
-/// or non-canonical position (`abc`, `-1`, `+1`, `01`) is a 404.
+/// Parses the position in an ingredient URL (see [`parse_url_id`]): a
+/// malformed or non-canonical position (`abc`, `-1`, `+1`, `01`) is a 404.
 fn parse_position(position: &str) -> Result<u32, AppError> {
     parse_url_id(position)
 }
