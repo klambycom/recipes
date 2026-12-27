@@ -8,7 +8,7 @@ use recipe_domain::food::FoodId;
 use recipe_domain::recipe::RecipeId;
 use recipe_domain::unit::FoodUnitId;
 
-use crate::add_unit;
+use crate::foods::units::add_unit;
 use crate::ingredients::editor::{
     NEXT_DISABLED, assert_head, assert_line, food_radio, foods_uri, head_facts, line_link,
     line_text, next_button, panel_root,

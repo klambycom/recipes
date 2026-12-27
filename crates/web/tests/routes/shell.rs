@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use recipe_db::SqlitePool;
 
-use crate::recipe_using;
+use crate::foods::list::recipe_using;
 use crate::support::{
     CURRENT_PAGE, app, assert_current_section, assert_fragment, assert_full_page, assert_in_order,
     assert_lacks, capture_logs, database, get, get_image, header, htmx_request, insert_food, send,
