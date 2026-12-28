@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM log_entry WHERE id = ? AND username = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "16c5f9c081f2f8ec0396c2269840b2cc0b4aff6443b14cdd0c0259b334931712"
+}
