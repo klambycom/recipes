@@ -94,15 +94,6 @@ async fn rows(pool: &SqlitePool) -> i64 {
         .unwrap()
 }
 
-async fn set_created_at(pool: &SqlitePool, id: LogEntryId, value: &str) {
-    sqlx::query("UPDATE log_entry SET created_at = ? WHERE id = ?")
-        .bind(value)
-        .bind(id.get())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 fn assert_not_found(result: Result<impl std::fmt::Debug, Error>, expected: LogEntryId) {
     let err = result.unwrap_err();
     assert!(
@@ -206,20 +197,20 @@ async fn list_day_is_in_the_order_added_and_only_the_users_day() {
 }
 
 #[sqlx::test]
-async fn list_day_orders_by_created_at_then_id() {
+async fn list_day_orders_by_id() {
     let pool = pool().await;
     let a = add_estimate(&pool, ANNA, day(20), Slot::Lunch, "a").await;
     let b = add_estimate(&pool, ANNA, day(20), Slot::Lunch, "b").await;
     let c = add_estimate(&pool, ANNA, day(20), Slot::Lunch, "c").await;
-    let d = add_estimate(&pool, ANNA, day(20), Slot::Lunch, "d").await;
-    // As text, ".5Z" sorts before "Z" and ".51Z" before ".5Z", the other way
-    // round from the times.
-    set_created_at(&pool, a, "2026-12-20T08:00:00.51Z").await;
-    set_created_at(&pool, b, "2026-12-20T08:00:00.5Z").await;
-    set_created_at(&pool, c, "2026-12-20T08:00:00Z").await;
-    set_created_at(&pool, d, "2026-12-20T08:00:00Z").await;
+    // Changing an entry doesn't move it.
+    update_estimate(&pool, ANNA, a, Slot::Lunch, &estimate("a2", 1.0, 1.0))
+        .await
+        .unwrap();
 
-    assert_eq!(ids(&pool, ANNA, day(20)).await, [c, d, b, a]);
+    let listed = ids(&pool, ANNA, day(20)).await;
+
+    assert_eq!(listed, [a, b, c]);
+    assert!(listed.windows(2).all(|pair| pair[0].get() < pair[1].get()));
 }
 
 #[sqlx::test]

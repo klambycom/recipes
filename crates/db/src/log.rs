@@ -197,8 +197,7 @@ pub async fn create_estimate(
     Ok(LogEntryId::new(id))
 }
 
-/// Lists a user's entries on a day, in the order they were added: by
-/// `created_at`, then by id.
+/// Lists a user's entries on a day, in the order they were added: by id.
 ///
 /// # Errors
 ///
@@ -222,14 +221,7 @@ pub async fn list_day(
     .fetch_all(pool)
     .await?;
 
-    let mut entries = rows
-        .into_iter()
-        .map(LogEntryRow::into_entry)
-        .collect::<Result<Vec<_>, _>>()?;
-    // Sorted here rather than in SQL: the stored timestamps have as many
-    // fractional digits as they need, so their text doesn't sort by time.
-    entries.sort_by_key(|entry| (entry.created_at, entry.id.get()));
-    Ok(entries)
+    rows.into_iter().map(LogEntryRow::into_entry).collect()
 }
 
 /// Returns one of a user's entries.
