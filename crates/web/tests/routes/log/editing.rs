@@ -1,7 +1,8 @@
 //! Editing and deleting log entries: the edit page of both kinds, its
 //! preview, saving, deleting, and another user's entries.
 
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
 use recipe_db::{EntryKind, LogEntry, SqlitePool};
 use recipe_domain::food::FoodId;
 use recipe_domain::log::Slot;
@@ -824,6 +825,25 @@ async fn another_users_entry_is_not_found() {
         }
         assert_unchanged(&db, owner, entry).await;
     }
+
+    // A form the server can't parse is a 404 too, and the owner gets the
+    // form error.
+    let unparsable = |username: &str| {
+        Request::post(save_uri(food.id.get()))
+            .header(header::CONTENT_TYPE, "text/plain")
+            .header("Remote-User", username)
+            .body(Body::from("slot=dinner"))
+            .unwrap()
+    };
+
+    let response = send(forward_app(&db, None), unparsable("bob")).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+
+    let response = send(forward_app(&db, None), unparsable("alice")).await;
+
+    assert_eq!(response.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_unchanged(&db, "alice", &food).await;
 
     // The owner can still edit their own entry.
     let response = send(

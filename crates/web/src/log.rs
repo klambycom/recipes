@@ -964,11 +964,12 @@ pub async fn update(
     form: Result<Form<EditForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let id = parse_entry_id(&id)?;
+    // Before the form, so another user's id is a 404 whatever was posted.
+    let entry = recipe_db::get_log_entry(&state.db, &user.username, id).await?;
     let Form(form) = match form {
         Ok(form) => form,
         Err(rejection) => return Ok(rejection.into_response()),
     };
-    let entry = recipe_db::get_log_entry(&state.db, &user.username, id).await?;
     let slot = Slot::parse(&form.slot);
     let (fields, slot_error) = if let Some(food) = StoredFood::load(&state, &entry).await? {
         match (slot, food.validate(&form.amount, &form.unit)) {
