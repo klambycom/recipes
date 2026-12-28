@@ -114,9 +114,10 @@ pub enum InvalidLogEntry {
 ///
 /// # Errors
 ///
-/// Returns [`Error::UnknownFood`] if the food doesn't exist, and
-/// [`Error::Query`] if a query fails. Nothing is written in either case.
-/// A removed food exists.
+/// Returns [`Error::LogValueNotFinite`] if a value isn't finite,
+/// [`Error::UnknownFood`] if the food doesn't exist, and [`Error::Query`]
+/// if a query fails. Nothing is written in any of these cases. A removed
+/// food exists.
 pub async fn create_food_entry(
     pool: &SqlitePool,
     username: &str,
@@ -124,6 +125,7 @@ pub async fn create_food_entry(
     slot: Slot,
     entry: &NewFoodEntry,
 ) -> Result<LogEntryId, Error> {
+    check_finite(&entry.values)?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let food_id = entry.food_id.get();
     check_food(&mut tx, food_id).await?;
@@ -259,8 +261,9 @@ pub async fn get_log_entry(
 ///
 /// Returns [`Error::LogEntryNotFound`] if the user has no food entry with
 /// the id (a quick estimate isn't one), [`Error::InvalidLogEntry`] if the
-/// stored values are invalid, and [`Error::Query`] if a query fails.
-/// Nothing is written in any of these cases.
+/// stored values are invalid, [`Error::LogValueNotFinite`] if a scaled
+/// value isn't finite, and [`Error::Query`] if a query fails. Nothing is
+/// written in any of these cases.
 pub async fn update_food_entry(
     pool: &SqlitePool,
     username: &str,
@@ -298,6 +301,7 @@ pub async fn update_food_entry(
         fat_g,
     };
     let values = scale_values(&values, grams.get() / old_grams.get());
+    check_finite(&values)?;
 
     let slot = slot.as_str();
     let grams = grams.get();
@@ -483,6 +487,20 @@ fn timestamp(field: &'static str, value: String) -> Result<Timestamp, InvalidLog
             value,
             source,
         }),
+    }
+}
+
+/// Refuses values that [`LogEntryRow::into_entry`] couldn't read back.
+fn check_finite(values: &NutrientTotals) -> Result<(), Error> {
+    let fields = [
+        ("kcal", values.kcal),
+        ("protein_g", values.protein_g),
+        ("carbs_g", values.carbs_g),
+        ("fat_g", values.fat_g),
+    ];
+    match fields.into_iter().find(|(_, value)| !value.is_finite()) {
+        Some((field, value)) => Err(Error::LogValueNotFinite { field, value }),
+        None => Ok(()),
     }
 }
 

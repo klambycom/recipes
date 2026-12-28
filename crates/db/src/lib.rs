@@ -193,6 +193,12 @@ pub enum Error {
         #[source]
         reason: InvalidLogEntry,
     },
+
+    /// A food entry to store has a value that isn't finite, for example
+    /// because an amount was so large that its kcal overflowed. Nothing is
+    /// stored, since the entry couldn't be read back.
+    #[error("log entry {field} is {value}, which is not finite")]
+    LogValueNotFinite { field: &'static str, value: f64 },
 }
 
 /// Opens a connection pool to the SQLite database at `path`.

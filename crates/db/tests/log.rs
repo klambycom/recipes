@@ -288,6 +288,65 @@ async fn update_food_entry_with_the_same_grams_keeps_the_values() {
     assert_eq!((*carbs_g, *fat_g), (84.0, 2.4));
 }
 
+fn assert_not_finite(result: Result<impl std::fmt::Debug, Error>, expected: &str) {
+    let err = result.unwrap_err();
+    assert!(
+        matches!(err, Error::LogValueNotFinite { field, value }
+            if field == expected && !value.is_finite()),
+        "{err:?}"
+    );
+}
+
+#[sqlx::test]
+async fn create_food_entry_refuses_values_that_are_not_finite() {
+    let pool = pool().await;
+    let food = insert_food(&pool, "Vetemjöl").await;
+    for field in ["kcal", "protein_g", "carbs_g", "fat_g"] {
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            let mut entry = flour(food);
+            let values = &mut entry.values;
+            *match field {
+                "kcal" => &mut values.kcal,
+                "protein_g" => &mut values.protein_g,
+                "carbs_g" => &mut values.carbs_g,
+                _ => &mut values.fat_g,
+            } = value;
+
+            let result = create_food_entry(&pool, ANNA, day(20), Slot::Lunch, &entry).await;
+
+            assert_not_finite(result, field);
+        }
+    }
+    assert_eq!(rows(&pool).await, 0);
+}
+
+#[sqlx::test]
+async fn update_food_entry_refuses_values_that_overflow() {
+    let pool = pool().await;
+    let food = insert_food(&pool, "Vetemjöl").await;
+    let entry = NewFoodEntry {
+        amount: 1.0,
+        unit: "g".to_owned(),
+        grams: grams(1.0),
+        values: NutrientTotals {
+            kcal: f64::MAX,
+            protein_g: 1.0,
+            carbs_g: 1.0,
+            fat_g: 1.0,
+        },
+        ..flour(food)
+    };
+    let id = create_food_entry(&pool, ANNA, day(20), Slot::Lunch, &entry)
+        .await
+        .unwrap();
+    let before = get_log_entry(&pool, ANNA, id).await.unwrap();
+
+    let result = update_food_entry(&pool, ANNA, id, Slot::Dinner, 10.0, "g", grams(10.0)).await;
+
+    assert_not_finite(result, "kcal");
+    assert_eq!(get_log_entry(&pool, ANNA, id).await.unwrap(), before);
+}
+
 #[sqlx::test]
 async fn update_estimate_replaces_its_values() {
     let pool = pool().await;
