@@ -11,7 +11,7 @@ use crate::error::AppError;
 use crate::numbers::{format_grams, format_kcal, format_weight, parse_grams};
 use crate::routes::AppState;
 
-/// A known food with its units, chosen in the editor.
+/// A known food with its units, chosen in a form.
 pub(crate) struct ChosenFood {
     pub(crate) food: Food,
     units: Vec<FoodUnit>,
@@ -19,7 +19,7 @@ pub(crate) struct ChosenFood {
 
 impl ChosenFood {
     /// The food `id` with its units, or `None` for no food or an unknown
-    /// food. Removed foods count, since a line can still be matched to one.
+    /// food. Removed foods count, since stored data can still refer to one.
     pub(crate) async fn load(
         state: &AppState,
         id: Option<FoodId>,
@@ -35,7 +35,7 @@ impl ChosenFood {
         Ok(Some(Self { food, units }))
     }
 
-    /// The weight in grams of the unit chosen as `value` in the editor: a
+    /// The weight in grams of the unit chosen as `value` in a form: a
     /// built-in unit by name, or one of this food's units as `u<id>`.
     /// `None` for anything else, such as a unit of another food or one
     /// deleted meanwhile.
@@ -51,7 +51,7 @@ impl ChosenFood {
     }
 }
 
-/// The editor's amount and unit fields, and the grams preview. They are
+/// A form's amount and unit fields, and the grams preview. They are
 /// swapped when another food is chosen and after a new search.
 pub(crate) struct Amount {
     pub(crate) value: String,
@@ -96,7 +96,7 @@ fn preview_figures(food: &Food, grams: Grams) -> (String, String, String) {
     )
 }
 
-/// A unit in the editor's list. Its value is the name of a built-in unit,
+/// A unit in the unit list. Its value is the name of a built-in unit,
 /// or `u<id>` for a food unit.
 pub(crate) struct UnitOption {
     pub(crate) value: String,
@@ -111,7 +111,7 @@ fn format_amount(amount: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// How a food unit is chosen in the editor's list.
+/// How a food unit is chosen in the unit list.
 fn unit_value(unit: &FoodUnit) -> String {
     format!("u{}", unit.id.get())
 }
