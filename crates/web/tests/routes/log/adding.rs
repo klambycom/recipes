@@ -6,7 +6,8 @@ use jiff::civil::Date;
 use recipe_db::{EntryKind, LogEntry, SqlitePool};
 use recipe_domain::food::FoodId;
 use recipe_domain::log::Slot;
-use recipe_domain::unit::FoodUnitId;
+use recipe_domain::recipe::Grams;
+use recipe_domain::unit::{FoodUnitId, UnitName};
 
 use super::{MONDAY, assert_redirects_to, entry_row};
 use crate::foods::units::add_unit;
@@ -454,20 +455,36 @@ async fn adding_a_food_in_a_food_unit_stores_the_units_name_and_copied_values() 
     assert!((carbs_g - 82.32).abs() < 1e-9, "{carbs_g}");
     assert!((fat_g - 2.16).abs() < 1e-9, "{fat_g}");
 
-    // The entry keeps its unit name after the unit is renamed or deleted.
+    // The entry keeps its unit name after the unit is renamed, and after
+    // it is deleted.
+    let assert_row_keeps_dl = async || {
+        let response = get(app(&db), &format!("/log/{MONDAY}")).await;
+
+        assert_in_order(
+            &response,
+            &[
+                r#"<article class="log-slot" id="lunch">"#,
+                "409 kcal · 12.4 g protein",
+                &entry_row("Vetemjöl · 2 dl (120 g)", "409", "12.4"),
+            ],
+        );
+        assert_lacks(&response, "kopp");
+    };
+    recipe_db::update_food_unit(
+        &db,
+        flour,
+        FoodUnitId::new(dl),
+        &UnitName::new("kopp").unwrap(),
+        Grams::new(60.0).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_row_keeps_dl().await;
+
     recipe_db::delete_food_unit(&db, flour, FoodUnitId::new(dl))
         .await
         .unwrap();
-    let response = get(app(&db), &format!("/log/{MONDAY}")).await;
-
-    assert_in_order(
-        &response,
-        &[
-            r#"<article class="log-slot" id="lunch">"#,
-            "409 kcal · 12.4 g protein",
-            &entry_row("Vetemjöl · 2 dl (120 g)", "409", "12.4"),
-        ],
-    );
+    assert_row_keeps_dl().await;
 }
 
 #[tokio::test]
