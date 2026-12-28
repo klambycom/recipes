@@ -528,15 +528,58 @@ struct ValidFood {
     entry: NewFoodEntry,
 }
 
+/// The most one food entry can weigh, in grams, so that its values stay
+/// finite and the entry can be read back.
+const MAX_GRAMS: f64 = 10_000.0;
+const TOO_MUCH: &str = "Amount must be at most 10000 g.";
+
+/// The first invalid field of a food form: one that the matching editor
+/// also refuses, or an amount over [`MAX_GRAMS`].
+#[derive(Clone, Copy)]
+enum FoodInvalid {
+    Field(Invalid),
+    TooMuch,
+}
+
+impl From<Invalid> for FoodInvalid {
+    fn from(field: Invalid) -> Self {
+        Self::Field(field)
+    }
+}
+
+/// The grams of the typed `amount` in `unit` of `food`, with the checks of
+/// [`checked_grams`] and at most [`MAX_GRAMS`].
+fn logged_grams(amount: &str, unit: &str, food: &ChosenFood) -> Result<Grams, FoodInvalid> {
+    let grams = checked_grams(amount, unit, food)?;
+    if grams.get() > MAX_GRAMS {
+        return Err(FoodInvalid::TooMuch);
+    }
+    Ok(grams)
+}
+
+/// Sets the messages of the amount fields for the invalid `field`.
+fn set_amount_errors(amount: &mut Amount, field: Option<FoodInvalid>) {
+    amount.value_error = match field {
+        Some(FoodInvalid::Field(Invalid::Amount)) => Some(INVALID_AMOUNT),
+        Some(FoodInvalid::TooMuch) => Some(TOO_MUCH),
+        _ => None,
+    };
+    amount.unit_error =
+        matches!(field, Some(FoodInvalid::Field(Invalid::Unit))).then_some(CHOOSE_A_UNIT);
+}
+
 impl FoodForm {
     /// The slot and the entry, or the first invalid of the food, the amount
     /// and the unit, and whether the slot is invalid. `chosen` is the food
     /// loaded for `food_id`.
-    fn validate(&self, chosen: Option<&ChosenFood>) -> Result<ValidFood, (Option<Invalid>, bool)> {
+    fn validate(
+        &self,
+        chosen: Option<&ChosenFood>,
+    ) -> Result<ValidFood, (Option<FoodInvalid>, bool)> {
         let slot = Slot::parse(&self.slot);
         let entry = match chosen {
-            None => Err(Invalid::Food),
-            Some(chosen) => checked_grams(&self.amount, &self.unit, chosen).and_then(|grams| {
+            None => Err(FoodInvalid::Field(Invalid::Food)),
+            Some(chosen) => logged_grams(&self.amount, &self.unit, chosen).and_then(|grams| {
                 // Both are valid, since `checked_grams` accepted them.
                 let amount = parse_grams(&self.amount).ok_or(Invalid::Amount)?;
                 let unit = chosen.unit_name(&self.unit).ok_or(Invalid::Unit)?;
@@ -566,17 +609,16 @@ async fn invalid_food(
     layout: Layout,
     form: FoodForm,
     chosen: Option<&ChosenFood>,
-    field: Option<Invalid>,
+    field: Option<FoodInvalid>,
     bad_slot: bool,
 ) -> Result<Response, AppError> {
     let mut results = Results::search(state, &form.q, chosen).await?;
-    let food = matches!(field, Some(Invalid::Food)).then_some(CHOOSE_A_FOOD);
+    let food = matches!(field, Some(FoodInvalid::Field(Invalid::Food))).then_some(CHOOSE_A_FOOD);
     if food.is_some() {
         results.described_by = Some("food-error");
     }
     let mut amount = Amount::new(chosen, form.amount, &form.unit);
-    amount.value_error = matches!(field, Some(Invalid::Amount)).then_some(INVALID_AMOUNT);
-    amount.unit_error = matches!(field, Some(Invalid::Unit)).then_some(CHOOSE_A_UNIT);
+    set_amount_errors(&mut amount, field);
     let slot = Slot::parse(&form.slot).unwrap_or(Slot::Breakfast);
     let page = AddPage {
         q: form.q,
@@ -621,7 +663,8 @@ pub async fn add_food(
     match recipe_db::create_food_entry(&state.db, &user.username, date, slot, &entry).await {
         Ok(_) => Ok(Redirect::to(&format!("/log/{date}#{}", slot.as_str())).into_response()),
         Err(recipe_db::Error::UnknownFood(_)) => {
-            invalid_food(&state, date, layout, form, None, Some(Invalid::Food), false).await
+            let field = Some(FoodInvalid::Field(Invalid::Food));
+            invalid_food(&state, date, layout, form, None, field, false).await
         }
         Err(error) => Err(error.into()),
     }
@@ -828,8 +871,8 @@ impl StoredFood {
 
     /// The amount, the unit's name and the grams to store, or the first
     /// invalid of the amount and the unit, with the checks of [`add_food`].
-    fn validate(&self, amount: &str, unit: &str) -> Result<(f64, &str, Grams), Invalid> {
-        let grams = checked_grams(amount, unit, &self.chosen)?;
+    fn validate(&self, amount: &str, unit: &str) -> Result<(f64, &str, Grams), FoodInvalid> {
+        let grams = logged_grams(amount, unit, &self.chosen)?;
         // Both are valid, since `checked_grams` accepted them.
         let amount = parse_grams(amount).ok_or(Invalid::Amount)?;
         let unit = self.chosen.unit_name(unit).ok_or(Invalid::Unit)?;
@@ -989,9 +1032,7 @@ pub async fn update(
             (_, valid) => {
                 let field = valid.err();
                 let mut amount = food.amount(form.amount, &form.unit);
-                amount.value_error =
-                    matches!(field, Some(Invalid::Amount)).then_some(INVALID_AMOUNT);
-                amount.unit_error = matches!(field, Some(Invalid::Unit)).then_some(CHOOSE_A_UNIT);
+                set_amount_errors(&mut amount, field);
                 let name = entry.name.clone();
                 (
                     EditFields::Food { name, amount },

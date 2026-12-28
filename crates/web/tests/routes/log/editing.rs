@@ -503,6 +503,57 @@ async fn saving_a_food_entry_with_a_bad_amount_says_why() {
 }
 
 #[tokio::test]
+async fn saving_a_food_entry_of_more_than_10000_g_says_so() {
+    let db = database().await;
+    let (_, dl, entry) = log_flour(&db).await;
+    let dl = format!("u{dl}");
+
+    // An amount like 1e308 g once scaled the stored values to `inf`.
+    for (amount, unit) in [("10000.001", "g"), ("1e308", "g"), ("166,667", &dl)] {
+        let response = post_form(
+            app(&db),
+            &save_uri(entry.id.get()),
+            &[("slot", "dinner"), ("amount", amount), ("unit", unit)],
+        )
+        .await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{amount:?} {unit:?}"
+        );
+        assert_in_order(
+            &response,
+            &[
+                NOT_SAVED,
+                &format!(
+                    r#"value="{amount}" aria-invalid="true" aria-describedby="amount-error-0""#
+                ),
+                r#"<small id="amount-error-0">Amount must be at most 10000 g.</small>"#,
+                &format!(r#"<option value="{unit}" selected>"#),
+            ],
+        );
+        assert_slot_selected(&response, "dinner");
+        assert_lacks(&response, "Amount must be a number");
+        assert_lacks(&response, "Choose a unit.");
+    }
+    assert_unchanged(&db, "local", &entry).await;
+
+    let response = post_form(
+        app(&db),
+        &save_uri(entry.id.get()),
+        &[("slot", "dinner"), ("amount", "10"), ("unit", "kg")],
+    )
+    .await;
+
+    assert_redirects_to(&response, &format!("/log/{MONDAY}#dinner"));
+    assert_eq!(
+        food_amount(&only_entry(&db, "local").await),
+        (10.0, "kg", 10_000.0)
+    );
+}
+
+#[tokio::test]
 async fn saving_a_food_entry_with_a_unit_that_isnt_the_foods_asks_for_one() {
     let db = database().await;
     let (flour, _, entry) = log_flour(&db).await;

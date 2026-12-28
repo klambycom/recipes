@@ -664,6 +664,85 @@ async fn adding_with_a_bad_amount_keeps_the_food_and_says_why() {
 }
 
 #[tokio::test]
+async fn adding_more_than_10000_g_says_so() {
+    let db = database().await;
+    let flour = insert_food(&db, "Vetemjöl", FLOUR).await;
+    let dl = add_unit(&db, flour, "dl", 60.0).await;
+    let dl = format!("u{dl}");
+
+    // 166.667 dl is 10000.02 g. An amount like 1e308 g once stored `inf`
+    // kcal and broke the day page.
+    for (amount, unit) in [
+        ("10000.001", "g"),
+        ("1e308", "g"),
+        ("11", "kg"),
+        ("166,667", &dl),
+    ] {
+        let response = post_form(
+            app(&db),
+            &format!("/log/{MONDAY}/foods"),
+            &[
+                ("slot", "lunch"),
+                ("food_id", &flour.get().to_string()),
+                ("amount", amount),
+                ("unit", unit),
+            ],
+        )
+        .await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{amount:?} {unit:?}"
+        );
+        assert_in_order(
+            &response,
+            &[
+                NOT_ADDED,
+                &food_radio(MONDAY, flour, true),
+                &format!(
+                    r#"value="{amount}" aria-invalid="true" aria-describedby="amount-error-0""#
+                ),
+                r#"<small id="amount-error-0">Amount must be at most 10000 g.</small>"#,
+                &format!(r#"<option value="{unit}" selected>"#),
+            ],
+        );
+        assert_lacks(&response, "Amount must be a number");
+        assert_lacks(&response, "Choose a unit.");
+    }
+    assert_nothing_stored(&db, "local").await;
+
+    for (amount, unit) in [("10000", "g"), ("10", "kg")] {
+        let response = post_form(
+            app(&db),
+            &format!("/log/{MONDAY}/foods"),
+            &[
+                ("slot", "lunch"),
+                ("food_id", &flour.get().to_string()),
+                ("amount", amount),
+                ("unit", unit),
+            ],
+        )
+        .await;
+
+        assert_redirects_to(&response, &format!("/log/{MONDAY}#lunch"));
+    }
+    let grams: Vec<f64> = stored(&db, "local", MONDAY)
+        .await
+        .iter()
+        .map(|entry| match &entry.kind {
+            EntryKind::Food { grams, .. } => grams.get(),
+            EntryKind::Estimate => panic!("{entry:?}"),
+        })
+        .collect();
+    assert_eq!(grams, [10_000.0, 10_000.0]);
+    assert_eq!(
+        get(app(&db), &format!("/log/{MONDAY}")).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
 async fn adding_with_a_unit_that_isnt_the_foods_asks_for_one() {
     let db = database().await;
     let flour = insert_food(&db, "Vetemjöl", FLOUR).await;
