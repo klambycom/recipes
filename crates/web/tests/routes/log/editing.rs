@@ -414,6 +414,48 @@ async fn editing_a_removed_food_is_allowed() {
     );
 }
 
+#[tokio::test]
+async fn editing_a_food_entry_whose_food_is_missing_is_a_server_error() {
+    let db = database().await;
+    let (flour, dl, entry) = log_flour(&db).await;
+    let id = entry.id.get();
+    // Only a corrupt database can lose the food: the app never deletes
+    // one, and the foreign key keeps it.
+    sqlx::query("PRAGMA foreign_keys = OFF")
+        .execute(&db)
+        .await
+        .unwrap();
+    for statement in [
+        "DELETE FROM food_unit WHERE food_id = ?",
+        "DELETE FROM food WHERE id = ?",
+    ] {
+        sqlx::query(statement)
+            .bind(flour.get())
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    for uri in [edit_uri(id), preview_uri(id, "1", "g")] {
+        let response = get(app(&db), &uri).await;
+
+        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR, "{uri}");
+    }
+    let response = post_form(
+        app(&db),
+        &save_uri(id),
+        &[
+            ("slot", "dinner"),
+            ("amount", "1"),
+            ("unit", &format!("u{dl}")),
+        ],
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_unchanged(&db, "local", &entry).await;
+}
+
 /// Checks that the entry is still as it was logged.
 async fn assert_unchanged(db: &SqlitePool, username: &str, entry: &LogEntry) {
     assert_eq!(&only_entry(db, username).await, entry);

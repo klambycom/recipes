@@ -768,10 +768,12 @@ impl StoredFood {
         else {
             return Ok(None);
         };
-        // Foods are only ever removed, never deleted, so the food is found.
+        // Foods are only ever removed, never deleted, and the entry's
+        // foreign key keeps its food, so a missing food means a corrupt
+        // database: a 500, like other corrupt stored values.
         let chosen = ChosenFood::load(state, Some(*food_id))
             .await?
-            .ok_or(AppError::NotFound)?;
+            .ok_or(AppError::Db(recipe_db::Error::UnknownFood(*food_id)))?;
         Ok(Some(Self {
             chosen,
             amount: *amount,
