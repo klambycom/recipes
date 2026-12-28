@@ -84,7 +84,7 @@ Add the middleware to the app's ingress, for example with the annotation `traefi
 
 ## What users share
 
-Every signed-in user sees and changes the same recipes, foods, food units and batches. Weight and waist entries belong to one user: they are keyed by the `Remote-User` username, and each user sees only their own ([ADR 0018](adr/0018-measurements-one-entry-per-user-and-day.md)). There is no user table. Renaming a user in Authelia detaches their entries: the new username starts with an empty history, and the old entries stay under the old one. Data added later that belongs to one user, such as a food log, is keyed the same way.
+Every signed-in user sees and changes the same recipes, foods, food units and batches. Weight and waist entries and food log entries belong to one user: they are keyed by the `Remote-User` username, and each user sees only their own ([ADR 0018](adr/0018-measurements-one-entry-per-user-and-day.md), [ADR 0019](adr/0019-log-entries-copy-values-one-table.md)). There is no user table. Renaming a user in Authelia detaches their entries: the new username starts with an empty history and log, and the old entries stay under the old one. Data added later that belongs to one user is keyed the same way.
 
 ## Local testing
 

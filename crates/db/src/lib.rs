@@ -1,11 +1,13 @@
 //! SQLite access for the recipe app: the connection pool, migrations, the
 //! food snapshot, foods and their units, manual foods, food search, recipes,
-//! their images and their batches, and users' body measurements.
+//! their images and their batches, and users' body measurements and daily
+//! logs.
 
 mod batch;
 mod food;
 mod image;
 mod livsmedelsverket;
+mod log;
 mod manual_food;
 mod measurement;
 mod recipe;
@@ -17,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use recipe_domain::food::FoodId;
+use recipe_domain::log::LogEntryId;
 use recipe_domain::measurement::MeasurementId;
 use recipe_domain::recipe::{BatchId, RecipeId};
 use recipe_domain::unit::{FoodUnitId, UnitName};
@@ -32,6 +35,10 @@ pub use image::{ImageInfo, StoredImage, get_recipe_image, remove_recipe_image, s
 pub use livsmedelsverket::{
     LIVSMEDELSVERKET_SNAPSHOT, Snapshot, SnapshotError, SnapshotRow, SyncOutcome,
     sync_livsmedelsverket,
+};
+pub use log::{
+    EntryKind, InvalidLogEntry, LogEntry, NewFoodEntry, create_estimate, create_food_entry,
+    delete_log_entry, get_log_entry, list_day, update_estimate, update_food_entry,
 };
 pub use manual_food::{
     create_manual_food, remove_manual_food, restore_manual_food, update_manual_food,
@@ -171,6 +178,27 @@ pub enum Error {
         #[source]
         reason: InvalidMeasurement,
     },
+
+    /// The user has no log entry with the id: it doesn't exist, belongs to
+    /// another user, or is of the other kind than the update expects.
+    #[error("log entry {} not found", .0.get())]
+    LogEntryNotFound(LogEntryId),
+
+    /// A stored log entry can't be read: its date, slot, a timestamp or a
+    /// value is invalid, or its food columns are only partly set. This means
+    /// a corrupt database.
+    #[error("stored log entry {} is invalid", id.get())]
+    InvalidLogEntry {
+        id: LogEntryId,
+        #[source]
+        reason: InvalidLogEntry,
+    },
+
+    /// A food entry to store has a value that isn't finite, for example
+    /// because an amount was so large that its kcal overflowed. Nothing is
+    /// stored, since the entry couldn't be read back.
+    #[error("log entry {field} is {value}, which is not finite")]
+    LogValueNotFinite { field: &'static str, value: f64 },
 }
 
 /// Opens a connection pool to the SQLite database at `path`.

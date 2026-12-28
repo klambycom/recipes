@@ -112,7 +112,8 @@ impl fmt::Display for MeasurementErrors {
 
 impl std::error::Error for MeasurementErrors {}
 
-/// Why a value of a [`Measurement`] is invalid.
+/// Why a value of a [`Measurement`] or a
+/// [`QuickEstimate`](crate::log::QuickEstimate) is invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueError {
     /// NaN or infinite.
@@ -125,7 +126,7 @@ pub enum ValueError {
 
 impl ValueError {
     /// Rounds `value` to one decimal and returns it if it is in `range`.
-    fn check(value: f64, range: &RangeInclusive<f64>) -> Result<f64, Self> {
+    pub(crate) fn check(value: f64, range: &RangeInclusive<f64>) -> Result<f64, Self> {
         if !value.is_finite() {
             return Err(Self::NotFinite);
         }

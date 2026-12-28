@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% import "log/fields.html" as fields %}
+
+{% block title %}Edit entry – Log – Recipe app{% endblock %}
+
+{% block nav_log %} aria-current="page"{% endblock %}
+
+{% block content %}
+<a href="/log/{{ date }}" class="log-back">‹ {{ heading }}</a>
+<h1>Edit entry</h1>
+
+<article class="log-edit">
+  {% if invalid %}
+  <p class="form-errors" role="alert">The entry wasn't saved. Fix the fields marked below.</p>
+  {% endif %}
+  <form method="post" action="/log/entries/{{ id }}">
+    {% match entry %}
+    {% when EditFields::Food { name, amount } %}
+    <p class="log-edit-food"><strong>{{ name }}</strong></p>
+    <div id="food-amount-{{ position }}">
+      {% include "amounts/amount.html" %}
+    </div>
+    {% when EditFields::Estimate { form, errors } %}
+    {% call fields::estimate_fields(form, errors) %}{% endcall %}
+    {% endmatch %}
+    {% call fields::slot_field("slot", slots, slot_error) %}{% endcall %}
+    <div class="form-actions">
+      <button type="submit">Save</button>
+      <a href="/log/{{ date }}" role="button" class="secondary outline">Cancel</a>
+    </div>
+  </form>
+</article>
+{% endblock %}

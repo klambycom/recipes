@@ -1,0 +1,5 @@
+{% include "log/results.html" %}
+<div id="food-amount-{{ position }}" hx-swap-oob="true">
+  {% include "amounts/amount.html" %}
+</div>
+<input type="hidden" id="food-q" name="q" value="{{ q }}" hx-swap-oob="true">

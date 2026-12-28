@@ -1951,6 +1951,125 @@ td.weight-actions button {
   color: var(--pico-muted-color);
 }
 
+/* The log's day page: the heading with its date, the previous and next
+   days beside the date picker, the day's totals, then a card per slot with
+   its totals, its entries with their values, Edit and Delete on the
+   right, and Add. */
+.log-heading {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+nav.log-days {
+  flex-wrap: wrap;
+  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  margin-bottom: var(--pico-spacing);
+}
+
+form.log-date-picker {
+  display: flex;
+  gap: calc(var(--pico-spacing) / 2);
+  margin: 0;
+}
+
+form.log-date-picker input,
+form.log-date-picker button {
+  width: auto;
+  margin: 0;
+}
+
+.log-day-totals {
+  font-size: 1.125rem;
+}
+
+article.log-slot > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 var(--pico-spacing);
+}
+
+article.log-slot h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.log-slot-totals {
+  margin: 0;
+  color: var(--pico-muted-color);
+}
+
+ul.log-entries {
+  padding: 0;
+}
+
+ul.log-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--pico-spacing);
+  list-style: none;
+}
+
+ul.log-entries .name {
+  flex: 1;
+}
+
+ul.log-entries .num {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.log-entry-actions {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pico-spacing);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.log-entry-actions form {
+  margin: 0;
+}
+
+.log-entry-actions button {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+}
+
+.log-empty {
+  color: var(--pico-muted-color);
+}
+
+/* The add page: a link back to the day, a card with the food search and
+   its results in a scrolling list, then the amount, the preview and the
+   slot, and below it a card with the quick-estimate form. */
+.log-back {
+  display: inline-block;
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+article.log-add-food h2,
+article.log-add-estimate h2 {
+  font-size: 1.25rem;
+}
+
+/* The edit page: the food's name above its amount, or the quick-estimate
+   fields, then the slot. */
+.log-edit-food {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.log-food-results {
+  max-height: 22rem;
+  margin: 0 0 calc(var(--pico-spacing) / 2);
+}
+
+.log-food-results:not(:has(fieldset, p)) {
+  display: none;
+}
+
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
 .form-errors {
   color: var(--pico-del-color);

@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT grams, kcal, protein_g, carbs_g, fat_g FROM log_entry\n         WHERE id = ? AND username = ? AND food_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "grams",
+        "ordinal": 0,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "log_entry",
+            "name": "grams"
+          }
+        }
+      },
+      {
+        "name": "kcal",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "log_entry",
+            "name": "kcal"
+          }
+        }
+      },
+      {
+        "name": "protein_g",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "log_entry",
+            "name": "protein_g"
+          }
+        }
+      },
+      {
+        "name": "carbs_g",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "log_entry",
+            "name": "carbs_g"
+          }
+        }
+      },
+      {
+        "name": "fat_g",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "log_entry",
+            "name": "fat_g"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "45cb6fc27e4a1ce19a1a184cc0ccc2945ce570adf67b20acfae3f699cbf74ab8"
+}

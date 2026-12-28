@@ -50,7 +50,8 @@ impl From<recipe_db::Error> for AppError {
             recipe_db::Error::RecipeNotFound(_)
             | recipe_db::Error::BatchNotFound(_)
             | recipe_db::Error::FoodUnitNotFound { .. }
-            | recipe_db::Error::MeasurementNotFound(_) => Self::NotFound,
+            | recipe_db::Error::MeasurementNotFound(_)
+            | recipe_db::Error::LogEntryNotFound(_) => Self::NotFound,
             error => Self::Db(error),
         }
     }
@@ -270,6 +271,14 @@ mod tests {
     fn measurement_not_found_is_not_found() {
         let id = recipe_domain::measurement::MeasurementId::new(1);
         let err = AppError::from(recipe_db::Error::MeasurementNotFound(id));
+        assert!(matches!(err, AppError::NotFound), "{err:?}");
+        assert_eq!(err.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn log_entry_not_found_is_not_found() {
+        let id = recipe_domain::log::LogEntryId::new(1);
+        let err = AppError::from(recipe_db::Error::LogEntryNotFound(id));
         assert!(matches!(err, AppError::NotFound), "{err:?}");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
     }

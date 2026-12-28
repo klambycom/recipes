@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE log_entry\n         SET slot = ?, amount = ?, unit = ?, grams = ?,\n             kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ?, updated_at = ?\n         WHERE id = ? AND username = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "ed1fb70dea90aa208584e884389e9eed51559a4226c285d6cbe08629d1f157d8"
+}

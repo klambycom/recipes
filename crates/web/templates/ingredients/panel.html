@@ -16,7 +16,7 @@
     <form id="match-form-{{ position }}" hx-post="/recipes/{{ id }}/ingredients/{{ position }}" hx-target="#match-panel" hx-swap="innerHTML" hx-include="#food-search-{{ position }}">
       <input type="hidden" name="text" value="{{ text }}">
       <div id="food-amount-{{ position }}">
-        {% include "ingredients/amount.html" %}
+        {% include "amounts/amount.html" %}
       </div>
       {% if let Some(message) = food_error %}
       <small id="food-error-{{ position }}" class="form-errors food-error">{{ message }}</small>
