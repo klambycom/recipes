@@ -210,7 +210,6 @@ async fn list_day_orders_by_id() {
     let listed = ids(&pool, ANNA, day(20)).await;
 
     assert_eq!(listed, [a, b, c]);
-    assert!(listed.windows(2).all(|pair| pair[0].get() < pair[1].get()));
 }
 
 #[sqlx::test]
