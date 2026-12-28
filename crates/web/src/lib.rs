@@ -3,6 +3,7 @@
 //! The `recipe-app` binary (`main.rs`) wires these together. They live in a
 //! library so the router tests can build the same router.
 
+mod amounts;
 mod assets;
 pub mod auth;
 mod batches;
