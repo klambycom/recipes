@@ -978,9 +978,9 @@ pub async fn edit(
 
 /// `GET /log/entries/{id}/preview?amount=…&unit=…`: the grams of the amount
 /// in the unit of the food entry's food, with the entry's stored values
-/// scaled to them. Without a valid amount or a unit of the food, the
-/// figures are left out. An unknown id, another user's or a quick
-/// estimate's is a 404.
+/// scaled to them. Without a valid amount of at most [`MAX_GRAMS`] or a
+/// unit of the food, the figures are left out. An unknown id, another
+/// user's or a quick estimate's is a 404.
 pub async fn edit_preview(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
