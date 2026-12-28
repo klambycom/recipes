@@ -35,19 +35,33 @@ impl ChosenFood {
         Ok(Some(Self { food, units }))
     }
 
-    /// The weight in grams of the unit chosen as `value` in a form: a
-    /// built-in unit by name, or one of this food's units as `u<id>`.
-    /// `None` for anything else, such as a unit of another food or one
-    /// deleted meanwhile.
-    fn unit_grams(&self, value: &str) -> Option<f64> {
-        if let Some(&(_, grams)) = BUILT_IN_UNITS.iter().find(|(name, _)| *name == value) {
-            return Some(grams);
+    /// The name and the weight in grams of the unit chosen as `value` in a
+    /// form: a built-in unit by name, or one of this food's units as
+    /// `u<id>`. `None` for anything else, such as a unit of another food or
+    /// one deleted meanwhile.
+    fn chosen_unit(&self, value: &str) -> Option<(&str, f64)> {
+        if let Some(&(name, grams)) = BUILT_IN_UNITS.iter().find(|(name, _)| *name == value) {
+            return Some((name, grams));
         }
         let id = value.strip_prefix('u')?.parse::<i64>().ok()?;
         self.units
             .iter()
             .find(|unit| unit.id.get() == id)
-            .map(|unit| unit.grams.get())
+            .map(|unit| (unit.name.as_str(), unit.grams.get()))
+    }
+
+    /// The weight in grams of the unit chosen as `value`, see
+    /// [`Self::chosen_unit`].
+    fn unit_grams(&self, value: &str) -> Option<f64> {
+        self.chosen_unit(value).map(|(_, grams)| grams)
+    }
+
+    /// The name to store for the unit chosen as `value`: `g`, `hg` or `kg`
+    /// as is, and a food unit `u<id>` by its name, so a later rename or
+    /// delete of the unit doesn't change what was stored. `None` like
+    /// [`Self::chosen_unit`].
+    pub(crate) fn unit_name(&self, value: &str) -> Option<&str> {
+        self.chosen_unit(value).map(|(name, _)| name)
     }
 }
 
@@ -229,18 +243,49 @@ pub(crate) fn checked_grams(amount: &str, unit: &str, food: &ChosenFood) -> Resu
 #[cfg(test)]
 mod tests {
     use recipe_domain::food::{FoodSource, Nutrients};
+    use recipe_domain::unit::{FoodUnitId, UnitName};
 
     use super::*;
 
-    #[test]
-    fn preview_figures_scale_the_values_per_100_g_to_the_grams() {
-        let food = Food {
+    fn flour() -> Food {
+        Food {
             id: FoodId::new(1),
             source: FoodSource::Livsmedelsverket,
             name: "Mjöl".to_owned(),
             name_en: None,
             nutrients: Nutrients::new(160.0, 3.0, 0.0, 0.0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn unit_name_is_a_built_in_unit_as_is_or_the_food_units_name() {
+        let unit = |id: i64, name: &str, grams: f64| FoodUnit {
+            id: FoodUnitId::new(id),
+            name: UnitName::new(name).unwrap(),
+            grams: Grams::new(grams).unwrap(),
         };
+        let food = ChosenFood {
+            food: flour(),
+            units: vec![unit(7, "dl", 60.0), unit(9, "Påse", 2000.0)],
+        };
+
+        for (value, name) in [
+            ("g", "g"),
+            ("hg", "hg"),
+            ("kg", "kg"),
+            ("u7", "dl"),
+            ("u9", "Påse"),
+        ] {
+            assert_eq!(food.unit_name(value), Some(name), "{value:?}");
+        }
+        for value in ["", "G", "dl", "u8", "u", "7", "u07x", " g"] {
+            assert_eq!(food.unit_name(value), None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn preview_figures_scale_the_values_per_100_g_to_the_grams() {
+        let food = flour();
         let figures = |grams: f64| preview_figures(&food, Grams::new(grams).unwrap());
 
         assert_eq!(

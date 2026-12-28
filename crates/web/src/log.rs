@@ -2,21 +2,40 @@
 //! meal slot and the day's kcal and protein.
 
 use askama::Template;
-use axum::Extension;
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Form, Router};
 use jiff::civil::Date;
-use recipe_db::{EntryKind, LogEntry};
-use recipe_domain::log::{Slot, Totals, day_totals};
+use recipe_db::{EntryKind, LogEntry, NewFoodEntry};
+use recipe_domain::food::{FoodId, search_words};
+use recipe_domain::log::{Slot, Totals, day_totals, food_values};
 use serde::Deserialize;
 
-use crate::amounts::format_amount;
+use crate::amounts::{
+    Amount, CHOOSE_A_FOOD, CHOOSE_A_UNIT, ChosenFood, FoodOption, INVALID_AMOUNT, Invalid, Preview,
+    checked_grams, format_amount,
+};
 use crate::auth::{CurrentUser, Layout};
 use crate::dates::{parse_past_date, today};
-use crate::error::AppError;
-use crate::numbers::{format_grams, format_kcal, format_weight};
+use crate::error::{self, AppError};
+use crate::foods::parse_food_id;
+use crate::numbers::{format_grams, format_kcal, format_weight, parse_grams};
 use crate::routes::AppState;
+
+/// The log's routes, behind the same layers as the rest of the app (see
+/// [`crate::routes::router`]).
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/log", get(today_page))
+        .route("/log/{date}", get(day))
+        .route("/log/{date}/add", get(add))
+        .route("/log/{date}/add/foods", get(foods))
+        .route("/log/{date}/add/amount", get(amount))
+        .route("/log/{date}/add/preview", get(preview))
+        .route("/log/{date}/foods", post(add_food))
+}
 
 /// Parses the date in a log URL: a past date or today, written exactly as
 /// [`Date`] writes it, so each day has one URL. Anything else is a 404.
@@ -212,6 +231,374 @@ pub async fn day(
     let today = today();
     let date = parse_day(&date, today)?;
     day_page(&state, &user, date, today, layout).await
+}
+
+/// How many foods the add page's search shows, besides the chosen food.
+const SEARCH_LIMIT: usize = 20;
+
+/// The suffix of the ids in the shared amount and preview templates. The
+/// add page has one food form.
+const POSITION: u32 = 0;
+
+/// The amount a food starts with, in `g`.
+const DEFAULT_GRAMS: &str = "100";
+
+const CHOOSE_A_SLOT: &str = "Choose a meal.";
+
+/// The URL of the add page's grams preview for `date`.
+fn preview_url(date: Date) -> String {
+    format!("/log/{date}/add/preview")
+}
+
+/// A slot in the slot list.
+struct SlotOption {
+    value: &'static str,
+    label: &'static str,
+    selected: bool,
+}
+
+/// Every slot, with `selected` selected.
+fn slot_options(selected: Slot) -> Vec<SlotOption> {
+    Slot::ALL
+        .into_iter()
+        .map(|slot| SlotOption {
+            value: slot.as_str(),
+            label: slot.label(),
+            selected: slot == selected,
+        })
+        .collect()
+}
+
+/// The foods to choose from on the add page.
+struct Results {
+    foods: Vec<FoodOption>,
+    /// Whether a search ran, because the query kept a word (see
+    /// [`search_words`]), so an empty list says "No foods found".
+    searched: bool,
+    /// The id of the food error that describes the choices, after a save
+    /// without a valid food.
+    described_by: Option<&'static str>,
+}
+
+impl Results {
+    /// Searches for `q`, with the `chosen` food first and checked, even if
+    /// the search doesn't find it. It isn't listed twice.
+    async fn search(
+        state: &AppState,
+        q: &str,
+        chosen: Option<&ChosenFood>,
+    ) -> Result<Self, AppError> {
+        let found = recipe_db::search_foods(&state.db, q, SEARCH_LIMIT).await?;
+        let chosen = chosen.map(|chosen| &chosen.food);
+        let others = found
+            .iter()
+            .filter(|food| chosen.is_none_or(|chosen| chosen.id != food.id))
+            .map(|food| FoodOption::new(food, false));
+        Ok(Self {
+            foods: chosen
+                .map(|food| FoodOption::new(food, true))
+                .into_iter()
+                .chain(others)
+                .collect(),
+            searched: !search_words(q).is_empty(),
+            described_by: None,
+        })
+    }
+}
+
+/// The messages of the add page's food form. Only the first invalid of the
+/// food, the amount and the unit gets one, as in the matching editor; the
+/// slot is checked on its own.
+#[derive(Default)]
+struct FoodErrors {
+    slot: Option<&'static str>,
+    food: Option<&'static str>,
+}
+
+#[derive(Template)]
+#[template(path = "log/add.html")]
+struct AddPage {
+    /// `YYYY-MM-DD`.
+    date: String,
+    heading: String,
+    slots: Vec<SlotOption>,
+    q: String,
+    position: u32,
+    preview_url: String,
+    results: Results,
+    amount: Amount,
+    errors: FoodErrors,
+    invalid: bool,
+    layout: Layout,
+}
+
+/// The add page's query. A missing or unknown slot selects Breakfast.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AddQuery {
+    slot: String,
+}
+
+/// `GET /log/{date}/add?slot=…`: the page that adds a food to the day,
+/// with the slot `slot` selected, or Breakfast for a missing or unknown
+/// one. A future, invalid or non-canonical date is a 404.
+pub async fn add(
+    State(state): State<AppState>,
+    Path(date): Path<String>,
+    layout: Layout,
+    query: Result<Query<AddQuery>, QueryRejection>,
+) -> Result<Html<String>, AppError> {
+    let today = today();
+    let date = parse_day(&date, today)?;
+    let slot = query
+        .ok()
+        .and_then(|Query(query)| Slot::parse(&query.slot))
+        .unwrap_or(Slot::Breakfast);
+    let page = AddPage {
+        date: date.to_string(),
+        heading: heading(date, today),
+        slots: slot_options(slot),
+        q: String::new(),
+        position: POSITION,
+        preview_url: preview_url(date),
+        results: Results::search(&state, "", None).await?,
+        amount: Amount::new(None, DEFAULT_GRAMS.to_owned(), "g"),
+        errors: FoodErrors::default(),
+        invalid: false,
+        layout,
+    };
+    Ok(Html(page.render()?))
+}
+
+/// The response to a new search: the results, the amount fields for no
+/// food, and the query for the form, swapped out of band.
+#[derive(Template)]
+#[template(path = "log/search.html")]
+struct SearchFragment {
+    date: String,
+    q: String,
+    position: u32,
+    preview_url: String,
+    results: Results,
+    amount: Amount,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Search {
+    q: String,
+}
+
+/// `GET /log/{date}/add/foods?q=…`: the add page's results for a new query,
+/// with no food checked. The amount fields are reset to 100 g of no food,
+/// so they never belong to a food that is no longer checked. A future,
+/// invalid or non-canonical date is a 404.
+pub async fn foods(
+    State(state): State<AppState>,
+    Path(date): Path<String>,
+    Query(search): Query<Search>,
+) -> Result<Html<String>, AppError> {
+    let date = parse_day(&date, today())?;
+    let fragment = SearchFragment {
+        date: date.to_string(),
+        position: POSITION,
+        preview_url: preview_url(date),
+        results: Results::search(&state, &search.q, None).await?,
+        q: search.q,
+        amount: Amount::new(None, DEFAULT_GRAMS.to_owned(), "g"),
+    };
+    Ok(Html(fragment.render()?))
+}
+
+#[derive(Template)]
+#[template(path = "amounts/amount.html")]
+struct AmountFragment {
+    position: u32,
+    preview_url: String,
+    amount: Amount,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AmountQuery {
+    food_id: String,
+}
+
+/// `GET /log/{date}/add/amount?food_id=…`: the amount and unit fields for
+/// the chosen food, 100 g, and their preview with the link to the food's
+/// units. A missing, malformed or unknown food gives only `g`, `hg` and
+/// `kg` and an empty preview. A future, invalid or non-canonical date is a
+/// 404.
+pub async fn amount(
+    State(state): State<AppState>,
+    Path(date): Path<String>,
+    Query(query): Query<AmountQuery>,
+) -> Result<Html<String>, AppError> {
+    let date = parse_day(&date, today())?;
+    let food = parse_food_id(&query.food_id).ok();
+    let chosen = ChosenFood::load(&state, food).await?;
+    let fragment = AmountFragment {
+        position: POSITION,
+        preview_url: preview_url(date),
+        amount: Amount::new(chosen.as_ref(), DEFAULT_GRAMS.to_owned(), "g"),
+    };
+    Ok(Html(fragment.render()?))
+}
+
+#[derive(Template)]
+#[template(path = "amounts/preview.html")]
+struct PreviewFragment {
+    position: u32,
+    preview: Preview,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PreviewQuery {
+    food_id: String,
+    amount: String,
+    unit: String,
+}
+
+/// `GET /log/{date}/add/preview?food_id=…&amount=…&unit=…`: the grams of
+/// the amount in the unit of the food, with their kcal and protein, parsed
+/// like [`add_food`] parses them. Without a known food, a valid amount or a unit of
+/// the food, the figures are left out, with no message. A future, invalid
+/// or non-canonical date is a 404.
+pub async fn preview(
+    State(state): State<AppState>,
+    Path(date): Path<String>,
+    Query(query): Query<PreviewQuery>,
+) -> Result<Html<String>, AppError> {
+    parse_day(&date, today())?;
+    let food = query.food_id.parse().ok().map(FoodId::new);
+    let chosen = ChosenFood::load(&state, food).await?;
+    let fragment = PreviewFragment {
+        position: POSITION,
+        preview: Preview::new(chosen.as_ref(), &query.amount, &query.unit),
+    };
+    Ok(Html(fragment.render()?))
+}
+
+/// The posted food form. A missing field is empty.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FoodForm {
+    slot: String,
+    food_id: String,
+    amount: String,
+    unit: String,
+    q: String,
+}
+
+/// A valid food form, as it is stored.
+struct ValidFood {
+    slot: Slot,
+    entry: NewFoodEntry,
+}
+
+impl FoodForm {
+    /// The slot and the entry, or the first invalid of the food, the amount
+    /// and the unit, and whether the slot is invalid. `chosen` is the food
+    /// loaded for `food_id`.
+    fn validate(&self, chosen: Option<&ChosenFood>) -> Result<ValidFood, (Option<Invalid>, bool)> {
+        let slot = Slot::parse(&self.slot);
+        let entry = match chosen {
+            None => Err(Invalid::Food),
+            Some(chosen) => checked_grams(&self.amount, &self.unit, chosen).and_then(|grams| {
+                // Both are valid, since `checked_grams` accepted them.
+                let amount = parse_grams(&self.amount).ok_or(Invalid::Amount)?;
+                let unit = chosen.unit_name(&self.unit).ok_or(Invalid::Unit)?;
+                Ok(NewFoodEntry {
+                    food_id: chosen.food.id,
+                    name: chosen.food.name.clone(),
+                    amount: amount.get(),
+                    unit: unit.to_owned(),
+                    grams,
+                    values: food_values(&chosen.food.nutrients, grams),
+                })
+            }),
+        };
+        match (slot, entry) {
+            (Some(slot), Ok(entry)) => Ok(ValidFood { slot, entry }),
+            (slot, entry) => Err((entry.err(), slot.is_none())),
+        }
+    }
+}
+
+/// The add page again with 422 and the messages: the posted query and its
+/// results with the chosen food checked, and the typed amount and unit in
+/// the list of the chosen food's units.
+async fn invalid_food(
+    state: &AppState,
+    date: Date,
+    layout: Layout,
+    form: FoodForm,
+    chosen: Option<&ChosenFood>,
+    field: Option<Invalid>,
+    bad_slot: bool,
+) -> Result<Response, AppError> {
+    let mut results = Results::search(state, &form.q, chosen).await?;
+    let food = matches!(field, Some(Invalid::Food)).then_some(CHOOSE_A_FOOD);
+    if food.is_some() {
+        results.described_by = Some("food-error");
+    }
+    let mut amount = Amount::new(chosen, form.amount, &form.unit);
+    amount.value_error = matches!(field, Some(Invalid::Amount)).then_some(INVALID_AMOUNT);
+    amount.unit_error = matches!(field, Some(Invalid::Unit)).then_some(CHOOSE_A_UNIT);
+    let page = AddPage {
+        date: date.to_string(),
+        heading: heading(date, today()),
+        slots: slot_options(Slot::parse(&form.slot).unwrap_or(Slot::Breakfast)),
+        q: form.q,
+        position: POSITION,
+        preview_url: preview_url(date),
+        results,
+        amount,
+        errors: FoodErrors {
+            slot: bad_slot.then_some(CHOOSE_A_SLOT),
+            food,
+        },
+        invalid: true,
+        layout,
+    };
+    error::unprocessable(&page)
+}
+
+/// `POST /log/{date}/foods`: logs the amount of the chosen food in the slot,
+/// with the food's name and the values of the grams copied, and the unit
+/// stored by its name (ADR 0019). Redirects to the day's slot, or shows the
+/// add page again with 422 and a message for the slot and for the first
+/// invalid of the food, the amount and the unit, with the same checks as
+/// the matching editor. A future, invalid or non-canonical date is a 404.
+pub async fn add_food(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(date): Path<String>,
+    layout: Layout,
+    form: Result<Form<FoodForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let date = parse_day(&date, today())?;
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    let food = form.food_id.parse().ok().map(FoodId::new);
+    let chosen = ChosenFood::load(&state, food).await?;
+    let ValidFood { slot, entry } = match form.validate(chosen.as_ref()) {
+        Ok(valid) => valid,
+        Err((field, bad_slot)) => {
+            return invalid_food(&state, date, layout, form, chosen.as_ref(), field, bad_slot)
+                .await;
+        }
+    };
+    match recipe_db::create_food_entry(&state.db, &user.username, date, slot, &entry).await {
+        Ok(_) => Ok(Redirect::to(&format!("/log/{date}#{}", slot.as_str())).into_response()),
+        Err(recipe_db::Error::UnknownFood(_)) => {
+            invalid_food(&state, date, layout, form, None, Some(Invalid::Food), false).await
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Add food – Log – Recipe app{% endblock %}
+
+{% block nav_log %} aria-current="page"{% endblock %}
+
+{% block content %}
+<a href="/log/{{ date }}" class="log-back">‹ {{ heading }}</a>
+<h1>Add food</h1>
+
+<article class="log-add-food">
+  {% if invalid %}
+  <p class="form-errors" role="alert">The food wasn't added. Fix the fields marked below.</p>
+  {% endif %}
+  {#- The search is outside the form, so Enter in it doesn't save. The form
+      gets the query from the hidden field, which a search swaps. #}
+  <label for="food-search">Search foods</label>
+  <input id="food-search" type="search" name="q" value="{{ q }}" autocomplete="off" hx-get="/log/{{ date }}/add/foods" hx-trigger="input changed delay:300ms, search" hx-target="#food-results-{{ position }}" hx-swap="innerHTML swapEmpty:true">
+  <form method="post" action="/log/{{ date }}/foods">
+    <input type="hidden" id="food-q" name="q" value="{{ q }}">
+    <div id="food-results-{{ position }}" class="match-results log-food-results">
+      {% include "log/results.html" %}
+    </div>
+    {% if let Some(message) = errors.food %}
+    <small id="food-error" class="form-errors food-error">{{ message }}</small>
+    {% endif %}
+    <div id="food-amount-{{ position }}">
+      {% include "amounts/amount.html" %}
+    </div>
+    <label for="slot">Meal</label>
+    <select id="slot" name="slot"{% if errors.slot.is_some() %} aria-invalid="true" aria-describedby="slot-error"{% endif %}>
+      {% for slot in slots %}
+      <option value="{{ slot.value }}"{% if slot.selected %} selected{% endif %}>{{ slot.label }}</option>
+      {% endfor %}
+    </select>
+    {% if let Some(message) = errors.slot %}
+    <small id="slot-error">{{ message }}</small>
+    {% endif %}
+    <div class="form-actions">
+      <button type="submit">Add</button>
+      <a href="/log/{{ date }}" role="button" class="secondary outline">Cancel</a>
+    </div>
+  </form>
+</article>
+{% endblock %}

@@ -132,8 +132,7 @@ pub fn router(state: AppState) -> Router {
             "/foods/{id}/units/{unit_id}/delete",
             post(foods::delete_unit),
         )
-        .route("/log", get(log::today_page))
-        .route("/log/{date}", get(log::day))
+        .merge(log::routes())
         .route("/weight", get(weight::index).post(weight::log))
         .route("/weight/{id}", post(weight::update))
         .route("/weight/{id}/edit", get(weight::edit))

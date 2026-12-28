@@ -2021,6 +2021,22 @@ ul.log-entries .num {
   color: var(--pico-muted-color);
 }
 
+/* The add page: a link back to the day, the food search with its results
+   in a scrolling list, then the amount, the preview and the slot. */
+.log-back {
+  display: inline-block;
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+.log-food-results {
+  max-height: 22rem;
+  margin: 0 0 calc(var(--pico-spacing) / 2);
+}
+
+.log-food-results:not(:has(fieldset, p)) {
+  display: none;
+}
+
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
 .form-errors {
   color: var(--pico-del-color);

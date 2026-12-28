@@ -2,6 +2,8 @@
 //! previous and next days, the date picker, dates in URLs, the Log tab, and
 //! entries per user.
 
+mod adding;
+
 use axum::http::{StatusCode, header};
 use jiff::civil::Date;
 use recipe_db::{NewFoodEntry, SqlitePool};
@@ -77,7 +79,7 @@ fn slot_head(slot: &str, label: &str, kcal: &str, protein: &str) -> String {
     )
 }
 
-fn entry_row(text: &str, kcal: &str, protein: &str) -> String {
+pub(crate) fn entry_row(text: &str, kcal: &str, protein: &str) -> String {
     format!(
         r#"<li><span class="name">{text}</span><span class="num">{kcal} kcal</span><span class="num">{protein} g protein</span></li>"#
     )
@@ -110,7 +112,7 @@ fn tomorrow() -> Date {
 }
 
 /// A Monday, long past.
-const MONDAY: Date = jiff::civil::date(2025, 3, 3);
+pub(crate) const MONDAY: Date = jiff::civil::date(2025, 3, 3);
 
 #[tokio::test]
 async fn empty_day_shows_four_slots_with_nothing_logged_and_zero_totals() {
@@ -275,7 +277,7 @@ async fn date_picker_goes_to_the_shown_date_up_to_today() {
     );
 }
 
-fn assert_redirects_to(response: &TestResponse, location: &str) {
+pub(crate) fn assert_redirects_to(response: &TestResponse, location: &str) {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     assert_eq!(header(response, &header::LOCATION), location);
 }
