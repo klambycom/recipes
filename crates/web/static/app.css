@@ -1953,7 +1953,8 @@ td.weight-actions button {
 
 /* The log's day page: the heading with its date, the previous and next
    days beside the date picker, the day's totals, then a card per slot with
-   its totals, its entries with their values on the right, and Add. */
+   its totals, its entries with their values, Edit and Delete on the
+   right, and Add. */
 .log-heading {
   margin-bottom: calc(var(--pico-spacing) / 2);
 }
@@ -2004,7 +2005,9 @@ ul.log-entries {
 
 ul.log-entries li {
   display: flex;
-  gap: var(--pico-spacing);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--pico-spacing);
   list-style: none;
 }
 
@@ -2015,6 +2018,24 @@ ul.log-entries .name {
 ul.log-entries .num {
   white-space: nowrap;
   text-align: right;
+}
+
+.log-entry-actions {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pico-spacing);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.log-entry-actions form {
+  margin: 0;
+}
+
+.log-entry-actions button {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
 }
 
 .log-empty {
@@ -2032,6 +2053,12 @@ ul.log-entries .num {
 article.log-add-food h2,
 article.log-add-estimate h2 {
   font-size: 1.25rem;
+}
+
+/* The edit page: the food's name above its amount, or the quick-estimate
+   fields, then the slot. */
+.log-edit-food {
+  margin-bottom: calc(var(--pico-spacing) / 2);
 }
 
 .log-food-results {

@@ -3,6 +3,7 @@
 //! entries per user.
 
 mod adding;
+mod editing;
 mod estimating;
 
 use axum::http::{StatusCode, header};
@@ -80,9 +81,10 @@ fn slot_head(slot: &str, label: &str, kcal: &str, protein: &str) -> String {
     )
 }
 
+/// An entry's row on the day page, up to its Edit and Delete.
 pub(crate) fn entry_row(text: &str, kcal: &str, protein: &str) -> String {
     format!(
-        r#"<li><span class="name">{text}</span><span class="num">{kcal} kcal</span><span class="num">{protein} g protein</span></li>"#
+        r#"<li><span class="name">{text}</span><span class="num">{kcal} kcal</span><span class="num">{protein} g protein</span><span class="log-entry-actions">"#
     )
 }
 

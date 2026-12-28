@@ -39,7 +39,7 @@
   {%- else %}
   <ul class="log-entries">
     {%- for row in section.rows %}
-    <li><span class="name">{{ row.name }}{% if let Some(amount) = row.amount %} · {{ amount }}{% endif %}</span><span class="num">{{ row.totals.kcal }} kcal</span><span class="num">{{ row.totals.protein }} g protein</span></li>
+    <li><span class="name">{{ row.name }}{% if let Some(amount) = row.amount %} · {{ amount }}{% endif %}</span><span class="num">{{ row.totals.kcal }} kcal</span><span class="num">{{ row.totals.protein }} g protein</span><span class="log-entry-actions"><a href="/log/entries/{{ row.id }}/edit">Edit<span class="visually-hidden"> {{ row.name }}</span></a><form method="post" action="/log/entries/{{ row.id }}/delete"><button type="submit" class="secondary outline">Delete<span class="visually-hidden"> {{ row.name }}</span></button></form></span></li>
     {%- endfor %}
   </ul>
   {%- endif %}

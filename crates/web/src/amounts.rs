@@ -63,6 +63,29 @@ impl ChosenFood {
     pub(crate) fn unit_name(&self, value: &str) -> Option<&str> {
         self.chosen_unit(value).map(|(name, _)| name)
     }
+
+    /// The reverse of [`Self::unit_name`], for editing an entry stored as
+    /// `amount` in the unit named `unit` and weighing `grams`: the value in
+    /// the unit list of the unit with that name, ignoring case, if the
+    /// amount as the form shows it ([`format_amount`]) still weighs `grams`
+    /// in it. `None` if the unit has been deleted, renamed or given another
+    /// weight since, so the form shows the grams in `g` instead and a save
+    /// that keeps them doesn't change the entry.
+    pub(crate) fn stored_unit(&self, amount: f64, unit: &str, grams: Grams) -> Option<String> {
+        let unit_lower = unit.to_lowercase();
+        let value = BUILT_IN_UNITS
+            .iter()
+            .find(|(name, _)| *name == unit_lower)
+            .map(|&(name, _)| name.to_owned())
+            .or_else(|| {
+                self.units
+                    .iter()
+                    .find(|food_unit| food_unit.name.same_as(unit))
+                    .map(unit_value)
+            })?;
+        let shown = checked_grams(&format_amount(amount), &value, self).ok()?;
+        (shown == grams).then_some(value)
+    }
 }
 
 /// A form's amount and unit fields, and the grams preview. They are
@@ -281,6 +304,36 @@ mod tests {
         for value in ["", "G", "dl", "u8", "u", "7", "u07x", " g"] {
             assert_eq!(food.unit_name(value), None, "{value:?}");
         }
+    }
+
+    #[test]
+    fn stored_unit_is_the_unit_with_the_name_that_still_gives_the_grams() {
+        let unit = |id: i64, name: &str, grams: f64| FoodUnit {
+            id: FoodUnitId::new(id),
+            name: UnitName::new(name).unwrap(),
+            grams: Grams::new(grams).unwrap(),
+        };
+        let food = ChosenFood {
+            food: flour(),
+            units: vec![unit(7, "dl", 60.0), unit(9, "Påse", 2000.0)],
+        };
+        let stored = |amount: f64, name: &str, grams: f64| {
+            food.stored_unit(amount, name, Grams::new(grams).unwrap())
+        };
+
+        assert_eq!(stored(2.0, "dl", 120.0).as_deref(), Some("u7"));
+        assert_eq!(stored(2.0, "DL", 120.0).as_deref(), Some("u7"));
+        assert_eq!(stored(0.5, "påse", 1000.0).as_deref(), Some("u9"));
+        assert_eq!(stored(150.0, "g", 150.0).as_deref(), Some("g"));
+        assert_eq!(stored(1.2, "hg", 120.0).as_deref(), Some("hg"));
+        assert_eq!(stored(0.07, "hg", 7.0).as_deref(), Some("hg"));
+        assert_eq!(stored(1.0, "KG", 1000.0).as_deref(), Some("kg"));
+        // Renamed or deleted.
+        assert_eq!(stored(2.0, "kopp", 120.0), None);
+        // Given another weight.
+        assert_eq!(stored(2.0, "dl", 110.0), None);
+        // An amount the form can't show exactly.
+        assert_eq!(stored(0.123_4, "dl", 7.404), None);
     }
 
     #[test]

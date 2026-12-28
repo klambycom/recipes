@@ -17,9 +17,9 @@ use crate::support::{
     post_form, post_form_with, send, today,
 };
 
-const BUILT_IN: [(&str, &str); 3] = [("g", "g"), ("hg", "hg"), ("kg", "kg")];
+pub(crate) const BUILT_IN: [(&str, &str); 3] = [("g", "g"), ("hg", "hg"), ("kg", "kg")];
 
-const FLOUR: [f64; 4] = [341.0, 10.3, 68.6, 1.8];
+pub(crate) const FLOUR: [f64; 4] = [341.0, 10.3, 68.6, 1.8];
 
 fn add_uri(date: Date, slot: &str) -> String {
     format!("/log/{date}/add?slot={slot}")
@@ -60,7 +60,7 @@ pub(crate) fn slot_options(selected: &str) -> Vec<String> {
 }
 
 #[track_caller]
-fn assert_slot_selected(response: &TestResponse, selected: &str) {
+pub(crate) fn assert_slot_selected(response: &TestResponse, selected: &str) {
     let options = slot_options(selected);
     let mut needles = vec![r#"<select id="slot" name="slot""#];
     needles.extend(options.iter().map(String::as_str));
@@ -78,7 +78,7 @@ fn food_radio(date: Date, food: FoodId, checked: bool) -> String {
 
 /// The grams preview, with the figures (an empty string for none) and the
 /// link to the units of `food`.
-fn preview(figures: &str, food: Option<FoodId>) -> String {
+pub(crate) fn preview(figures: &str, food: Option<FoodId>) -> String {
     let link = food.map_or(String::new(), |food| {
         format!(
             r#" <a href="/foods/{}">Units for this food</a>"#,
@@ -93,7 +93,7 @@ fn preview(figures: &str, food: Option<FoodId>) -> String {
 /// [`crate::ingredients::saving::assert_amount_fields`], only the unit list's
 /// options are counted, since the add page also has the slot list.
 #[track_caller]
-fn assert_amount(
+pub(crate) fn assert_amount(
     response: &TestResponse,
     amount: &str,
     units: &[(&str, &str)],

@@ -11,10 +11,11 @@ use jiff::civil::Date;
 use recipe_db::{EntryKind, LogEntry, NewFoodEntry};
 use recipe_domain::food::{FoodId, search_words};
 use recipe_domain::log::{
-    KCAL, LABEL_MAX_CHARS, LabelError, PROTEIN_G, QuickEstimate, QuickEstimateErrors, Slot, Totals,
-    day_totals, food_values,
+    KCAL, LABEL_MAX_CHARS, LabelError, LogEntryId, PROTEIN_G, QuickEstimate, QuickEstimateErrors,
+    Slot, Totals, day_totals, food_values, scale_values,
 };
 use recipe_domain::measurement::ValueError;
+use recipe_domain::recipe::{Grams, NutrientTotals};
 use serde::Deserialize;
 
 use crate::amounts::{
@@ -25,6 +26,7 @@ use crate::auth::{CurrentUser, Layout};
 use crate::dates::{parse_past_date, today};
 use crate::error::{self, AppError};
 use crate::foods::parse_food_id;
+use crate::ids::parse_url_id;
 use crate::numbers::{format_grams, format_kcal, format_weight, parse_decimal, parse_grams};
 use crate::routes::AppState;
 
@@ -40,6 +42,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/log/{date}/add/preview", get(preview))
         .route("/log/{date}/foods", post(add_food))
         .route("/log/{date}/estimates", post(add_estimate))
+        .route("/log/entries/{id}", post(update))
+        .route("/log/entries/{id}/edit", get(edit))
+        .route("/log/entries/{id}/preview", get(edit_preview))
+        .route("/log/entries/{id}/delete", post(delete))
 }
 
 /// Parses the date in a log URL: a past date or today, written exactly as
@@ -97,6 +103,8 @@ impl TotalsText {
 
 /// An entry on the day page.
 struct EntryRow {
+    /// For the Edit and Delete links.
+    id: i64,
     /// The food's name or the quick estimate's label.
     name: String,
     /// For a food, the amount, unit and grams: "2 dl (120 g)".
@@ -120,6 +128,7 @@ impl EntryRow {
             EntryKind::Estimate => None,
         };
         Self {
+            id: entry.id.get(),
             name: entry.name.clone(),
             amount,
             totals: TotalsText::new(entry.kcal, entry.protein_g),
@@ -727,6 +736,309 @@ pub async fn add_estimate(
             error::unprocessable(&page)
         }
     }
+}
+
+fn parse_entry_id(id: &str) -> Result<LogEntryId, AppError> {
+    parse_url_id(id).map(LogEntryId::new)
+}
+
+/// A food entry with what editing it needs: the food with its current
+/// units, which turn a new amount into grams, and the stored values and
+/// grams, which those grams scale. The food's current values are never
+/// used (see [`recipe_db::update_food_entry`]).
+struct StoredFood {
+    chosen: ChosenFood,
+    amount: f64,
+    unit: String,
+    grams: Grams,
+    values: NutrientTotals,
+}
+
+impl StoredFood {
+    /// The food and values of `entry`, or `None` for a quick estimate.
+    async fn load(state: &AppState, entry: &LogEntry) -> Result<Option<Self>, AppError> {
+        let EntryKind::Food {
+            food_id,
+            amount,
+            unit,
+            grams,
+            carbs_g,
+            fat_g,
+        } = &entry.kind
+        else {
+            return Ok(None);
+        };
+        // Foods are only ever removed, never deleted, so the food is found.
+        let chosen = ChosenFood::load(state, Some(*food_id))
+            .await?
+            .ok_or(AppError::NotFound)?;
+        Ok(Some(Self {
+            chosen,
+            amount: *amount,
+            unit: unit.clone(),
+            grams: *grams,
+            values: NutrientTotals {
+                kcal: entry.kcal,
+                protein_g: entry.protein_g,
+                carbs_g: *carbs_g,
+                fat_g: *fat_g,
+            },
+        }))
+    }
+
+    /// The preview of `amount` in `unit`: its grams, with the stored values
+    /// scaled to them.
+    fn preview(&self, amount: &str, unit: &str) -> Preview {
+        Preview {
+            food_id: Some(self.chosen.food.id.get()),
+            figures: checked_grams(amount, unit, &self.chosen).ok().map(|grams| {
+                let values = scale_values(&self.values, grams.get() / self.grams.get());
+                (
+                    format_weight(grams),
+                    format_kcal(values.kcal),
+                    format_grams(values.protein_g),
+                )
+            }),
+        }
+    }
+
+    /// The amount fields with `value` and the unit `selected`, as
+    /// [`Amount::new`] makes them, and the preview of [`Self::preview`].
+    fn amount(&self, value: String, selected: &str) -> Amount {
+        let mut amount = Amount::new(Some(&self.chosen), value, selected);
+        let selected = amount
+            .units
+            .iter()
+            .find(|unit| unit.selected)
+            .map_or_else(|| "g".to_owned(), |unit| unit.value.clone());
+        amount.preview = self.preview(&amount.value, &selected);
+        amount
+    }
+
+    /// The amount fields as stored: the amount in its unit, or the grams in
+    /// `g` if the unit has changed since (see [`ChosenFood::stored_unit`]).
+    fn stored_amount(&self) -> Amount {
+        match self.chosen.stored_unit(self.amount, &self.unit, self.grams) {
+            Some(unit) => self.amount(format_amount(self.amount), &unit),
+            None => self.amount(format_amount(self.grams.get()), "g"),
+        }
+    }
+
+    /// The amount, the unit's name and the grams to store, or the first
+    /// invalid of the amount and the unit, with the checks of [`add_food`].
+    fn validate(&self, amount: &str, unit: &str) -> Result<(f64, &str, Grams), Invalid> {
+        let grams = checked_grams(amount, unit, &self.chosen)?;
+        // Both are valid, since `checked_grams` accepted them.
+        let amount = parse_grams(amount).ok_or(Invalid::Amount)?;
+        let unit = self.chosen.unit_name(unit).ok_or(Invalid::Unit)?;
+        Ok((amount.get(), unit, grams))
+    }
+}
+
+/// The fields of the edit page, by the entry's kind.
+enum EditFields {
+    /// A food: its stored name and the amount fields.
+    Food { name: String, amount: Amount },
+    Estimate {
+        form: EstimateForm,
+        errors: EstimateErrors,
+    },
+}
+
+#[derive(Template)]
+#[template(path = "log/edit.html")]
+struct EditPage {
+    id: i64,
+    /// The entry's day, `YYYY-MM-DD`.
+    date: String,
+    heading: String,
+    slots: Vec<SlotOption>,
+    slot_error: Option<&'static str>,
+    position: u32,
+    preview_url: String,
+    entry: EditFields,
+    invalid: bool,
+    layout: Layout,
+}
+
+impl EditPage {
+    /// The page for `entry` with `slot` selected and `fields`, without
+    /// messages.
+    fn new(entry: &LogEntry, slot: Slot, fields: EditFields, layout: Layout) -> Self {
+        let id = entry.id.get();
+        Self {
+            id,
+            date: entry.eaten_on.to_string(),
+            heading: heading(entry.eaten_on, today()),
+            slots: slot_options(slot),
+            slot_error: None,
+            position: POSITION,
+            preview_url: format!("/log/entries/{id}/preview"),
+            entry: fields,
+            invalid: false,
+            layout,
+        }
+    }
+}
+
+/// `GET /log/entries/{id}/edit`: the form for one of the user's entries.
+/// A food entry shows its amount in its unit, or its grams in `g` if the
+/// unit has been deleted, renamed or given another weight since; a quick
+/// estimate shows its label, kcal and protein. An unknown id, or another
+/// user's, is a 404.
+pub async fn edit(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    layout: Layout,
+) -> Result<Html<String>, AppError> {
+    let id = parse_entry_id(&id)?;
+    let entry = recipe_db::get_log_entry(&state.db, &user.username, id).await?;
+    let fields = match StoredFood::load(&state, &entry).await? {
+        Some(food) => EditFields::Food {
+            name: entry.name.clone(),
+            amount: food.stored_amount(),
+        },
+        None => EditFields::Estimate {
+            form: EstimateForm {
+                slot: entry.slot.as_str().to_owned(),
+                label: entry.name.clone(),
+                kcal: format_amount(entry.kcal),
+                protein: format_amount(entry.protein_g),
+            },
+            errors: EstimateErrors::default(),
+        },
+    };
+    let page = EditPage::new(&entry, entry.slot, fields, layout);
+    Ok(Html(page.render()?))
+}
+
+/// `GET /log/entries/{id}/preview?amount=…&unit=…`: the grams of the amount
+/// in the unit of the food entry's food, with the entry's stored values
+/// scaled to them. Without a valid amount or a unit of the food, the
+/// figures are left out. An unknown id, another user's or a quick
+/// estimate's is a 404.
+pub async fn edit_preview(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    Query(query): Query<PreviewQuery>,
+) -> Result<Html<String>, AppError> {
+    let id = parse_entry_id(&id)?;
+    let entry = recipe_db::get_log_entry(&state.db, &user.username, id).await?;
+    let food = StoredFood::load(&state, &entry)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let fragment = PreviewFragment {
+        position: POSITION,
+        preview: food.preview(&query.amount, &query.unit),
+    };
+    Ok(Html(fragment.render()?))
+}
+
+/// The posted edit form, with the fields of both kinds. A missing field is
+/// empty.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct EditForm {
+    slot: String,
+    amount: String,
+    unit: String,
+    label: String,
+    kcal: String,
+    protein: String,
+}
+
+/// `POST /log/entries/{id}`: saves one of the user's entries and redirects
+/// to its day's slot. A food entry gets the slot, amount and unit, and its
+/// stored values are scaled by the new grams; a quick estimate gets the
+/// slot, label, kcal and protein. Shows the form again with 422 and the
+/// messages of the add page. An unknown id, or another user's, is a 404.
+pub async fn update(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    layout: Layout,
+    form: Result<Form<EditForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let id = parse_entry_id(&id)?;
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    let entry = recipe_db::get_log_entry(&state.db, &user.username, id).await?;
+    let slot = Slot::parse(&form.slot);
+    let (fields, slot_error) = if let Some(food) = StoredFood::load(&state, &entry).await? {
+        match (slot, food.validate(&form.amount, &form.unit)) {
+            (Some(slot), Ok((amount, unit, grams))) => {
+                recipe_db::update_food_entry(
+                    &state.db,
+                    &user.username,
+                    id,
+                    slot,
+                    amount,
+                    unit,
+                    grams,
+                )
+                .await?;
+                return Ok(saved(entry.eaten_on, slot));
+            }
+            (_, valid) => {
+                let field = valid.err();
+                let mut amount = food.amount(form.amount, &form.unit);
+                amount.value_error =
+                    matches!(field, Some(Invalid::Amount)).then_some(INVALID_AMOUNT);
+                amount.unit_error = matches!(field, Some(Invalid::Unit)).then_some(CHOOSE_A_UNIT);
+                let name = entry.name.clone();
+                (
+                    EditFields::Food { name, amount },
+                    slot.is_none().then_some(CHOOSE_A_SLOT),
+                )
+            }
+        }
+    } else {
+        let form = EstimateForm {
+            slot: form.slot,
+            label: form.label,
+            kcal: form.kcal,
+            protein: form.protein,
+        };
+        match form.validate() {
+            Ok((slot, estimate)) => {
+                recipe_db::update_estimate(&state.db, &user.username, id, slot, &estimate).await?;
+                return Ok(saved(entry.eaten_on, slot));
+            }
+            Err(errors) => {
+                let slot_error = errors.slot;
+                (EditFields::Estimate { form, errors }, slot_error)
+            }
+        }
+    };
+    let page = EditPage {
+        slot_error,
+        invalid: true,
+        ..EditPage::new(&entry, slot.unwrap_or(entry.slot), fields, layout)
+    };
+    error::unprocessable(&page)
+}
+
+/// The redirect after a save, to the slot on the entry's day.
+fn saved(date: Date, slot: Slot) -> Response {
+    Redirect::to(&format!("/log/{date}#{}", slot.as_str())).into_response()
+}
+
+/// `POST /log/entries/{id}/delete`: deletes one of the user's entries and
+/// redirects to its slot on its day. An unknown id, or another user's, is a
+/// 404.
+pub async fn delete(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let id = parse_entry_id(&id)?;
+    let entry = recipe_db::get_log_entry(&state.db, &user.username, id).await?;
+    recipe_db::delete_log_entry(&state.db, &user.username, id).await?;
+    Ok(saved(entry.eaten_on, entry.slot))
 }
 
 #[cfg(test)]
