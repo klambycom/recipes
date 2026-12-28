@@ -229,6 +229,30 @@ async fn edit_preview_scales_the_stored_values_not_the_foods_current_ones() {
 }
 
 #[tokio::test]
+async fn edit_preview_leaves_out_the_figures_above_10000_g() {
+    let db = database().await;
+    let (flour, dl, entry) = log_flour(&db).await;
+    let dl = format!("u{dl}");
+    let id = entry.id.get();
+    let at_most = "= <strong>10000 g</strong> · 34100 kcal · 1030.0 g protein";
+
+    for (amount, unit, figures) in [
+        ("10000", "g", at_most),
+        ("10", "kg", at_most),
+        ("10000.001", "g", ""),
+        ("1e308", "g", ""),
+        ("166,667", &dl, ""),
+    ] {
+        let uri = preview_uri(id, amount, unit);
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_fragment(&response);
+        assert_eq!(response.body.trim(), preview(figures, Some(flour)), "{uri}");
+    }
+}
+
+#[tokio::test]
 async fn edit_preview_of_a_quick_estimate_is_not_found() {
     let db = database().await;
     let entry = log_sandwich(&db, "local").await;
@@ -505,7 +529,7 @@ async fn saving_a_food_entry_with_a_bad_amount_says_why() {
 #[tokio::test]
 async fn saving_a_food_entry_of_more_than_10000_g_says_so() {
     let db = database().await;
-    let (_, dl, entry) = log_flour(&db).await;
+    let (flour, dl, entry) = log_flour(&db).await;
     let dl = format!("u{dl}");
 
     // An amount like 1e308 g once scaled the stored values to `inf`.
@@ -533,6 +557,7 @@ async fn saving_a_food_entry_of_more_than_10000_g_says_so() {
                 &format!(r#"<option value="{unit}" selected>"#),
             ],
         );
+        assert_contains(&response, &preview("", Some(flour)));
         assert_slot_selected(&response, "dinner");
         assert_lacks(&response, "Amount must be a number");
         assert_lacks(&response, "Choose a unit.");

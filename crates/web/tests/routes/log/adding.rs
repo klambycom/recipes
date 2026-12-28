@@ -411,6 +411,31 @@ async fn preview_fragment_shows_the_grams_kcal_and_protein() {
 }
 
 #[tokio::test]
+async fn preview_fragment_leaves_out_the_figures_above_10000_g() {
+    let db = database().await;
+    let flour = insert_food(&db, "Vetemjöl", FLOUR).await;
+    let dl = add_unit(&db, flour, "dl", 60.0).await;
+    let dl = format!("u{dl}");
+    let food_id = flour.get().to_string();
+    let at_most = "= <strong>10000 g</strong> · 34100 kcal · 1030.0 g protein";
+
+    for (amount, unit, figures) in [
+        ("10000", "g", at_most),
+        ("10", "kg", at_most),
+        ("10000.001", "g", ""),
+        ("1e308", "g", ""),
+        ("166,667", &dl, ""),
+    ] {
+        let uri = preview_uri(MONDAY, &food_id, amount, unit);
+        let response = send(app(&db), htmx_request(&uri, None)).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_fragment(&response);
+        assert_eq!(response.body.trim(), preview(figures, Some(flour)), "{uri}");
+    }
+}
+
+#[tokio::test]
 async fn adding_a_food_in_a_food_unit_stores_the_units_name_and_copied_values() {
     let db = database().await;
     let flour = insert_food(&db, "Vetemjöl", FLOUR).await;
@@ -707,6 +732,7 @@ async fn adding_more_than_10000_g_says_so() {
                 &format!(r#"<option value="{unit}" selected>"#),
             ],
         );
+        assert_contains(&response, &preview("", Some(flour)));
         assert_lacks(&response, "Amount must be a number");
         assert_lacks(&response, "Choose a unit.");
     }

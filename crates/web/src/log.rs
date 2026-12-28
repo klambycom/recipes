@@ -493,9 +493,9 @@ pub struct PreviewQuery {
 
 /// `GET /log/{date}/add/preview?food_id=…&amount=…&unit=…`: the grams of
 /// the amount in the unit of the food, with their kcal and protein, parsed
-/// like [`add_food`] parses them. Without a known food, a valid amount or a unit of
-/// the food, the figures are left out, with no message. A future, invalid
-/// or non-canonical date is a 404.
+/// like [`add_food`] parses them. Without a known food, a valid amount of
+/// at most [`MAX_GRAMS`] or a unit of the food, the figures are left out,
+/// with no message. A future, invalid or non-canonical date is a 404.
 pub async fn preview(
     State(state): State<AppState>,
     Path(date): Path<String>,
@@ -506,9 +506,19 @@ pub async fn preview(
     let chosen = ChosenFood::load(&state, food).await?;
     let fragment = PreviewFragment {
         position: POSITION,
-        preview: Preview::new(chosen.as_ref(), &query.amount, &query.unit),
+        preview: logged_preview(chosen.as_ref(), &query.amount, &query.unit),
     };
     Ok(Html(fragment.render()?))
+}
+
+/// The preview of [`Preview::new`], but without figures if a save would
+/// refuse the amount, see [`logged_grams`].
+fn logged_preview(food: Option<&ChosenFood>, amount: &str, unit: &str) -> Preview {
+    let mut preview = Preview::new(food, amount, unit);
+    if food.is_some_and(|food| logged_grams(amount, unit, food).is_err()) {
+        preview.figures = None;
+    }
+    preview
 }
 
 /// The posted food form. A missing field is empty.
@@ -618,6 +628,13 @@ async fn invalid_food(
         results.described_by = Some("food-error");
     }
     let mut amount = Amount::new(chosen, form.amount, &form.unit);
+    let selected = amount
+        .units
+        .iter()
+        .find(|unit| unit.selected)
+        .map_or("g", |unit| unit.value.as_str());
+    let preview = logged_preview(chosen, &amount.value, selected);
+    amount.preview = preview;
     set_amount_errors(&mut amount, field);
     let slot = Slot::parse(&form.slot).unwrap_or(Slot::Breakfast);
     let page = AddPage {
@@ -832,11 +849,12 @@ impl StoredFood {
     }
 
     /// The preview of `amount` in `unit`: its grams, with the stored values
-    /// scaled to them.
+    /// scaled to them. Without figures if a save would refuse the amount,
+    /// see [`logged_grams`].
     fn preview(&self, amount: &str, unit: &str) -> Preview {
         Preview {
             food_id: Some(self.chosen.food.id.get()),
-            figures: checked_grams(amount, unit, &self.chosen).ok().map(|grams| {
+            figures: logged_grams(amount, unit, &self.chosen).ok().map(|grams| {
                 let values = scale_values(&self.values, grams.get() / self.grams.get());
                 (
                     format_weight(grams),
