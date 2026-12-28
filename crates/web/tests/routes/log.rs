@@ -110,7 +110,7 @@ fn tomorrow() -> Date {
 }
 
 /// A Monday, long past.
-const MONDAY: Date = jiff::civil::date(2026, 12, 21);
+const MONDAY: Date = jiff::civil::date(2025, 3, 3);
 
 #[tokio::test]
 async fn empty_day_shows_four_slots_with_nothing_logged_and_zero_totals() {
@@ -192,7 +192,7 @@ async fn day_with_entries_shows_totals_per_slot_and_day_and_rows_in_order() {
     assert_in_order(
         &response,
         &[
-            &heading("Monday 2026-12-21", MONDAY),
+            &heading("Monday 2025-03-03", MONDAY),
             &day_totals("1304", "44.6"),
             &slot_head("breakfast", "Breakfast", "250", "8.0"),
             &entry_row("Gröt", "250", "8.0"),
@@ -249,9 +249,9 @@ async fn older_day_is_named_by_weekday_and_date() {
     assert_in_order(
         &response,
         &[
-            &heading("Monday 2026-12-21", MONDAY),
-            &previous_link(jiff::civil::date(2026, 12, 20)),
-            &next_link(jiff::civil::date(2026, 12, 22)),
+            &heading("Monday 2025-03-03", MONDAY),
+            &previous_link(jiff::civil::date(2025, 3, 2)),
+            &next_link(jiff::civil::date(2025, 3, 4)),
         ],
     );
 }
@@ -287,12 +287,12 @@ async fn date_picker_redirects_to_the_parsed_date() {
 
     for (uri, location) in [
         (
-            "/log?date=2026-12-21".to_owned(),
-            "/log/2026-12-21".to_owned(),
+            "/log?date=2025-03-03".to_owned(),
+            "/log/2025-03-03".to_owned(),
         ),
         (
-            "/log?date=%202026-12-21%20".to_owned(),
-            "/log/2026-12-21".to_owned(),
+            "/log?date=%202025-03-03%20".to_owned(),
+            "/log/2025-03-03".to_owned(),
         ),
         (format!("/log?date={today}"), format!("/log/{today}")),
     ] {
@@ -310,7 +310,7 @@ async fn date_picker_refuses_empty_invalid_and_future_dates() {
         "/log?date=".to_owned(),
         "/log?date=%20".to_owned(),
         "/log?date=2026-02-30".to_owned(),
-        "/log?date=20261221".to_owned(),
+        "/log?date=20250303".to_owned(),
         "/log?date=%C3%B6".to_owned(),
         "/log?date=%0A".to_owned(),
         "/log?date=..%2Ffoods".to_owned(),
@@ -328,9 +328,9 @@ async fn day_page_refuses_future_invalid_and_non_canonical_dates() {
     let db = database().await;
 
     for uri in [
-        "/log/%202026-12-21".to_owned(),
-        "/log/2026-12-21%20".to_owned(),
-        "/log/20261221".to_owned(),
+        "/log/%202025-03-03".to_owned(),
+        "/log/2025-03-03%20".to_owned(),
+        "/log/20250303".to_owned(),
         "/log/2026-02-30".to_owned(),
         "/log/2026-13-01".to_owned(),
         "/log/today".to_owned(),
