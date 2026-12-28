@@ -20,7 +20,7 @@ use tracing::Level;
 use crate::assets;
 use crate::auth::{self, Auth, Layout};
 use crate::error::{self, AppError};
-use crate::{batches, foods, images, ingredients, recipes, weight};
+use crate::{batches, foods, images, ingredients, log, recipes, weight};
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -132,6 +132,8 @@ pub fn router(state: AppState) -> Router {
             "/foods/{id}/units/{unit_id}/delete",
             post(foods::delete_unit),
         )
+        .route("/log", get(log::today_page))
+        .route("/log/{date}", get(log::day))
         .route("/weight", get(weight::index).post(weight::log))
         .route("/weight/{id}", post(weight::update))
         .route("/weight/{id}/edit", get(weight::edit))

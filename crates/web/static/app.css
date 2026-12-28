@@ -1951,6 +1951,76 @@ td.weight-actions button {
   color: var(--pico-muted-color);
 }
 
+/* The log's day page: the heading with its date, the previous and next
+   days beside the date picker, the day's totals, then a card per slot with
+   its totals, its entries with their values on the right, and Add. */
+.log-heading {
+  margin-bottom: calc(var(--pico-spacing) / 2);
+}
+
+nav.log-days {
+  flex-wrap: wrap;
+  gap: calc(var(--pico-spacing) / 2) var(--pico-spacing);
+  margin-bottom: var(--pico-spacing);
+}
+
+form.log-date-picker {
+  display: flex;
+  gap: calc(var(--pico-spacing) / 2);
+  margin: 0;
+}
+
+form.log-date-picker input,
+form.log-date-picker button {
+  width: auto;
+  margin: 0;
+}
+
+.log-day-totals {
+  font-size: 1.125rem;
+}
+
+article.log-slot > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 var(--pico-spacing);
+}
+
+article.log-slot h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.log-slot-totals {
+  margin: 0;
+  color: var(--pico-muted-color);
+}
+
+ul.log-entries {
+  padding: 0;
+}
+
+ul.log-entries li {
+  display: flex;
+  gap: var(--pico-spacing);
+  list-style: none;
+}
+
+ul.log-entries .name {
+  flex: 1;
+}
+
+ul.log-entries .num {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.log-empty {
+  color: var(--pico-muted-color);
+}
+
 /* Field messages are colored by Pico (`[aria-invalid=true] + small`). */
 .form-errors {
   color: var(--pico-del-color);

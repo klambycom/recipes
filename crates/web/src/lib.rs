@@ -15,6 +15,7 @@ mod ids;
 mod images;
 pub mod ingredient_match;
 mod ingredients;
+mod log;
 mod numbers;
 pub mod recipe_form;
 mod recipes;

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Log – Recipe app{% endblock %}
+
+{% block nav_log %} aria-current="page"{% endblock %}
+
+{% block content %}
+<hgroup class="log-heading">
+  <h1>{{ heading }}</h1>
+  <p><time datetime="{{ date }}">{{ date }}</time></p>
+</hgroup>
+
+<nav class="log-days" aria-label="Days">
+  <ul>
+    {%- if let Some(previous) = previous %}
+    <li><a href="/log/{{ previous }}" rel="prev">Previous day</a></li>
+    {%- endif %}
+    {%- if let Some(next) = next %}
+    <li><a href="/log/{{ next }}" rel="next">Next day</a></li>
+    {%- endif %}
+  </ul>
+  <form method="get" action="/log" class="log-date-picker">
+    <label for="date" class="visually-hidden">Go to date</label>
+    <input id="date" name="date" type="date" max="{{ today }}" value="{{ date }}" required>
+    <button type="submit" class="secondary">Go</button>
+  </form>
+</nav>
+
+<p class="log-day-totals"><strong>{{ totals.kcal }} kcal</strong> · <strong>{{ totals.protein }} g</strong> protein</p>
+
+{% for section in slots %}
+<article class="log-slot" id="{{ section.slot }}">
+  <header>
+    <h2>{{ section.label }}</h2>
+    <p class="log-slot-totals">{{ section.totals.kcal }} kcal · {{ section.totals.protein }} g protein</p>
+  </header>
+  {%- if section.rows.is_empty() %}
+  <p class="log-empty">Nothing logged</p>
+  {%- else %}
+  <ul class="log-entries">
+    {%- for row in section.rows %}
+    <li><span class="name">{{ row.name }}{% if let Some(amount) = row.amount %} · {{ amount }}{% endif %}</span><span class="num">{{ row.totals.kcal }} kcal</span><span class="num">{{ row.totals.protein }} g protein</span></li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+  <a href="/log/{{ date }}/add?slot={{ section.slot }}" class="log-add">Add<span class="visually-hidden"> to {{ section.label }}</span></a>
+</article>
+{% endfor %}
+{% endblock %}

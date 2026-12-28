@@ -106,7 +106,7 @@ pub(crate) struct UnitOption {
 
 /// An amount read from a line, with at most 3 decimals and no trailing
 /// zeros: "1/3" gives "0.333", "1,5" gives "1.5".
-fn format_amount(amount: f64) -> String {
+pub(crate) fn format_amount(amount: f64) -> String {
     let text = format!("{amount:.3}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

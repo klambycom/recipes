@@ -127,13 +127,13 @@ async fn nav_links_to_weight_after_foods() {
             "<span>Weight</span></a>",
         ],
     );
-    // Only Log and Plan are still to come.
+    // Only Plan is still to come.
     assert_eq!(
         response
             .body
             .matches(r#"aria-disabled="true" title="Coming soon""#)
             .count(),
-        2
+        1
     );
 }
 

@@ -7,6 +7,7 @@ mod foods;
 mod images;
 mod import;
 mod ingredients;
+mod log;
 mod recipe_form;
 mod recipes;
 mod shell;
