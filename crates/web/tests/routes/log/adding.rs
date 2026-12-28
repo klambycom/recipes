@@ -153,12 +153,17 @@ async fn add_page_has_the_search_the_amount_and_the_slot_from_the_query() {
     assert_eq!(response.status, StatusCode::OK);
     assert_full_page(&response);
     assert_current_section(&response, "/log");
-    assert_contains(&response, "<title>Add food – Log – Recipe app</title>");
+    assert_contains(
+        &response,
+        "<title>Add to the log – Log – Recipe app</title>",
+    );
     assert_in_order(
         &response,
         &[
             &format!(r#"<a href="/log/{MONDAY}" class="log-back">‹ Monday 2025-03-03</a>"#),
-            "<h1>Add food</h1>",
+            "<h1>Add to the log</h1>",
+            r#"<article class="log-add-food">"#,
+            "<h2>Food</h2>",
             &format!(
                 r##"<input id="food-search" type="search" name="q" value="" autocomplete="off" hx-get="/log/{MONDAY}/add/foods" hx-trigger="input changed delay:300ms, search" hx-target="#food-results-0" hx-swap="innerHTML swapEmpty:true">"##
             ),

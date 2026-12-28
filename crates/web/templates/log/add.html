@@ -27,15 +27,16 @@
       </div>
 {% endmacro %}
 
-{% block title %}Add food – Log – Recipe app{% endblock %}
+{% block title %}Add to the log – Log – Recipe app{% endblock %}
 
 {% block nav_log %} aria-current="page"{% endblock %}
 
 {% block content %}
 <a href="/log/{{ date }}" class="log-back">‹ {{ heading }}</a>
-<h1>Add food</h1>
+<h1>Add to the log</h1>
 
 <article class="log-add-food">
+  <h2>Food</h2>
   {% if food_invalid %}
   <p class="form-errors" role="alert">The food wasn't added. Fix the fields marked below.</p>
   {% endif %}

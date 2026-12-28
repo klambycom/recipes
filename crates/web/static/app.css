@@ -2021,14 +2021,15 @@ ul.log-entries .num {
   color: var(--pico-muted-color);
 }
 
-/* The add page: a link back to the day, the food search with its results
-   in a scrolling list, then the amount, the preview and the slot, and
-   below it the quick-estimate form. */
+/* The add page: a link back to the day, a card with the food search and
+   its results in a scrolling list, then the amount, the preview and the
+   slot, and below it a card with the quick-estimate form. */
 .log-back {
   display: inline-block;
   margin-bottom: calc(var(--pico-spacing) / 2);
 }
 
+article.log-add-food h2,
 article.log-add-estimate h2 {
   font-size: 1.25rem;
 }
