@@ -47,7 +47,7 @@ fn slot_option(value: &str, label: &str, selected: bool) -> String {
 }
 
 /// The slot list, with the slot `selected` selected.
-fn slot_options(selected: &str) -> Vec<String> {
+pub(crate) fn slot_options(selected: &str) -> Vec<String> {
     [
         ("breakfast", "Breakfast"),
         ("lunch", "Lunch"),
@@ -135,12 +135,12 @@ fn assert_amount(
 }
 
 /// Checks that `username` has nothing logged on [`MONDAY`].
-async fn assert_nothing_stored(db: &SqlitePool, username: &str) {
+pub(crate) async fn assert_nothing_stored(db: &SqlitePool, username: &str) {
     let entries = stored(db, username, MONDAY).await;
     assert_eq!(entries.len(), 0, "{entries:?}");
 }
 
-async fn stored(db: &SqlitePool, username: &str, date: Date) -> Vec<LogEntry> {
+pub(crate) async fn stored(db: &SqlitePool, username: &str, date: Date) -> Vec<LogEntry> {
     recipe_db::list_day(db, username, date).await.unwrap()
 }
 

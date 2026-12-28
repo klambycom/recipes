@@ -1,5 +1,32 @@
 {% extends "base.html" %}
 
+{#- A field's message, under the field that points to it. #}
+{% macro field_error(id, message) %}
+{% if let Some(message) = message %}
+<small id="{{ id }}-error">{{ message }}</small>
+{% endif %}
+{% endmacro %}
+
+{#- The slot list of a form, with the id `id`. #}
+{% macro slot_field(id, slots, error) %}
+    <label for="{{ id }}">Meal</label>
+    <select id="{{ id }}" name="slot"{% if error.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif %}>
+      {% for slot in slots %}
+      <option value="{{ slot.value }}"{% if slot.selected %} selected{% endif %}>{{ slot.label }}</option>
+      {% endfor %}
+    </select>
+    {% call field_error(id, error) %}{% endcall %}
+{% endmacro %}
+
+{#- A number field of the quick-estimate form. #}
+{% macro estimate_value(id, name, label, value, error) %}
+      <div>
+        <label for="{{ id }}">{{ label }}</label>
+        <input id="{{ id }}" name="{{ name }}" type="text" inputmode="decimal" autocomplete="off" value="{{ value }}" required{% if error.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif %}>
+        {% call field_error(id, error) %}{% endcall %}
+      </div>
+{% endmacro %}
+
 {% block title %}Add food – Log – Recipe app{% endblock %}
 
 {% block nav_log %} aria-current="page"{% endblock %}
@@ -9,7 +36,7 @@
 <h1>Add food</h1>
 
 <article class="log-add-food">
-  {% if invalid %}
+  {% if food_invalid %}
   <p class="form-errors" role="alert">The food wasn't added. Fix the fields marked below.</p>
   {% endif %}
   {#- The search is outside the form, so Enter in it doesn't save. The form
@@ -21,24 +48,36 @@
     <div id="food-results-{{ position }}" class="match-results log-food-results">
       {% include "log/results.html" %}
     </div>
-    {% if let Some(message) = errors.food %}
+    {% if let Some(message) = food_errors.food %}
     <small id="food-error" class="form-errors food-error">{{ message }}</small>
     {% endif %}
     <div id="food-amount-{{ position }}">
       {% include "amounts/amount.html" %}
     </div>
-    <label for="slot">Meal</label>
-    <select id="slot" name="slot"{% if errors.slot.is_some() %} aria-invalid="true" aria-describedby="slot-error"{% endif %}>
-      {% for slot in slots %}
-      <option value="{{ slot.value }}"{% if slot.selected %} selected{% endif %}>{{ slot.label }}</option>
-      {% endfor %}
-    </select>
-    {% if let Some(message) = errors.slot %}
-    <small id="slot-error">{{ message }}</small>
-    {% endif %}
+    {% call slot_field("slot", slots, food_errors.slot) %}{% endcall %}
     <div class="form-actions">
       <button type="submit">Add</button>
       <a href="/log/{{ date }}" role="button" class="secondary outline">Cancel</a>
+    </div>
+  </form>
+</article>
+
+<article class="log-add-estimate" id="estimate">
+  <h2>Quick estimate</h2>
+  {% if estimate_invalid %}
+  <p class="form-errors" role="alert">The estimate wasn't added. Fix the fields marked below.</p>
+  {% endif %}
+  <form method="post" action="/log/{{ date }}/estimates">
+    <label for="estimate-label">Label</label>
+    <input id="estimate-label" name="label" type="text" autocomplete="off" value="{{ estimate.label }}" required{% if estimate_errors.label.is_some() %} aria-invalid="true" aria-describedby="estimate-label-error"{% endif %}>
+    {% call field_error("estimate-label", estimate_errors.label) %}{% endcall %}
+    <div class="grid">
+      {% call estimate_value("estimate-kcal", "kcal", "kcal", estimate.kcal, estimate_errors.kcal) %}{% endcall %}
+      {% call estimate_value("estimate-protein", "protein", "Protein (g)", estimate.protein, estimate_errors.protein) %}{% endcall %}
+    </div>
+    {% call slot_field("estimate-slot", slots, estimate_errors.slot) %}{% endcall %}
+    <div class="form-actions">
+      <button type="submit">Add estimate</button>
     </div>
   </form>
 </article>

@@ -10,7 +10,11 @@ use axum::{Extension, Form, Router};
 use jiff::civil::Date;
 use recipe_db::{EntryKind, LogEntry, NewFoodEntry};
 use recipe_domain::food::{FoodId, search_words};
-use recipe_domain::log::{Slot, Totals, day_totals, food_values};
+use recipe_domain::log::{
+    KCAL, LABEL_MAX_CHARS, LabelError, PROTEIN_G, QuickEstimate, QuickEstimateErrors, Slot, Totals,
+    day_totals, food_values,
+};
+use recipe_domain::measurement::ValueError;
 use serde::Deserialize;
 
 use crate::amounts::{
@@ -21,7 +25,7 @@ use crate::auth::{CurrentUser, Layout};
 use crate::dates::{parse_past_date, today};
 use crate::error::{self, AppError};
 use crate::foods::parse_food_id;
-use crate::numbers::{format_grams, format_kcal, format_weight, parse_grams};
+use crate::numbers::{format_grams, format_kcal, format_weight, parse_decimal, parse_grams};
 use crate::routes::AppState;
 
 /// The log's routes, behind the same layers as the rest of the app (see
@@ -35,6 +39,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/log/{date}/add/amount", get(amount))
         .route("/log/{date}/add/preview", get(preview))
         .route("/log/{date}/foods", post(add_food))
+        .route("/log/{date}/estimates", post(add_estimate))
 }
 
 /// Parses the date in a log URL: a past date or today, written exactly as
@@ -321,15 +326,42 @@ struct AddPage {
     /// `YYYY-MM-DD`.
     date: String,
     heading: String,
+    /// The slot list of both forms.
     slots: Vec<SlotOption>,
     q: String,
     position: u32,
     preview_url: String,
     results: Results,
     amount: Amount,
-    errors: FoodErrors,
-    invalid: bool,
+    food_errors: FoodErrors,
+    food_invalid: bool,
+    estimate: EstimateForm,
+    estimate_errors: EstimateErrors,
+    estimate_invalid: bool,
     layout: Layout,
+}
+
+impl AddPage {
+    /// The page with empty forms, no food chosen, 100 g, `results` to
+    /// choose from, and `slot` selected.
+    fn new(date: Date, today: Date, slot: Slot, results: Results, layout: Layout) -> Self {
+        Self {
+            date: date.to_string(),
+            heading: heading(date, today),
+            slots: slot_options(slot),
+            q: String::new(),
+            position: POSITION,
+            preview_url: preview_url(date),
+            results,
+            amount: Amount::new(None, DEFAULT_GRAMS.to_owned(), "g"),
+            food_errors: FoodErrors::default(),
+            food_invalid: false,
+            estimate: EstimateForm::default(),
+            estimate_errors: EstimateErrors::default(),
+            estimate_invalid: false,
+            layout,
+        }
+    }
 }
 
 /// The add page's query. A missing or unknown slot selects Breakfast.
@@ -339,9 +371,10 @@ pub struct AddQuery {
     slot: String,
 }
 
-/// `GET /log/{date}/add?slot=…`: the page that adds a food to the day,
-/// with the slot `slot` selected, or Breakfast for a missing or unknown
-/// one. A future, invalid or non-canonical date is a 404.
+/// `GET /log/{date}/add?slot=…`: the page that adds a food or a quick
+/// estimate to the day, with the slot `slot` selected in both forms, or
+/// Breakfast for a missing or unknown one. A future, invalid or
+/// non-canonical date is a 404.
 pub async fn add(
     State(state): State<AppState>,
     Path(date): Path<String>,
@@ -354,19 +387,8 @@ pub async fn add(
         .ok()
         .and_then(|Query(query)| Slot::parse(&query.slot))
         .unwrap_or(Slot::Breakfast);
-    let page = AddPage {
-        date: date.to_string(),
-        heading: heading(date, today),
-        slots: slot_options(slot),
-        q: String::new(),
-        position: POSITION,
-        preview_url: preview_url(date),
-        results: Results::search(&state, "", None).await?,
-        amount: Amount::new(None, DEFAULT_GRAMS.to_owned(), "g"),
-        errors: FoodErrors::default(),
-        invalid: false,
-        layout,
-    };
+    let results = Results::search(&state, "", None).await?;
+    let page = AddPage::new(date, today, slot, results, layout);
     Ok(Html(page.render()?))
 }
 
@@ -546,21 +568,16 @@ async fn invalid_food(
     let mut amount = Amount::new(chosen, form.amount, &form.unit);
     amount.value_error = matches!(field, Some(Invalid::Amount)).then_some(INVALID_AMOUNT);
     amount.unit_error = matches!(field, Some(Invalid::Unit)).then_some(CHOOSE_A_UNIT);
+    let slot = Slot::parse(&form.slot).unwrap_or(Slot::Breakfast);
     let page = AddPage {
-        date: date.to_string(),
-        heading: heading(date, today()),
-        slots: slot_options(Slot::parse(&form.slot).unwrap_or(Slot::Breakfast)),
         q: form.q,
-        position: POSITION,
-        preview_url: preview_url(date),
-        results,
         amount,
-        errors: FoodErrors {
+        food_errors: FoodErrors {
             slot: bad_slot.then_some(CHOOSE_A_SLOT),
             food,
         },
-        invalid: true,
-        layout,
+        food_invalid: true,
+        ..AddPage::new(date, today(), slot, results, layout)
     };
     error::unprocessable(&page)
 }
@@ -598,6 +615,117 @@ pub async fn add_food(
             invalid_food(&state, date, layout, form, None, Some(Invalid::Food), false).await
         }
         Err(error) => Err(error.into()),
+    }
+}
+
+fn label_message(error: LabelError) -> String {
+    match error {
+        LabelError::Empty => "Enter a label, such as Café sandwich.".to_owned(),
+        LabelError::TooLong => format!("Enter a label of at most {LABEL_MAX_CHARS} characters."),
+    }
+}
+
+fn kcal_message(error: ValueError) -> String {
+    match error {
+        ValueError::NotFinite => "Enter the kcal as a number, such as 450.".to_owned(),
+        ValueError::BelowMin | ValueError::AboveMax => {
+            format!("Enter kcal from {} to {}.", KCAL.start(), KCAL.end())
+        }
+    }
+}
+
+fn protein_message(error: ValueError) -> String {
+    match error {
+        ValueError::NotFinite => "Enter the protein as a number, such as 20.".to_owned(),
+        ValueError::BelowMin | ValueError::AboveMax => format!(
+            "Enter protein from {} to {} g.",
+            PROTEIN_G.start(),
+            PROTEIN_G.end()
+        ),
+    }
+}
+
+/// The messages of the add page's quick-estimate form, one per invalid
+/// field.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct EstimateErrors {
+    slot: Option<&'static str>,
+    label: Option<String>,
+    kcal: Option<String>,
+    protein: Option<String>,
+}
+
+/// The posted quick-estimate form. A missing field is empty.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct EstimateForm {
+    slot: String,
+    label: String,
+    kcal: String,
+    protein: String,
+}
+
+impl EstimateForm {
+    /// The slot and the estimate, or a message for each invalid field.
+    fn validate(&self) -> Result<(Slot, QuickEstimate), EstimateErrors> {
+        // A value that is empty or isn't a number is passed as NaN, which
+        // the domain rejects as not finite.
+        let value = |text: &str| parse_decimal(text).unwrap_or(f64::NAN);
+        match (
+            Slot::parse(&self.slot),
+            QuickEstimate::new(&self.label, value(&self.kcal), value(&self.protein)),
+        ) {
+            (Some(slot), Ok(estimate)) => Ok((slot, estimate)),
+            (slot, estimate) => {
+                let QuickEstimateErrors {
+                    label,
+                    kcal,
+                    protein,
+                } = estimate.err().unwrap_or_default();
+                Err(EstimateErrors {
+                    slot: slot.is_none().then_some(CHOOSE_A_SLOT),
+                    label: label.map(label_message),
+                    kcal: kcal.map(kcal_message),
+                    protein: protein.map(protein_message),
+                })
+            }
+        }
+    }
+}
+
+/// `POST /log/{date}/estimates`: logs the quick estimate in the slot and
+/// redirects to the day's slot, or shows the add page again with 422, the
+/// typed values and a message per invalid field. A future, invalid or
+/// non-canonical date is a 404.
+pub async fn add_estimate(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(date): Path<String>,
+    layout: Layout,
+    form: Result<Form<EstimateForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let today = today();
+    let date = parse_day(&date, today)?;
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    match form.validate() {
+        Ok((slot, estimate)) => {
+            recipe_db::create_estimate(&state.db, &user.username, date, slot, &estimate).await?;
+            Ok(Redirect::to(&format!("/log/{date}#{}", slot.as_str())).into_response())
+        }
+        Err(errors) => {
+            let slot = Slot::parse(&form.slot).unwrap_or(Slot::Breakfast);
+            let results = Results::search(&state, "", None).await?;
+            let page = AddPage {
+                estimate: form,
+                estimate_errors: errors,
+                estimate_invalid: true,
+                ..AddPage::new(date, today, slot, results, layout)
+            };
+            error::unprocessable(&page)
+        }
     }
 }
 
@@ -721,6 +849,61 @@ mod tests {
         assert_eq!(row.amount, None);
         assert_eq!(row.totals.kcal, "450");
         assert_eq!(row.totals.protein, "20.0");
+    }
+
+    fn estimate_form(slot: &str, label: &str, kcal: &str, protein: &str) -> EstimateForm {
+        EstimateForm {
+            slot: slot.to_owned(),
+            label: label.to_owned(),
+            kcal: kcal.to_owned(),
+            protein: protein.to_owned(),
+        }
+    }
+
+    #[test]
+    fn estimate_form_accepts_a_point_or_a_comma_and_protein_0() {
+        let (slot, estimate) = estimate_form("snack", " Café sandwich ", "450,26", " 0 ")
+            .validate()
+            .unwrap();
+        assert_eq!(slot, Slot::Snack);
+        assert_eq!(
+            estimate,
+            QuickEstimate::new("Café sandwich", 450.3, 0.0).unwrap()
+        );
+        let (_, estimate) = estimate_form("lunch", "Soppa", "300", "12.5")
+            .validate()
+            .unwrap();
+        assert_eq!(estimate.protein_g(), 12.5);
+    }
+
+    #[test]
+    fn estimate_form_errors_name_each_invalid_field() {
+        assert_eq!(
+            estimate_form("brunch", " ", "abc", "").validate(),
+            Err(EstimateErrors {
+                slot: Some("Choose a meal."),
+                label: Some("Enter a label, such as Café sandwich.".to_owned()),
+                kcal: Some("Enter the kcal as a number, such as 450.".to_owned()),
+                protein: Some("Enter the protein as a number, such as 20.".to_owned()),
+            })
+        );
+        assert_eq!(
+            estimate_form("lunch", &"a".repeat(101), "5000.1", "-1").validate(),
+            Err(EstimateErrors {
+                slot: None,
+                label: Some("Enter a label of at most 100 characters.".to_owned()),
+                kcal: Some("Enter kcal from 0 to 5000.".to_owned()),
+                protein: Some("Enter protein from 0 to 500 g.".to_owned()),
+            })
+        );
+        assert_eq!(
+            estimate_form("", "Soppa", "300", "inf").validate(),
+            Err(EstimateErrors {
+                slot: Some("Choose a meal."),
+                protein: Some("Enter the protein as a number, such as 20.".to_owned()),
+                ..EstimateErrors::default()
+            })
+        );
     }
 
     #[test]

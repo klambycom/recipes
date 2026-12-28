@@ -3,6 +3,7 @@
 //! entries per user.
 
 mod adding;
+mod estimating;
 
 use axum::http::{StatusCode, header};
 use jiff::civil::Date;
