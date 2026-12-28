@@ -1,31 +1,6 @@
 {% extends "base.html" %}
 
-{#- A field's message, under the field that points to it. #}
-{% macro field_error(id, message) %}
-{% if let Some(message) = message %}
-<small id="{{ id }}-error">{{ message }}</small>
-{% endif %}
-{% endmacro %}
-
-{#- The slot list of a form, with the id `id`. #}
-{% macro slot_field(id, slots, error) %}
-    <label for="{{ id }}">Meal</label>
-    <select id="{{ id }}" name="slot"{% if error.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif %}>
-      {% for slot in slots %}
-      <option value="{{ slot.value }}"{% if slot.selected %} selected{% endif %}>{{ slot.label }}</option>
-      {% endfor %}
-    </select>
-    {% call field_error(id, error) %}{% endcall %}
-{% endmacro %}
-
-{#- A number field of the quick-estimate form. #}
-{% macro estimate_value(id, name, label, value, error) %}
-      <div>
-        <label for="{{ id }}">{{ label }}</label>
-        <input id="{{ id }}" name="{{ name }}" type="text" inputmode="decimal" autocomplete="off" value="{{ value }}" required{% if error.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif %}>
-        {% call field_error(id, error) %}{% endcall %}
-      </div>
-{% endmacro %}
+{% import "log/fields.html" as fields %}
 
 {% block title %}Add to the log – Log – Recipe app{% endblock %}
 
@@ -55,7 +30,7 @@
     <div id="food-amount-{{ position }}">
       {% include "amounts/amount.html" %}
     </div>
-    {% call slot_field("slot", slots, food_errors.slot) %}{% endcall %}
+    {% call fields::slot_field("slot", slots, food_errors.slot) %}{% endcall %}
     <div class="form-actions">
       <button type="submit">Add</button>
       <a href="/log/{{ date }}" role="button" class="secondary outline">Cancel</a>
@@ -69,14 +44,8 @@
   <p class="form-errors" role="alert">The estimate wasn't added. Fix the fields marked below.</p>
   {% endif %}
   <form method="post" action="/log/{{ date }}/estimates">
-    <label for="estimate-label">Label</label>
-    <input id="estimate-label" name="label" type="text" autocomplete="off" value="{{ estimate.label }}" required{% if estimate_errors.label.is_some() %} aria-invalid="true" aria-describedby="estimate-label-error"{% endif %}>
-    {% call field_error("estimate-label", estimate_errors.label) %}{% endcall %}
-    <div class="grid">
-      {% call estimate_value("estimate-kcal", "kcal", "kcal", estimate.kcal, estimate_errors.kcal) %}{% endcall %}
-      {% call estimate_value("estimate-protein", "protein", "Protein (g)", estimate.protein, estimate_errors.protein) %}{% endcall %}
-    </div>
-    {% call slot_field("estimate-slot", slots, estimate_errors.slot) %}{% endcall %}
+    {% call fields::estimate_fields(estimate, estimate_errors) %}{% endcall %}
+    {% call fields::slot_field("estimate-slot", slots, estimate_errors.slot) %}{% endcall %}
     <div class="form-actions">
       <button type="submit">Add estimate</button>
     </div>
