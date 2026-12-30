@@ -5,7 +5,7 @@
 
 ## Context
 
-A recipe step was shown as escaped plain text, so there was no way to stress a warning ("**don't** let it boil") or link to a sub-recipe or a source. Each step is one line in the recipe form (`crates/web/src/recipe_form.rs`), and a line starting with `# ` already means a section. Steps are stored as typed, and imported steps arrive as text with their HTML tags removed (`crates/import/src/parse.rs`). Whatever format the stored text uses, every existing and future step is read in it, so changing the format later means converting data. Markdown in steps was added in https://github.com/klambycom/recipes/pull/43.
+A recipe step was shown as escaped plain text, so there was no way to stress a warning ("**don't** let it boil") or link to a sub-recipe or a source. Each step is one line in the recipe form (`crates/web/src/recipe_form.rs`), and a line starting with `# ` already means a section. Steps are stored as typed, apart from trimming and removing leading list markers and step numbers, and imported steps arrive as text with their HTML tags removed (`crates/import/src/parse.rs`). Whatever format the stored text uses, every existing and future step is read in it, so changing the format later means converting data. Markdown in steps was added in https://github.com/klambycom/recipes/pull/43.
 
 ## Decision
 
