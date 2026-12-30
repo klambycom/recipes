@@ -132,7 +132,7 @@
         <ol class="recipe-step-list">
           {% for item in group.items %}
           {% let number = group.start + loop.index0 %}
-          <li><label class="step-check"><input type="checkbox" aria-label="Step {{ number }} done"><span aria-hidden="true">{{ number }}</span></label><p>{{ item }}</p></li>
+          <li><label class="step-check"><input type="checkbox" aria-label="Step {{ number }} done"><span aria-hidden="true">{{ number }}</span></label><p>{{ item|safe }}</p></li>
           {% endfor %}
         </ol>
       </div>

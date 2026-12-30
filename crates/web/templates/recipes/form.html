@@ -71,7 +71,7 @@
   <textarea id="steps" name="steps" rows="10" aria-describedby="{% if errors.steps.is_some() %}steps-error {% endif %}steps-help"{% if errors.steps.is_some() %} aria-invalid="true"{% endif %}>
 {{ form.steps }}</textarea>
   {% call field_error("steps", errors.steps) %}{% endcall %}
-  <small id="steps-help" class="form-help">One step per line, without numbers. Sections work like for ingredients.</small>
+  <small id="steps-help" class="form-help">One step per line, without numbers. Sections work like for ingredients. Use <code>**bold**</code>, <code>*italic*</code> and <code>[links](https://…)</code>.</small>
 
   <div class="form-actions">
     <button type="submit">Save</button>

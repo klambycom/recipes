@@ -398,6 +398,58 @@ async fn recipe_page_shows_fields_sections_and_steps() {
     }
 }
 
+#[tokio::test]
+async fn recipe_page_renders_markdown_in_steps_and_the_form_keeps_it_raw() {
+    let db = database().await;
+    let mut draft = draft("Sås", 2);
+    draft.steps = vec![
+        step(None, "Rör **försiktigt**, låt _inte_ koka."),
+        step(
+            None,
+            "Gör [grunden](/recipes/12) enligt [källan](https://example.com/sas).",
+        ),
+        step(None, "Inget <script>alert(1)</script> här."),
+    ];
+    let id = create(&db, &draft).await;
+
+    let response = get(app(&db), &format!("/recipes/{id}")).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_in_order(
+        &response,
+        &[
+            r#"<ol class="recipe-step-list">"#,
+            &step_item(
+                1,
+                "Rör <strong>försiktigt</strong>, låt <em>inte</em> koka.",
+            ),
+            &step_item(
+                2,
+                r#"Gör <a href="/recipes/12">grunden</a> enligt <a href="https://example.com/sas" target="_blank" rel="noopener noreferrer">källan</a>."#,
+            ),
+            &step_item(3, "Inget &#60;script&#62;alert(1)&#60;/script&#62; här."),
+            "</ol>",
+        ],
+    );
+    assert_lacks(&response, "<script>alert");
+    assert_lacks(&response, "**");
+
+    let form = get(app(&db), &format!("/recipes/{id}/edit")).await;
+
+    assert_eq!(form.status, StatusCode::OK);
+    assert_contains(
+        &form,
+        "Rör **försiktigt**, låt _inte_ koka.\n\
+         Gör [grunden](/recipes/12) enligt [källan](https://example.com/sas).\n\
+         Inget &#60;script&#62;alert(1)&#60;/script&#62; här.</textarea>",
+    );
+    assert_contains(
+        &form,
+        r#"<small id="steps-help" class="form-help">One step per line, without numbers. Sections work like for ingredients. Use <code>**bold**</code>, <code>*italic*</code> and <code>[links](https://…)</code>.</small>"#,
+    );
+    assert_lacks(&form, "<strong>");
+}
+
 /// A step on the recipe page: its numbered ring, which marks it done, and
 /// its text.
 fn step_item(number: usize, text: &str) -> String {
