@@ -169,6 +169,9 @@ mod tests {
             "//evil.example",
             r"/\evil.example",
             "recipes/1",
+            "java&#115;cript:alert(1)",
+            "&#47;/evil.example",
+            "/&#92;evil.example",
         ] {
             assert_eq!(
                 step_html(&format!("[**x**]({target})")),
@@ -196,6 +199,17 @@ mod tests {
             step_html("see ![pic](/x.png) & go"),
             "see ![pic](/x.png) &#38; go"
         );
+    }
+
+    #[test]
+    fn line_breaks_become_a_space() {
+        assert_eq!(step_html("Koka\nupp."), "Koka upp.");
+        assert_eq!(step_html("Koka  \nupp."), "Koka upp.");
+    }
+
+    #[test]
+    fn several_paragraphs_fall_back_to_the_escaped_text() {
+        assert_eq!(step_html("a\n\n**b**"), "a\n\n**b**");
     }
 
     #[test]
