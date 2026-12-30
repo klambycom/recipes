@@ -169,9 +169,9 @@ mod tests {
             "//evil.example",
             r"/\evil.example",
             "recipes/1",
-            "java&#115;cript:alert(1)",
-            "&#47;/evil.example",
+            "/&#47;evil.example",
             "/&#92;evil.example",
+            "/a&#9;b",
         ] {
             assert_eq!(
                 step_html(&format!("[**x**]({target})")),
