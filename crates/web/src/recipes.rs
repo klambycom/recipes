@@ -22,6 +22,7 @@ use crate::batches::CookedRow;
 use crate::error::{self, AppError};
 use crate::ids::parse_url_id;
 use crate::images::{image_url, thumbnail_url};
+use crate::markdown::step_html;
 use crate::numbers::{format_grams, format_kcal, format_minutes, format_weight};
 use crate::recipe_form::{FieldErrors, RecipeForm, form_from_import, ingredients_text, steps_text};
 use crate::routes::AppState;
@@ -320,7 +321,7 @@ impl Show {
                 recipe
                     .steps
                     .iter()
-                    .map(|s| (s.section(), s.text().to_owned())),
+                    .map(|s| (s.section(), step_html(s.text()))),
             ),
             nutrition: Nutrition::new(recipe),
             archived,
